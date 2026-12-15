@@ -1,0 +1,1014 @@
+//! Das Phonomodell: Stereo, Block für Block, mit weichem Bypass.
+//!
+//! Signalweg (bei 8-facher Rate, beide Kanäle gemeinsam): Mastering-Limiter → Schneidkennlinie (RIAA-
+//! Vorverzerrung) → Bassmono und Vertikalbegrenzung → Abtastverzerrung der Nadel → Übersprechen → Klirr des
+//! Tonabnehmers → Resonanz des Tonabnehmers mit Last → RIAA-Entzerrung. Ohne Verzerrung und bei
+//! Nennwerten heben sich Vorverzerrung und Entzerrung auf, übrig bleibt der Frequenzgang des Tonabnehmers;
+//! Bauteilstreuung verschiebt die Entzerrung gegen die Schneidkennlinie. Die Verzerrungen sitzen zwischen
+//! Vorverzerrung und Entzerrung, deshalb trifft die Abtastverzerrung die angehobenen Höhen.
+//!
+//! Der Bypass läuft um die Verzögerung des Oversamplers verzögert mit, damit die Gesamtverzögerung unabhängig
+//! vom Schalter gleich bleibt.
+
+use tube_dsp::oversample::{LATENCY, MAX_FACTOR, Oversampler};
+use tube_dsp::tolerance::Jitter;
+use tube_dsp::Tolerance;
+
+use crate::biquad::Biquad;
+use crate::cartridge::{CartridgeParts, CartridgeSpec, cartridges, filter as cartridge_filter};
+use crate::disturb::{Disturbance, Wow};
+use crate::cutside::{CutStereo, Crosstalk, Limiter, leak_from_db, separation_db};
+use crate::groove::{self, CartridgeDistortion, StylusSpec, Tracing, styli};
+use crate::riaa::{self, RiaaParts};
+
+/// Zeit des Überblendens beim Umschalten in Sekunden.
+const FADE_S: f64 = 0.02;
+
+/// Streubreiten (1 σ bei 100 % Bauteilstreuung) für Nadelradius (Fertigung und Verschleiß) und Klirr des
+/// Generators (Annahmen).
+const STYLUS_SIGMA: f64 = 0.08;
+const DISTORTION_SIGMA: f64 = 0.15;
+/// Streuung des Übersprechens je Kanal (Annahme).
+const LEAK_SIGMA: f64 = 0.2;
+/// Streuung von Rumpeln und Rillenrauschen je Kanal (Annahmen).
+const RUMBLE_SIGMA: f64 = 0.2;
+const NOISE_SIGMA: f64 = 0.1;
+
+/// Zufallsreihe der Phonostrecke: unabhängig von der der Röhrenstrecke, aber an denselben Startwert gebunden.
+const SEED_SALT: u64 = 0x5048_4F4E_4F5F_5631;
+
+/// Einzeln schaltbare Eigenschaften der Phonostrecke, in Signalreihenfolge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhonoFeature {
+    /// Mastering: Spitzenbegrenzer vor dem Schneiden.
+    MasteringLimiter,
+    /// Mastering: Differenzsignal (L−R) unterhalb einer Grenzfrequenz abgeschwächt.
+    BassMono,
+    /// Schneiden: Auslenkung der Vertikalkomponente (L−R) begrenzt.
+    VerticalLimit,
+    /// Nadel in der Rille: Abtastverzerrung durch den Nadelradius (hängt von Plattenposition und Pegel ab).
+    TracingDistortion,
+    /// Tonabnehmer: Übersprechen zwischen den Kanälen (begrenzte Kanaltrennung).
+    Crosstalk,
+    /// Tonabnehmer: Klirr des Generators (gerade oder ungerade Oberwellen je nach Typ).
+    CartridgeDistortion,
+    /// Tonabnehmer: Induktivität gegen Last und Kabelkapazität (Höhenresonanz).
+    CartridgeResonance,
+    /// Phonovorstufe: Toleranz der Bauteile der RIAA-Entzerrung.
+    RiaaTolerance,
+    /// Störung: Rumpeln des Laufwerks (tiefes Rauschen, von der Entzerrung angehoben).
+    Rumble,
+    /// Störung: Gleichlaufschwankung (Wow und Flutter), schwankende Tonhöhe.
+    WowFlutter,
+    /// Störung: Knistern (zufällige Impulse).
+    Crackle,
+    /// Störung: Rillenrauschen.
+    GrooveNoise,
+}
+
+/// Einstellbare Pegel der Störungen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhonoLevel {
+    /// Rumpeln, Effektivwert in dB (Vollaussteuerung = 0 dB), vor der Entzerrung.
+    RumbleDb,
+    /// Gleichlauf: Spitzenabweichung der Geschwindigkeit in Prozent.
+    WowPercent,
+    /// Knistern: mittlere Zahl der Impulse je Sekunde.
+    CracklePerSecond,
+    /// Rillenrauschen, Effektivwert in dB, vor der Entzerrung.
+    NoiseDb,
+}
+
+impl PhonoLevel {
+    pub const ALL: [PhonoLevel; 4] = [PhonoLevel::RumbleDb, PhonoLevel::WowPercent, PhonoLevel::CracklePerSecond, PhonoLevel::NoiseDb];
+
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    /// Kleinster und größter Wert.
+    pub const fn range(self) -> (f32, f32) {
+        match self {
+            PhonoLevel::RumbleDb => (-80.0, -30.0),
+            PhonoLevel::WowPercent => (0.0, 0.3),
+            PhonoLevel::CracklePerSecond => (0.0, 40.0),
+            PhonoLevel::NoiseDb => (-80.0, -40.0),
+        }
+    }
+
+    pub const fn default_value(self) -> f32 {
+        match self {
+            PhonoLevel::RumbleDb => -60.0,
+            PhonoLevel::WowPercent => 0.1,
+            PhonoLevel::CracklePerSecond => 4.0,
+            PhonoLevel::NoiseDb => -62.0,
+        }
+    }
+
+    pub fn clamp(self, v: f32) -> f32 {
+        let (lo, hi) = self.range();
+        v.clamp(lo, hi)
+    }
+}
+
+impl PhonoFeature {
+    pub const ALL: [PhonoFeature; 12] = [
+        PhonoFeature::MasteringLimiter,
+        PhonoFeature::BassMono,
+        PhonoFeature::VerticalLimit,
+        PhonoFeature::TracingDistortion,
+        PhonoFeature::Crosstalk,
+        PhonoFeature::CartridgeDistortion,
+        PhonoFeature::CartridgeResonance,
+        PhonoFeature::RiaaTolerance,
+        PhonoFeature::Rumble,
+        PhonoFeature::WowFlutter,
+        PhonoFeature::Crackle,
+        PhonoFeature::GrooveNoise,
+    ];
+
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    /// Alle Eigenschaften eingeschaltet (ein Bit je Eigenschaft).
+    pub const ALL_MASK: u32 = (1 << Self::ALL.len()) - 1;
+
+    /// Die Störungen (Rumpeln, Gleichlauf, Knistern, Rauschen).
+    pub const DISTURBANCE_MASK: u32 = (1 << Self::Rumble.index()) | (1 << Self::WowFlutter.index()) | (1 << Self::Crackle.index()) | (1 << Self::GrooveNoise.index());
+
+    /// Beim ersten Einschalten: alles an, auch die Störungen (auf Wunsch des Nutzers; sie lassen sich einzeln ausschalten).
+    pub const DEFAULT_MASK: u32 = Self::ALL_MASK;
+}
+
+/// Alle Einstellungen der Phonostrecke auf einmal.
+#[derive(Debug, Clone, Copy)]
+pub struct PhonoSettings<'a> {
+    pub cartridge: &'a CartridgeSpec,
+    /// Lastwiderstand in Ω und Lastkapazität in pF.
+    pub load_ohm: f64,
+    pub load_pf: f64,
+    pub stylus: &'a StylusSpec,
+    /// Plattenposition: 0 = äußerste Rille, 1 = innerste.
+    pub position: f64,
+    /// Schwelle des Mastering-Limiters in dBFS und Grenzfrequenz des Bassmonos in Hz.
+    pub limiter_db: f64,
+    pub bass_mono_hz: f64,
+    /// Pegel der Störungen (siehe [`PhonoLevel`]), in der Reihenfolge von `PhonoLevel::ALL`.
+    pub levels: [f32; 4],
+    pub tolerance: Tolerance,
+    /// Bitmaske der eingeschalteten Eigenschaften (`PhonoFeature::index`).
+    pub features: u32,
+}
+
+/// Standard der Limiter-Schwelle (dBFS) und der Bassmono-Grenzfrequenz (Hz).
+pub const DEFAULT_LIMITER_DB: f64 = -3.0;
+pub const DEFAULT_BASS_MONO_HZ: f64 = 150.0;
+
+impl<'a> PhonoSettings<'a> {
+    /// Last des Tonabnehmers wie voreingestellt, elliptische Nadel, äußerste Rille, keine Streuung, alles an.
+    pub fn defaults(cartridge: &'a CartridgeSpec) -> Self {
+        Self { cartridge, load_ohm: cartridge.load_ohm, load_pf: cartridge.load_pf, stylus: &styli()[1], position: 0.0, limiter_db: DEFAULT_LIMITER_DB, bass_mono_hz: DEFAULT_BASS_MONO_HZ, levels: PhonoLevel::ALL.map(PhonoLevel::default_value), tolerance: Tolerance::NONE, features: PhonoFeature::DEFAULT_MASK }
+    }
+}
+
+struct Channel {
+    os: Oversampler,
+    cut: [Biquad; 3],
+    trace: Tracing,
+    cartd: CartridgeDistortion,
+    play: [Biquad; 3],
+    cart: Biquad,
+    /// Verzögerter Direktweg für den Bypass.
+    delay: Vec<f32>,
+    pos: usize,
+}
+
+pub struct PhonoModel {
+    fs: f64,
+    /// Rechenrate der Filter (Abtastrate mal Oversampling).
+    fs_os: f64,
+    channels: [Channel; 2],
+    cartridge: CartridgeSpec,
+    load_ohm: f64,
+    load_pf: f64,
+    stylus: StylusSpec,
+    position: f64,
+    limiter_db: f64,
+    bass_mono_hz: f64,
+    limiter: Limiter,
+    cut_stereo: CutStereo,
+    crosstalk: Crosstalk,
+    wow: Wow,
+    disturb: Disturbance,
+    levels: [f32; 4],
+    /// Gesamtverzögerung der Strecke (Oversampler plus Grundverzögerung des Gleichlaufs).
+    latency: usize,
+    /// Übersprechen je Zielkanal (Amplitudenfaktor bei 1 kHz und bei 10 kHz), für die Anzeige.
+    leak: ([f64; 2], [f64; 2]),
+    tolerance: Tolerance,
+    features: u32,
+    bypass: bool,
+    /// 1 = umgangen, 0 = Strecke wirkt voll; läuft weich auf den Zielwert zu.
+    mix: f64,
+    mix_coef: f64,
+}
+
+impl PhonoModel {
+    /// Modell mit 8-fachem Oversampling; startet umgangen, mit dem ersten Tonabnehmer des Katalogs.
+    ///
+    /// Bei 8× (384 kHz bei 48 kHz Wiedergabe) bleibt der Fehler der bilinearen Transformation bei 20 kHz unter
+    /// 0,1 dB (bei 4× etwa 0,3 dB). Die Phonostrecke ist schlank, der doppelte Aufwand fällt kaum ins Gewicht.
+    pub fn new(sample_rate: f32) -> Self {
+        Self::with_factor(sample_rate, 8)
+    }
+
+    /// `factor` ist 4 oder 8.
+    pub fn with_factor(sample_rate: f32, factor: usize) -> Self {
+        let fs = sample_rate.max(1.0) as f64;
+        let fs_os = fs * factor as f64;
+        let coef = 1.0 - (-1.0 / (FADE_S * fs)).exp();
+        let spec = cartridges()[0].clone();
+        let latency = LATENCY + Wow::new(fs).base();
+        let channel = || Channel {
+            os: Oversampler::with_factor(factor),
+            cut: riaa::cutting(fs_os),
+            trace: Tracing::new(),
+            cartd: CartridgeDistortion::new(fs_os),
+            play: riaa::playback(riaa::TAU, fs_os),
+            cart: Biquad::identity(),
+            delay: vec![0.0; latency],
+            pos: 0,
+        };
+        let mut m = Self {
+            fs,
+            fs_os,
+            channels: [channel(), channel()],
+            load_ohm: spec.load_ohm,
+            load_pf: spec.load_pf,
+            cartridge: spec,
+            stylus: styli()[1].clone(),
+            position: 0.0,
+            limiter_db: DEFAULT_LIMITER_DB,
+            bass_mono_hz: DEFAULT_BASS_MONO_HZ,
+            limiter: Limiter::new(fs_os),
+            cut_stereo: CutStereo::new(fs_os),
+            crosstalk: Crosstalk::new(fs_os),
+            wow: Wow::new(fs),
+            disturb: Disturbance::new(fs),
+            levels: PhonoLevel::ALL.map(PhonoLevel::default_value),
+            latency: LATENCY + Wow::new(fs).base(),
+            leak: ([0.0; 2], [0.0; 2]),
+            tolerance: Tolerance::NONE,
+            features: PhonoFeature::DEFAULT_MASK,
+            bypass: true,
+            mix: 1.0,
+            mix_coef: coef,
+        };
+        m.rebuild();
+        m
+    }
+
+    pub fn sample_rate(&self) -> f64 {
+        self.fs
+    }
+
+    /// Strecke umgehen (weich übergeblendet). Beim Einschalten starten die Filter leer.
+    pub fn set_bypass(&mut self, bypass: bool) {
+        if self.bypass && !bypass {
+            self.reset();
+        }
+        self.bypass = bypass;
+    }
+
+    pub fn bypass(&self) -> bool {
+        self.bypass
+    }
+
+    /// Verzögerung der Strecke in Abtastwerten der Grundrate. Der Bypass gleicht sie aus.
+    pub fn latency_samples(&self) -> usize {
+        self.latency
+    }
+
+    /// Filterzustände löschen (neuer Titel).
+    pub fn reset(&mut self) {
+        for ch in &mut self.channels {
+            ch.os.reset();
+            ch.cut.iter_mut().chain(ch.play.iter_mut()).for_each(Biquad::reset);
+            ch.cart.reset();
+            ch.trace.reset();
+            ch.cartd.reset();
+        }
+        self.limiter.reset();
+        self.cut_stereo.reset();
+        self.crosstalk.reset();
+        self.wow.reset();
+        self.disturb.reset();
+    }
+
+    /// Alles auf einmal einstellen (ein Neuaufbau der Filter).
+    pub fn configure(&mut self, settings: &PhonoSettings) {
+        self.cartridge = settings.cartridge.clone();
+        self.load_ohm = settings.load_ohm;
+        self.load_pf = settings.load_pf;
+        self.stylus = settings.stylus.clone();
+        self.position = settings.position.clamp(0.0, 1.0);
+        self.limiter_db = settings.limiter_db;
+        self.bass_mono_hz = settings.bass_mono_hz;
+        self.levels = settings.levels;
+        self.tolerance = settings.tolerance;
+        self.features = settings.features;
+        self.rebuild();
+    }
+
+    pub fn stylus(&self) -> &StylusSpec {
+        &self.stylus
+    }
+
+    pub fn feature(&self, f: PhonoFeature) -> bool {
+        self.features & (1 << f.index()) != 0
+    }
+
+    pub fn cartridge(&self) -> &CartridgeSpec {
+        &self.cartridge
+    }
+
+    /// Filter neu berechnen, Zustände bleiben (Regler beim Abspielen).
+    fn rebuild(&mut self) {
+        let tol = Tolerance { seed: self.tolerance.seed ^ SEED_SALT, ..self.tolerance };
+        let on = |f: PhonoFeature| self.features & (1 << f.index()) != 0;
+        let speed = groove::groove_speed(self.position);
+        let (mut lo, mut hi) = ([0.0; 2], [0.0; 2]);
+        let (mut rumble_amp, mut noise_amp) = ([0.0; 2], [0.0; 2]);
+        for (i, ch) in self.channels.iter_mut().enumerate() {
+            let mut j = Jitter::new(tol, i);
+            // Reihenfolge der Zufallszahlen ist fest, egal welche Eigenschaften an sind.
+            let riaa_parts = RiaaParts::nominal().jittered(&mut j);
+            let cart_parts = CartridgeParts::new(&self.cartridge, self.load_pf, &mut j);
+            let (radius_factor, h2_factor, h3_factor) = (j.factor(STYLUS_SIGMA), j.factor(DISTORTION_SIGMA), j.factor(DISTORTION_SIGMA));
+            let leak_factor = j.factor(LEAK_SIGMA);
+            let (rumble_factor, noise_factor) = (j.factor(RUMBLE_SIGMA), j.factor(NOISE_SIGMA));
+            rumble_amp[i] = rumble_factor;
+            noise_amp[i] = noise_factor;
+            lo[i] = leak_from_db(self.cartridge.separation_db) * leak_factor;
+            hi[i] = leak_from_db(self.cartridge.separation_hf_db) * leak_factor;
+            let taus = if on(PhonoFeature::RiaaTolerance) { riaa_parts.taus() } else { riaa::TAU };
+            for (s, new) in ch.play.iter_mut().zip(riaa::playback(taus, self.fs_os)) {
+                s.set_coeffs(&new);
+            }
+            let cart = if on(PhonoFeature::CartridgeResonance) { cartridge_filter(&cart_parts, self.load_ohm, self.fs_os) } else { Biquad::identity() };
+            ch.cart.set_coeffs(&cart);
+            let radius = if on(PhonoFeature::TracingDistortion) { self.stylus.radius_um * 1e-6 * radius_factor } else { 0.0 };
+            ch.trace.set(radius, speed, self.fs_os);
+            if on(PhonoFeature::CartridgeDistortion) {
+                ch.cartd.set(self.cartridge.h2_percent / 100.0 * h2_factor, self.cartridge.h3_percent / 100.0 * h3_factor, self.cartridge.h3_knee_cm_s);
+            } else {
+                ch.cartd.set(0.0, 0.0, 0.0);
+            }
+        }
+        self.leak = (lo, hi);
+        let db = |db: f32| 10f64.powf(db as f64 / 20.0);
+        let level = |l: PhonoLevel| self.levels[l.index()];
+        let rumble = if on(PhonoFeature::Rumble) { db(level(PhonoLevel::RumbleDb)) } else { 0.0 };
+        let noise = if on(PhonoFeature::GrooveNoise) { db(level(PhonoLevel::NoiseDb)) } else { 0.0 };
+        let clicks = if on(PhonoFeature::Crackle) { level(PhonoLevel::CracklePerSecond) as f64 } else { 0.0 };
+        self.disturb.set([rumble * rumble_amp[0], rumble * rumble_amp[1]], [noise * noise_amp[0], noise * noise_amp[1]], clicks, tol.seed);
+        self.wow.set(if on(PhonoFeature::WowFlutter) { level(PhonoLevel::WowPercent) as f64 } else { 0.0 }, tol.seed);
+        if on(PhonoFeature::Crosstalk) {
+            self.crosstalk.set(lo, hi);
+        } else {
+            self.crosstalk.set([0.0; 2], [0.0; 2]);
+        }
+        self.limiter.set(on(PhonoFeature::MasteringLimiter).then_some(self.limiter_db));
+        self.cut_stereo.set(on(PhonoFeature::BassMono).then_some(self.bass_mono_hz), on(PhonoFeature::VerticalLimit));
+    }
+
+    /// Kanaltrennung des Zielkanals `channel` bei `f` in dB (Verhältnis des Direktanteils zum Übersprechen);
+    /// unendlich, wenn das Übersprechen ausgeschaltet ist.
+    pub fn separation_db(&self, channel: usize, f: f64) -> f64 {
+        if !self.feature(PhonoFeature::Crosstalk) {
+            return f64::INFINITY;
+        }
+        let c = channel.min(1);
+        separation_db(self.leak.0[c], self.leak.1[c], f)
+    }
+
+    /// Frequenzgang der ganzen Strecke (Schneiden, Tonabnehmer, Entzerrung) für `channel` bei `f` in dB.
+    pub fn response_db(&self, channel: usize, f: f64) -> f64 {
+        let ch = &self.channels[channel.min(1)];
+        let m: f64 = ch.cut.iter().chain(ch.play.iter()).map(|s| s.magnitude(f, self.fs_os)).product::<f64>() * ch.cart.magnitude(f, self.fs_os);
+        20.0 * m.log10()
+    }
+
+    /// Verarbeitet Stereo-Daten (L, R, L, R, …) an Ort und Stelle.
+    pub fn process_interleaved(&mut self, samples: &mut [f32]) {
+        let target = if self.bypass { 1.0 } else { 0.0 };
+        let factor = self.channels[0].os.factor();
+        let latency = self.latency;
+        for frame in samples.chunks_exact_mut(2) {
+            self.mix += (target - self.mix) * self.mix_coef;
+            if (self.mix - target).abs() < 1e-9 {
+                self.mix = target;
+            }
+            let m = self.mix;
+            let wet_needed = !(self.bypass && m == 1.0);
+            let mut dry = [0.0f32; 2];
+            for (ch, (x, d)) in self.channels.iter_mut().zip(frame.iter().zip(dry.iter_mut())) {
+                *d = ch.delay[ch.pos];
+                ch.delay[ch.pos] = *x;
+                ch.pos = (ch.pos + 1) % latency;
+            }
+            if !wet_needed {
+                frame.copy_from_slice(&dry);
+                continue;
+            }
+            let (wl, wr) = self.wow.process(frame[0] as f64, frame[1] as f64);
+            let up_l = self.channels[0].os.upsample(wl);
+            let up_r = self.channels[1].os.upsample(wr);
+            let dist = self.disturb.next_frame();
+            let (mut buf_l, mut buf_r) = ([0.0; MAX_FACTOR], [0.0; MAX_FACTOR]);
+            for i in 0..factor {
+                let (mut l, mut r) = self.limiter.process(up_l[i], up_r[i]);
+                for ch_i in 0..2 {
+                    let y = if ch_i == 0 { &mut l } else { &mut r };
+                    for s in self.channels[ch_i].cut.iter_mut() {
+                        *y = s.process(*y);
+                    }
+                }
+                (l, r) = self.cut_stereo.process(l, r);
+                l = self.channels[0].trace.process(l);
+                r = self.channels[1].trace.process(r);
+                (l, r) = self.crosstalk.process(l, r);
+                for (ch_i, (ch, y)) in self.channels.iter_mut().zip([&mut l, &mut r]).enumerate() {
+                    *y = ch.cartd.process(*y);
+                    *y = ch.cart.process(*y);
+                    // Störungen entstehen in der Rille und vor der Entzerrung: Rumpeln stetig, Impulse einmal je Bild
+                    *y += dist.rumble[ch_i];
+                    if i == 0 {
+                        *y += dist.impulse[ch_i] * factor as f64;
+                    }
+                    for s in ch.play.iter_mut() {
+                        *y = s.process(*y);
+                    }
+                }
+                buf_l[i] = l;
+                buf_r[i] = r;
+            }
+            let wet = [self.channels[0].os.downsample(buf_l), self.channels[1].os.downsample(buf_r)];
+            for ((x, w), d) in frame.iter_mut().zip(wet).zip(dry) {
+                *x = (m * d as f64 + (1.0 - m) * w) as f32;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cartridge::Kind;
+
+    const FS: f32 = 48_000.0;
+
+    fn tone(freq: f64, n: usize, amp: f32) -> Vec<f32> {
+        (0..n).flat_map(|i| {
+            let x = amp * (2.0 * std::f64::consts::PI * freq * i as f64 / FS as f64).sin() as f32;
+            [x, x]
+        }).collect()
+    }
+
+    /// Pegel (Effektivwert) des linken Kanals in der zweiten Hälfte, in dB.
+    fn level_db(x: &[f32]) -> f64 {
+        let half = x.len() / 4 * 2;
+        let body: Vec<f64> = x[half..].iter().step_by(2).map(|&v| v as f64).collect();
+        10.0 * (body.iter().map(|v| v * v).sum::<f64>() / body.len() as f64).log10()
+    }
+
+    /// Pegelunterschied durch die Strecke bei `freq` (Eingang 0,1).
+    fn run(model: &mut PhonoModel, freq: f64) -> f64 {
+        model.reset();
+        let input = tone(freq, 24_000, 0.1);
+        let mut out = input.clone();
+        model.process_interleaved(&mut out);
+        level_db(&out) - level_db(&input)
+    }
+
+    /// Anteil der Oberwelle `n` an der Grundwelle (linker Kanal, zweite Hälfte, ganze Perioden: `freq` so wählen,
+    /// dass 12 000 Abtastwerte ganze Perioden enthalten, also ein Vielfaches von 4 Hz).
+    fn harmonic(model: &mut PhonoModel, freq: f64, amp: f32, n: usize) -> f64 {
+        model.reset();
+        let input = tone(freq, 24_000, amp);
+        let mut out = input.clone();
+        model.process_interleaved(&mut out);
+        let body: Vec<f64> = out[24_000..].iter().step_by(2).map(|&v| v as f64).collect();
+        let coeff = |k: usize| {
+            let (mut s, mut c) = (0.0, 0.0);
+            for (i, &y) in body.iter().enumerate() {
+                let th = 2.0 * std::f64::consts::PI * k as f64 * freq * i as f64 / FS as f64;
+                s += y * th.sin();
+                c += y * th.cos();
+            }
+            (s * s + c * c).sqrt() * 2.0 / body.len() as f64
+        };
+        coeff(n) / coeff(1)
+    }
+
+    fn first(kind: Kind) -> CartridgeSpec {
+        cartridges().iter().find(|c| c.kind == kind).expect("Typ im Katalog").clone()
+    }
+
+    /// Eingeschaltetes Modell, Überblendung durchlaufen.
+    fn on_with(f: impl FnOnce(&mut PhonoSettings)) -> PhonoModel {
+        let spec = first(Kind::Mm);
+        on_with_spec(&spec, f)
+    }
+
+    fn on_with_spec(spec: &CartridgeSpec, f: impl FnOnce(&mut PhonoSettings)) -> PhonoModel {
+        let mut m = PhonoModel::new(FS);
+        let mut settings = PhonoSettings::defaults(spec);
+        f(&mut settings);
+        m.configure(&settings);
+        m.set_bypass(false);
+        let mut warm = tone(1000.0, 4800, 0.1);
+        m.process_interleaved(&mut warm);
+        m
+    }
+
+    /// Nur die Frequenzgang-Bausteine: Verzerrungen aus (für Messungen des linearen Verhaltens).
+    const LINEAR: u32 = (1 << PhonoFeature::CartridgeResonance.index()) | (1 << PhonoFeature::RiaaTolerance.index());
+
+    #[test]
+    fn bypass_is_the_input_delayed_by_the_latency_bit_for_bit() {
+        let input = tone(440.0, 4800, 0.3);
+        let mut m = PhonoModel::new(FS);
+        let mut out = input.clone();
+        m.process_interleaved(&mut out);
+        let d = m.latency_samples() * 2;
+        assert!(out[..d].iter().all(|&v| v == 0.0));
+        assert_eq!(&out[d..], &input[..input.len() - d]);
+    }
+
+    #[test]
+    fn starts_bypassed() {
+        assert!(PhonoModel::new(44_100.0).bypass());
+    }
+
+    /// Gemessen am Ausgang des echten Modells (Sinus durch die ganze Strecke): bei Nennwerten gleicht der
+    /// Pegel dem Frequenzgang des Tonabnehmers, Vor- und Entzerrung heben sich auf.
+    #[test]
+    fn measured_response_matches_the_cartridge_curve_at_nominal_values() {
+        let spec = first(Kind::Mm);
+        let mut m = on_with(|s| s.features = LINEAR);
+        let parts = CartridgeParts { l: spec.inductance_h, r: spec.resistance_ohm, c: spec.load_pf * 1e-12 };
+        for f in [100.0, 1000.0, 5000.0, 10_000.0, 15_000.0] {
+            let measured = run(&mut m, f);
+            let expected = crate::cartridge::analog_db(&parts, spec.load_ohm, f);
+            assert!((measured - expected).abs() < 0.15, "{f} Hz: gemessen {measured}, erwartet {expected}");
+        }
+    }
+
+    #[test]
+    fn mc_is_flat_through_the_whole_chain() {
+        let spec = first(Kind::Mc);
+        let mut m = on_with_spec(&spec, |s| s.features = LINEAR);
+        for f in [50.0, 1000.0, 10_000.0, 18_000.0] {
+            let db = run(&mut m, f);
+            assert!(db.abs() < 0.15, "{f} Hz: {db} dB");
+        }
+    }
+
+    #[test]
+    fn switching_off_the_resonance_flattens_the_mm_treble() {
+        let spec = cartridges()[1].clone();
+        let mut m = on_with_spec(&spec, |s| { s.load_pf = 500.0; s.features = LINEAR });
+        let with = run(&mut m, 7000.0);
+        let mut s = PhonoSettings::defaults(&spec);
+        (s.load_pf, s.features) = (500.0, LINEAR & !(1 << PhonoFeature::CartridgeResonance.index()));
+        m.configure(&s);
+        let without = run(&mut m, 7000.0);
+        assert!(with > 2.0 && without.abs() < 0.15, "mit {with}, ohne {without}");
+    }
+
+    #[test]
+    fn analytic_response_agrees_with_the_measured_one_and_shows_channel_differences() {
+        let mut m = on_with(|s| { s.tolerance = Tolerance::new(1.0, 1); s.features = LINEAR });
+        for f in [200.0, 4000.0, 12_000.0] {
+            let measured = run(&mut m, f);
+            let analytic = m.response_db(0, f);
+            assert!((measured - analytic).abs() < 0.15, "{f}: {measured} / {analytic}");
+        }
+        let diff = |m: &PhonoModel| (0..60).map(|i| (m.response_db(0, 20.0 * 1000f64.powf(i as f64 / 59.0)) - m.response_db(1, 20.0 * 1000f64.powf(i as f64 / 59.0))).abs()).fold(0.0, f64::max);
+        assert!(diff(&m) > 0.02 && diff(&m) < 2.0, "{}", diff(&m));
+        assert!(diff(&on_with(|s| s.features = LINEAR)) < 1e-9);
+    }
+
+    #[test]
+    fn riaa_tolerance_alone_changes_the_curve_and_the_switch_removes_it() {
+        let spec = first(Kind::Mc); // MC: Tonabnehmer flach, nur RIAA zählt
+        let mut m = PhonoModel::new(FS);
+        let mut s = PhonoSettings::defaults(&spec);
+        s.tolerance = Tolerance::new(1.0, 9);
+        m.configure(&s);
+        let worst = |m: &PhonoModel| (0..80).map(|i| m.response_db(0, 20.0 * 1000f64.powf(i as f64 / 79.0)).abs()).fold(0.0, f64::max);
+        let a = worst(&m);
+        s.features &= !(1 << PhonoFeature::RiaaTolerance.index());
+        m.configure(&s);
+        let b = worst(&m);
+        assert!(a > 0.02 && b < 1e-6, "mit Streuung {a}, ohne {b}");
+    }
+
+    #[test]
+    fn changing_the_load_while_playing_leaves_no_click() {
+        let spec = first(Kind::Mm);
+        let mut m = on_with(|_| {});
+        let input = tone(1000.0, 9600, 0.2);
+        let mut out = input.clone();
+        for (i, block) in out.chunks_mut(480).enumerate() {
+            let mut s = PhonoSettings::defaults(&spec);
+            s.features &= !PhonoFeature::DISTURBANCE_MASK;
+            s.load_pf = if i % 2 == 0 { 100.0 } else { 600.0 };
+            m.configure(&s);
+            m.process_interleaved(block);
+        }
+        let jump = out.chunks_exact(2).map(|f| f[0]).collect::<Vec<_>>().windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+        // 1 kHz mit Amplitude 0,2 steigt höchstens um 0,2·2π/48 ≈ 0,026 je Abtastwert
+        assert!(jump < 0.05, "Sprung {jump}");
+    }
+
+    #[test]
+    fn switching_on_and_off_is_click_free() {
+        let input = tone(1000.0, 9600, 0.2);
+        let mut m = PhonoModel::new(FS);
+        // Ohne Störungen: ein Knistern wäre selbst ein Sprung
+        let spec = first(Kind::Mm);
+        let mut s = PhonoSettings::defaults(&spec);
+        s.features &= !PhonoFeature::DISTURBANCE_MASK;
+        m.configure(&s);
+        let mut out = input.clone();
+        for (i, block) in out.chunks_mut(960).enumerate() {
+            m.set_bypass(i % 2 == 0);
+            m.process_interleaved(block);
+        }
+        let jump = out.chunks_exact(2).map(|f| f[0]).collect::<Vec<_>>().windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+        assert!(jump < 0.06, "Sprung {jump}");
+    }
+
+    // --- P2: Verzerrung durch die ganze Strecke ---
+
+    /// Abtastverzerrung durch die ganze Strecke (nur Nadel, MC flach, keine Klirr- und Resonanzanteile): wächst mit
+    /// Frequenz und Pegel und zur Plattenmitte, und ist überwiegend zweite Oberwelle.
+    #[test]
+    fn tracing_distortion_through_the_chain_rises_with_frequency_level_and_position() {
+        let mc = first(Kind::Mc);
+        let only_tracing = 1 << PhonoFeature::TracingDistortion.index();
+        let at = |pos: f64| on_with_spec(&mc, |s| { s.position = pos; s.features = only_tracing; });
+        let (mut outer, mut inner) = (at(0.0), at(1.0));
+        let h2 = |m: &mut PhonoModel, f, a| harmonic(m, f, a, 2);
+        // 4 kHz, 8 kHz (beide Vielfache von 4 Hz)
+        let (a, b) = (h2(&mut outer, 2000.0, 0.1), h2(&mut outer, 4000.0, 0.1));
+        assert!(b > 1.5 * a, "Frequenz: {a} → {b}");
+        let c = h2(&mut outer, 2000.0, 0.2);
+        assert!(c > 1.6 * a, "Pegel: {a} → {c}");
+        let d = h2(&mut inner, 2000.0, 0.1);
+        assert!(d > 3.0 * a, "Plattenposition: außen {a}, innen {d}");
+        assert!(harmonic(&mut outer, 2000.0, 0.1, 2) > 8.0 * harmonic(&mut outer, 2000.0, 0.1, 3), "H2 überwiegt");
+    }
+
+    /// Eine elliptische Nadel verzerrt weniger als eine sphärische (Radius 8 gegen 18 µm).
+    #[test]
+    fn a_sharper_stylus_distorts_less() {
+        let mc = first(Kind::Mc);
+        let only_tracing = 1 << PhonoFeature::TracingDistortion.index();
+        let with = |i: usize| {
+            let mut m = on_with_spec(&mc, |s| { s.stylus = &styli()[i]; s.features = only_tracing; });
+            harmonic(&mut m, 3000.0, 0.15, 2)
+        };
+        let (sph, ell, line) = (with(0), with(1), with(2));
+        assert!(sph > 1.8 * ell && ell > 1.6 * line, "{sph} / {ell} / {line}");
+    }
+
+    /// Hi-Fi World: etwa 1 % Klirr bei normalem Pegel, zweite Oberwelle vorn. Bei 1 kHz, −12 dBFS, äußerer
+    /// Rille, elliptischer Nadel und dem Standard-MM liegt die Summe in dieser Größe.
+    #[test]
+    fn typical_setup_gives_about_one_percent_second_harmonic_at_the_reference_level() {
+        let mut m = on_with(|s| s.features &= !(1 << PhonoFeature::CartridgeResonance.index()));
+        let amp = 10f32.powf(-12.0 / 20.0);
+        let (h2, h3) = (harmonic(&mut m, 1000.0, amp, 2), harmonic(&mut m, 1000.0, amp, 3));
+        assert!(h2 > 0.004 && h2 < 0.016, "H2 {h2}");
+        assert!(h2 > 5.0 * h3, "H2 {h2} gegen H3 {h3}");
+    }
+
+    /// Stereophile: Beim Tonabnehmer mit ungeradem Klirr treten dritte Oberwellen ab etwa 10 cm/s auf, der
+    /// Anteil der zweiten bleibt klein.
+    #[test]
+    fn the_odd_cartridge_makes_third_harmonics_only_when_driven_hard() {
+        let spec = cartridges().iter().find(|c| c.h3_percent > 0.0).expect("Typ mit ungeradem Klirr").clone();
+        let mut m = on_with_spec(&spec, |s| s.features = (1 << PhonoFeature::CartridgeDistortion.index()) | (1 << PhonoFeature::RiaaTolerance.index()));
+        let quiet = harmonic(&mut m, 1000.0, 0.25, 3); // 5 cm/s
+        let loud = harmonic(&mut m, 1000.0, 1.0, 3); // 20 cm/s
+        let loud2 = harmonic(&mut m, 1000.0, 1.0, 2);
+        assert!(loud > 20.0 * quiet, "leise {quiet}, laut {loud}");
+        assert!(loud > 0.008 && loud < 0.03, "{loud}");
+        assert!(loud2 < loud / 3.0, "H2 {loud2} gegen H3 {loud}");
+    }
+
+    #[test]
+    fn distortion_switches_remove_their_part() {
+        let mc = first(Kind::Mc);
+        let amp = 0.2;
+        let mut all = on_with_spec(&mc, |_| {});
+        let mut none = on_with_spec(&mc, |s| s.features = LINEAR);
+        let with = harmonic(&mut all, 2000.0, amp, 2);
+        let without = harmonic(&mut none, 2000.0, amp, 2);
+        assert!(with > 1e-3 && without < 1e-5, "mit {with}, ohne {without}");
+        let mut no_cart = on_with_spec(&mc, |s| s.features &= !(1 << PhonoFeature::CartridgeDistortion.index()));
+        let mut no_trace = on_with_spec(&mc, |s| s.features &= !(1 << PhonoFeature::TracingDistortion.index()));
+        let (a, b) = (harmonic(&mut no_cart, 2000.0, amp, 2), harmonic(&mut no_trace, 2000.0, amp, 2));
+        assert!(a < with && b < with && a > 1e-5 && b > 1e-5, "alles {with}, ohne Klirr {a}, ohne Nadel {b}");
+    }
+
+    #[test]
+    fn tolerance_gives_the_two_channels_slightly_different_distortion() {
+        let mut m = on_with(|s| s.tolerance = Tolerance::new(1.0, 3));
+        m.reset();
+        let input = tone(2000.0, 24_000, 0.2);
+        let mut out = input.clone();
+        m.process_interleaved(&mut out);
+        let diff = out[24_000..].chunks_exact(2).map(|f| (f[0] - f[1]).abs()).fold(0.0f32, f32::max);
+        assert!(diff > 1e-4, "Kanäle unterscheiden sich nicht ({diff})");
+    }
+
+    // --- P3: Schneidseite und Kanaltrennung durch die ganze Strecke ---
+
+    /// Sinus mit getrennten Amplituden für links und rechts (`anti`: rechts gegenphasig).
+    fn stereo_tone(freq: f64, n: usize, left: f32, right: f32) -> Vec<f32> {
+        (0..n).flat_map(|i| {
+            let x = (2.0 * std::f64::consts::PI * freq * i as f64 / FS as f64).sin() as f32;
+            [left * x, right * x]
+        }).collect()
+    }
+
+    /// Effektivwerte (links, rechts) über die zweite Hälfte.
+    fn stereo_rms(out: &[f32]) -> (f64, f64) {
+        let half = out.len() / 4 * 2;
+        let n = (out.len() - half) / 2;
+        let (mut l, mut r) = (0.0, 0.0);
+        for f in out[half..].chunks_exact(2) {
+            l += (f[0] as f64).powi(2);
+            r += (f[1] as f64).powi(2);
+        }
+        ((l / n as f64).sqrt(), (r / n as f64).sqrt())
+    }
+
+    fn run_stereo(m: &mut PhonoModel, input: &[f32]) -> Vec<f32> {
+        m.reset();
+        let mut out = input.to_vec();
+        m.process_interleaved(&mut out);
+        out
+    }
+
+    fn only(features: &[PhonoFeature]) -> u32 {
+        features.iter().fold(0, |a, f| a | (1 << f.index()))
+    }
+
+    /// Kanaltrennung: Nur links gespielt, rechts kommt höchstens die Kanaltrennung der Spezifikation an
+    /// (Quelle: phys.org, Schallplatte höchstens etwa 30 dB), zu hohen Tönen hin mehr.
+    #[test]
+    fn channel_separation_matches_the_cartridge_specification() {
+        for spec in cartridges() {
+            let mut m = on_with_spec(spec, |s| s.features = only(&[PhonoFeature::Crosstalk, PhonoFeature::RiaaTolerance]));
+            for (f, expected, tol) in [(1000.0, spec.separation_db, 1.5), (8000.0, spec.separation_hf_db, 3.0)] {
+                let out = run_stereo(&mut m, &stereo_tone(f, 24_000, 0.2, 0.0));
+                let (l, r) = stereo_rms(&out);
+                let measured = 20.0 * (l / r).log10();
+                assert!((measured - expected).abs() < tol, "{} bei {f} Hz: gemessen {measured} dB, Spezifikation {expected} dB", spec.name);
+                let analytic = m.separation_db(0, f).min(m.separation_db(1, f));
+                assert!(analytic.is_finite());
+            }
+        }
+        // Ausgeschaltet: rechts bleibt still
+        let spec = cartridges()[0].clone();
+        let mut m = on_with_spec(&spec, |s| s.features = only(&[PhonoFeature::RiaaTolerance]));
+        let out = run_stereo(&mut m, &stereo_tone(1000.0, 24_000, 0.2, 0.0));
+        assert!(stereo_rms(&out).1 < 1e-6);
+        assert!(m.separation_db(0, 1000.0).is_infinite());
+    }
+
+    #[test]
+    fn analytic_separation_agrees_with_the_measurement_for_both_channels() {
+        let spec = cartridges()[0].clone();
+        let mut m = on_with_spec(&spec, |s| { s.tolerance = Tolerance::new(1.0, 4); s.features = only(&[PhonoFeature::Crosstalk, PhonoFeature::RiaaTolerance]) });
+        for f in [500.0, 2000.0, 8000.0] {
+            let left_in = run_stereo(&mut m, &stereo_tone(f, 24_000, 0.2, 0.0));
+            let (l, r) = stereo_rms(&left_in);
+            // links gespielt: Zielkanal rechts
+            assert!((20.0 * (l / r).log10() - m.separation_db(1, f)).abs() < 1.5, "{f}: gemessen {}, berechnet {}", 20.0 * (l / r).log10(), m.separation_db(1, f));
+            let right_in = run_stereo(&mut m, &stereo_tone(f, 24_000, 0.0, 0.2));
+            let (l, r) = stereo_rms(&right_in);
+            assert!((20.0 * (r / l).log10() - m.separation_db(0, f)).abs() < 1.5, "{f}: rechts {}, berechnet {}", 20.0 * (r / l).log10(), m.separation_db(0, f));
+        }
+    }
+
+    /// Monosignale bleiben von der Schneidseite unberührt: Pegel und Gleichheit beider Kanäle (Bassmono,
+    /// Vertikalbegrenzung, Übersprechen).
+    #[test]
+    fn mono_content_passes_the_stereo_stages_without_a_level_change() {
+        let spec = cartridges()[2].clone();
+        let mut m = on_with_spec(&spec, |s| s.features = only(&[PhonoFeature::BassMono, PhonoFeature::VerticalLimit, PhonoFeature::Crosstalk, PhonoFeature::RiaaTolerance]));
+        for f in [60.0, 100.0, 1000.0] {
+            let out = run_stereo(&mut m, &stereo_tone(f, 24_000, 0.3, 0.3));
+            let (l, r) = stereo_rms(&out);
+            let (reference, _) = stereo_rms(&stereo_tone(f, 24_000, 0.3, 0.3));
+            assert!((20.0 * (l / reference).log10()).abs() < 0.3, "{f} Hz: {} dB", 20.0 * (l / reference).log10());
+            assert!((l - r).abs() / l < 1e-6, "Kanäle gleich: {l} / {r}");
+        }
+    }
+
+    #[test]
+    fn bass_mono_through_the_chain_removes_the_low_difference_only() {
+        let spec = cartridges()[2].clone();
+        let mut m = on_with_spec(&spec, |s| s.features = only(&[PhonoFeature::BassMono, PhonoFeature::RiaaTolerance]));
+        let diff_rms = |out: &[f32]| {
+            let d: Vec<f32> = out.chunks_exact(2).flat_map(|f| [f[0] - f[1], 0.0]).collect();
+            stereo_rms(&d).0
+        };
+        let reference = diff_rms(&stereo_tone(2000.0, 24_000, 0.2, -0.2));
+        let low = diff_rms(&run_stereo(&mut m, &stereo_tone(48.0, 24_000, 0.2, -0.2)));
+        let low_ref = diff_rms(&stereo_tone(48.0, 24_000, 0.2, -0.2));
+        let high = diff_rms(&run_stereo(&mut m, &stereo_tone(2000.0, 24_000, 0.2, -0.2)));
+        assert!(20.0 * (low / low_ref).log10() < -25.0, "tief: {} dB", 20.0 * (low / low_ref).log10());
+        assert!((20.0 * (high / reference).log10()).abs() < 0.5, "hoch: {} dB", 20.0 * (high / reference).log10());
+    }
+
+    #[test]
+    fn the_mastering_limiter_holds_peaks_at_its_threshold_and_ignores_quiet_music() {
+        let spec = cartridges()[2].clone();
+        let mut m = on_with_spec(&spec, |s| { s.limiter_db = -6.0; s.features = only(&[PhonoFeature::MasteringLimiter, PhonoFeature::RiaaTolerance]); });
+        let loud = run_stereo(&mut m, &stereo_tone(1000.0, 24_000, 1.0, 1.0));
+        let peak = loud[loud.len() / 2..].iter().fold(0.0f32, |a, &b| a.max(b.abs()));
+        let ceiling = 10f32.powf(-6.0 / 20.0);
+        assert!(peak > ceiling * 0.9 && peak < ceiling * 1.08, "Spitze {peak}, Schwelle {ceiling}");
+        let quiet_in = stereo_tone(1000.0, 24_000, 0.2, 0.2);
+        let quiet = run_stereo(&mut m, &quiet_in);
+        let (a, b) = (stereo_rms(&quiet).0, stereo_rms(&quiet_in).0);
+        assert!((20.0 * (a / b).log10()).abs() < 0.2, "{} dB", 20.0 * (a / b).log10());
+    }
+
+    #[test]
+    fn the_vertical_limit_bends_loud_antiphase_bass_through_the_chain() {
+        let spec = cartridges()[2].clone();
+        let mut m = on_with_spec(&spec, |s| s.features = only(&[PhonoFeature::VerticalLimit, PhonoFeature::RiaaTolerance]));
+        let diff_rms = |out: &[f32]| {
+            let d: Vec<f32> = out.chunks_exact(2).flat_map(|f| [f[0] - f[1], 0.0]).collect();
+            stereo_rms(&d).0
+        };
+        let loud_in = stereo_tone(60.0, 48_000, 0.7, -0.7);
+        let loud = diff_rms(&run_stereo(&mut m, &loud_in)) / diff_rms(&loud_in);
+        let quiet_in = stereo_tone(60.0, 48_000, 0.004, -0.004);
+        let quiet = diff_rms(&run_stereo(&mut m, &quiet_in)) / diff_rms(&quiet_in);
+        assert!(loud < 0.8 && quiet > 0.97, "laut {loud}, leise {quiet}");
+    }
+
+    // --- P4: Störungen durch die ganze Strecke ---
+
+    fn with_feature(f: PhonoFeature, tune: impl FnOnce(&mut PhonoSettings)) -> PhonoModel {
+        let spec = cartridges()[2].clone();
+        on_with_spec(&spec, |s| {
+            s.features = (1 << f.index()) | (1 << PhonoFeature::RiaaTolerance.index());
+            tune(s);
+        })
+    }
+
+    fn silence(n: usize) -> Vec<f32> {
+        vec![0.0; n * 2]
+    }
+
+    /// Effektivwert in dB und größte Spitze der Ausgabe eines stillen Eingangs (zweite Hälfte).
+    fn silent_output(m: &mut PhonoModel, seconds: f64) -> (f64, f64, Vec<f32>) {
+        m.reset();
+        let mut out = silence((FS as f64 * seconds) as usize);
+        m.process_interleaved(&mut out);
+        let half = &out[out.len() / 2..];
+        let rms = (half.iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / half.len() as f64).sqrt();
+        let peak = half.iter().fold(0.0f64, |a, &b| a.max((b as f64).abs()));
+        (20.0 * rms.max(1e-12).log10(), peak, out)
+    }
+
+    #[test]
+    fn disturbances_are_on_by_default_can_be_switched_off_and_silence_stays_silent_without_them() {
+        assert_eq!(PhonoFeature::DEFAULT_MASK & PhonoFeature::DISTURBANCE_MASK, PhonoFeature::DISTURBANCE_MASK);
+        let spec = cartridges()[0].clone();
+        // Standard: Störungen an, also nicht still
+        let mut m = on_with_spec(&spec, |_| {});
+        let (db, _, _) = silent_output(&mut m, 3.0);
+        assert!(db > -80.0, "mit Störungen nicht still: {db} dB");
+        // Ohne die Störungen bleibt Stille still
+        let mut m = on_with_spec(&spec, |s| s.features &= !PhonoFeature::DISTURBANCE_MASK);
+        let (_, peak, _) = silent_output(&mut m, 2.0);
+        assert!(peak < 1e-9, "Stille bleibt still: {peak}");
+        // Alle Störungen an, Pegel auf Anschlag nach unten: sehr leise (Rumpeln −80 dB, von der Entzerrung um etwa
+        // 19 dB angehoben)
+        let mut quiet = on_with_spec(&spec, |s| {
+            s.features = PhonoFeature::ALL_MASK;
+            s.levels = [PhonoLevel::RumbleDb.range().0, 0.0, 0.0, PhonoLevel::NoiseDb.range().0];
+        });
+        let (db, _, _) = silent_output(&mut quiet, 2.0);
+        assert!(db < -55.0 && db > -70.0, "{db} dB");
+    }
+
+    #[test]
+    fn rumble_noise_and_clicks_reach_the_output_at_plausible_levels() {
+        // Rumpeln: tiefes Rauschen, von der Entzerrung angehoben, deutlich über dem Pegel vor der Entzerrung
+        let mut m = with_feature(PhonoFeature::Rumble, |s| s.levels[PhonoLevel::RumbleDb.index()] = -60.0);
+        let (db, _, out) = silent_output(&mut m, 8.0);
+        eprintln!("Rumpeln −60 dB vor der Entzerrung: {db:.1} dB am Ausgang");
+        assert!(db > -60.0 && db < -35.0, "Rumpeln {db} dB");
+        // Tief: ein Hochpass bei 300 Hz lässt kaum etwas übrig
+        let tail: Vec<f64> = out[out.len() / 2..].chunks_exact(2).map(|f| f[0] as f64).collect();
+        let mut hp = [tube_dsp::filters::Biquad::highpass(FS as f64, 300.0, 0.7071), tube_dsp::filters::Biquad::highpass(FS as f64, 300.0, 0.7071)];
+        let high: Vec<f64> = tail.iter().map(|&x| { let y = hp[0].process(x); hp[1].process(y) }).collect();
+        let r = |v: &[f64]| (v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
+        assert!(20.0 * (r(&high) / r(&tail)).log10() < -20.0, "Rumpeln bleibt unter 300 Hz");
+
+        // Rillenrauschen: vor der Entzerrung weiß, danach dunkel
+        let mut m = with_feature(PhonoFeature::GrooveNoise, |s| s.levels[PhonoLevel::NoiseDb.index()] = -62.0);
+        let (db, _, out) = silent_output(&mut m, 4.0);
+        eprintln!("Rauschen −62 dB vor der Entzerrung: {db:.1} dB am Ausgang");
+        assert!(db > -85.0 && db < -50.0, "Rauschen {db} dB");
+        let tail: Vec<f64> = out[out.len() / 2..].chunks_exact(2).map(|f| f[0] as f64).collect();
+        let mut lp = [tube_dsp::filters::Biquad::lowpass(FS as f64, 3000.0, 0.7071), tube_dsp::filters::Biquad::lowpass(FS as f64, 3000.0, 0.7071)];
+        let low: Vec<f64> = tail.iter().map(|&x| { let y = lp[0].process(x); lp[1].process(y) }).collect();
+        let mut hp = [tube_dsp::filters::Biquad::highpass(FS as f64, 6000.0, 0.7071), tube_dsp::filters::Biquad::highpass(FS as f64, 6000.0, 0.7071)];
+        let high: Vec<f64> = tail.iter().map(|&x| { let y = hp[0].process(x); hp[1].process(y) }).collect();
+        assert!(r(&low) > 2.0 * r(&high), "dunkler als weiß: tief {} gegen hoch {}", r(&low), r(&high));
+
+        // Knistern: Spitzen entstehen, einzeln und weich, keine Dauerstörung
+        let mut m = with_feature(PhonoFeature::Crackle, |s| s.levels[PhonoLevel::CracklePerSecond.index()] = 10.0);
+        let (db, peak, out) = silent_output(&mut m, 10.0);
+        eprintln!("Knistern 10/s: Spitze {:.1} dBFS, Effektivwert {db:.1} dB", 20.0 * peak.log10());
+        let frames: Vec<f32> = out.chunks_exact(2).map(|f| f[0].abs().max(f[1].abs())).collect();
+        let loud = frames.iter().filter(|&&x| x as f64 > peak * 0.3).count();
+        assert!(peak > 1e-3 && peak < 0.3, "Spitze {peak}");
+        // Die Mehrzahl der Zeit ist still (zwischen den Impulsen)
+        let quiet = frames.iter().filter(|&&x| (x as f64) < peak * 0.01).count();
+        assert!(quiet > frames.len() / 3, "ruhig {quiet} von {}", frames.len());
+        assert!(loud < frames.len() / 20, "laut {loud}");
+    }
+
+    #[test]
+    fn wow_changes_the_pitch_over_time_but_not_the_level_and_off_it_is_just_a_delay() {
+        let n = FS as usize * 6;
+        let input = tone(1000.0, n, 0.3);
+        // Ohne Gleichlauf: gleiche Kurve wie mit allen anderen Schaltern aus
+        let mut flat = with_feature(PhonoFeature::RiaaTolerance, |_| {});
+        let mut a = input.clone();
+        flat.process_interleaved(&mut a);
+        // Mit 0,2 %: gleicher Pegel, aber ein anderer Phasenverlauf
+        let mut wobbly = with_feature(PhonoFeature::WowFlutter, |s| s.levels[PhonoLevel::WowPercent.index()] = 0.2);
+        let mut b = input.clone();
+        wobbly.process_interleaved(&mut b);
+        let rms = |v: &[f32]| (v[v.len() / 2..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / (v.len() / 2) as f64).sqrt();
+        assert!((20.0 * (rms(&b) / rms(&a)).log10()).abs() < 0.4, "Pegel ändert sich: {} dB", 20.0 * (rms(&b) / rms(&a)).log10());
+        let diff: Vec<f32> = a.iter().zip(&b).map(|(x, y)| x - y).collect();
+        assert!(rms(&diff) > 0.3 * rms(&a), "Tonhöhenschwankung muss sichtbar sein: Differenz {} gegen {}", rms(&diff), rms(&a));
+        // Momentane Frequenz: Nulldurchgänge zählen, die Abstände schwanken um etwa ± Betrag
+        let left: Vec<f32> = b.chunks_exact(2).map(|f| f[0]).collect();
+        let mut times = Vec::new();
+        for i in 1..left.len() {
+            if left[i - 1] < 0.0 && left[i] >= 0.0 {
+                times.push(i as f64 - left[i] as f64 / (left[i] - left[i - 1]) as f64);
+            }
+        }
+        let periods: Vec<f64> = times.windows(2).skip(500).map(|w| w[1] - w[0]).collect();
+        let nominal = FS as f64 / 1000.0;
+        let swing = periods.iter().map(|p| ((p / nominal) - 1.0).abs()).fold(0.0, f64::max);
+        assert!(swing > 0.001 && swing < 0.006, "Periodenabweichung {swing}");
+    }
+
+    #[test]
+    fn the_latency_includes_the_wow_delay_and_the_bypass_matches_it() {
+        let spec = cartridges()[0].clone();
+        let mut m = PhonoModel::new(FS);
+        m.configure(&PhonoSettings::defaults(&spec));
+        let latency = m.latency_samples();
+        assert!(latency > 48 + 50 && latency < 48 + 200, "{latency}");
+        // Der umgangene Weg ist genau um die Latenz verzögert
+        let input = tone(500.0, 4000, 0.3);
+        let mut out = input.clone();
+        m.process_interleaved(&mut out);
+        assert!(out[latency * 2..].iter().zip(&input).all(|(a, b)| a == b), "Bypass = verzögerte Kopie");
+    }
+
+    /// Rechenaufwand (nur von Hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn cpu_cost_of_ten_seconds_of_music() {
+        let mut m = on_with(|_| {});
+        let mut block = tone(1000.0, 4800, 0.3);
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            m.process_interleaved(&mut block);
+        }
+        let used = start.elapsed().as_secs_f64();
+        eprintln!("10 s Stereo in {used:.3} s = {:.1} % eines Kerns", used / 10.0 * 100.0);
+    }
+}

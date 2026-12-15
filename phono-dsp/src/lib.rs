@@ -1,0 +1,26 @@
+//! Reine Rechenkerne für die Phonostrecke (Schallplatte), ohne Ein-/Ausgabe.
+//!
+//! Die Strecke sitzt im Signalweg **vor** dem Röhrenmodell (`tube-dsp`) und bleibt davon getrennt:
+//! Datei → Platte (Schneidseite → Rille → Tonabnehmer → RIAA) → Röhre → Lautsprecher.
+//!
+//! Stand P2: Schneidkennlinie (RIAA-Vorverzerrung), Abtastverzerrung der Nadel, Klirr und Resonanz des
+//! Tonabnehmers, RIAA-Entzerrung mit Bauteilstreuung.
+//!
+//! * [`biquad`]: Filter zweiter Ordnung, Entwurf aus analogen Polynomen
+//! * [`riaa`]: Vorverzerrung und Entzerrung
+//! * [`cutside`]: Mastering-Limiter, Bassmono, Vertikalbegrenzung, Kanaltrennung
+//! * [`groove`]: Nadel in der Rille (Abtastverzerrung) und Klirr des Tonabnehmers
+//! * [`cartridge`]: Ersatzschaltbild und Katalog der Tonabnehmer
+//! * [`model`]: das Phonomodell mit Bypass, Oversampling und Eigenschaftsschaltern
+
+pub mod biquad;
+pub mod cartridge;
+pub mod cutside;
+pub mod disturb;
+pub mod groove;
+pub mod model;
+pub mod riaa;
+
+pub use cartridge::{CartridgeSpec, Kind, cartridges};
+pub use groove::{StylusSpec, styli};
+pub use model::{PhonoFeature, PhonoLevel, PhonoModel, PhonoSettings};

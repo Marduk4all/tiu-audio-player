@@ -1,0 +1,3 @@
+name = "Sphärisch 18 µm"
+description = "Kugelförmige Nadel (etwa 0,7 mil): Sie füllt die Rille am gröbsten aus und folgt feinen Wellen am schlechtesten, die Abtastverzerrung ist am größten. Der Radius ist ein üblicher Wert für diese Bauart, keine Messung eines bestimmten Modells."
+radius_um = 18.0

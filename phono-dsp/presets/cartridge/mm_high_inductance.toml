@@ -1,0 +1,10 @@
+name = "MM, hochinduktiv"
+description = "Magnet-Tonabnehmer mit hoher Induktivität (700 mH, 1,8 kΩ). Reagiert stärker auf die Kabelkapazität: bei 47 kΩ und 300 pF etwa +1 dB bei 7,5 kHz, danach steil abfallend (bei 20 kHz etwa −9 dB). Allgemeiner Typ, die Werte sind Annahmen, die Kurve folgt aus dem Ersatzschaltbild."
+kind = "mm"
+inductance_h = 0.7
+resistance_ohm = 1800.0
+load_ohm = 47000.0
+load_pf = 300.0
+h2_percent = 0.7
+separation_db = 26.0
+separation_hf_db = 16.0

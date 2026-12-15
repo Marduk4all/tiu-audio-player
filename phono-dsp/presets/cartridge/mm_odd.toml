@@ -1,0 +1,12 @@
+name = "MM, ungerade Oberwellen"
+description = "Magnet-Tonabnehmer mit gleichem elektrischem Aufbau wie „MM, Standard“, aber anderem Klirr: kaum zweite Oberwelle, dafür ungeradzahlige Oberwellen, die oberhalb von etwa 10 cm/s Rillengeschwindigkeit deutlich zunehmen (1,5 % dritte Oberwelle bei 20 cm/s). Nachempfunden der Messung von Stereophile an einem Tonabnehmer mit diesem Verhalten; die Werte sind Annahmen. Es zeigt, dass „Vinyl = gerade Oberwellen“ nicht für jeden Tonabnehmer gilt."
+kind = "mm"
+inductance_h = 0.5
+resistance_ohm = 1200.0
+load_ohm = 47000.0
+load_pf = 200.0
+h2_percent = 0.05
+h3_percent = 1.5
+h3_knee_cm_s = 10.0
+separation_db = 28.0
+separation_hf_db = 18.0

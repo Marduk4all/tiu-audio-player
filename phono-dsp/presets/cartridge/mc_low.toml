@@ -1,0 +1,10 @@
+name = "MC, niedrige Impedanz"
+description = "Moving-Coil-Tonabnehmer mit sehr kleiner Spule (15 µH, 6 Ω). Die Resonanz liegt weit oberhalb des Hörbereichs, der Frequenzgang ist flach, und die Last ändert ihn praktisch nicht (Stereophile, MC-Messung, 100 bis 5 Ω); im Modell sinkt bei 5 Ω der Pegel bei 20 kHz um etwa 0,1 dB. Die Last ändert vor allem den Pegel, der hier auf 1 kHz abgeglichen wird. Allgemeiner Typ, die Werte sind Annahmen."
+kind = "mc"
+inductance_h = 0.000015
+resistance_ohm = 6.0
+load_ohm = 100.0
+load_pf = 100.0
+h2_percent = 0.4
+separation_db = 30.0
+separation_hf_db = 22.0

@@ -1,0 +1,10 @@
+name = "MM, Standard"
+description = "Magnet-Tonabnehmer mit mittlerer Induktivität (500 mH, 1,2 kΩ). Am üblichen Abschluss von 47 kΩ und 200 pF (Kabel und Eingang) hebt die Höhenresonanz um 10 kHz den Pegel um etwa 0,8 dB an, und darüber fällt er ab (bei 20 kHz etwa −3 dB). Mehr Kabelkapazität verstärkt und verschiebt die Resonanz nach unten. Allgemeiner Typ, kein bestimmtes Modell; die Werte sind Annahmen, die Kurve folgt aus dem Ersatzschaltbild."
+kind = "mm"
+inductance_h = 0.5
+resistance_ohm = 1200.0
+load_ohm = 47000.0
+load_pf = 200.0
+h2_percent = 0.7
+separation_db = 28.0
+separation_hf_db = 18.0

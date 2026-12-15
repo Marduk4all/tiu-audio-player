@@ -1,0 +1,3 @@
+name = "Linienkontakt 4 µm"
+description = "Nadel mit Linienkontakt (Shibata-, Fine-Line-Art): Der Radius in Laufrichtung ist sehr klein (hier 4 µm), die Abtastverzerrung ist am kleinsten. Üblicher Wert für diese Bauart, keine Messung eines bestimmten Modells."
+radius_um = 4.0

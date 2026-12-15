@@ -1,0 +1,3 @@
+name = "Elliptisch 8 µm"
+description = "Elliptisch geschliffene Nadel: In Laufrichtung der Rille ist ihr Radius klein (hier 8 µm), sie folgt den Wellen besser und verzerrt deutlich weniger als eine sphärische. Üblicher Wert für diese Bauart, keine Messung eines bestimmten Modells."
+radius_um = 8.0
