@@ -1,0 +1,20 @@
+# Baut und testet auf macOS, Linux und Windows (bei Verwendung des Projekts in einem GitHub-Repository).
+name: ci
+on: [push, pull_request]
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux: Systembibliotheken (Audio, Dateidialog)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libgtk-3-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+      - name: Bauen
+        run: cargo build --release --workspace
+      - name: Testen (die langen Preset-Tests laufen mit)
+        run: cargo test --release --workspace

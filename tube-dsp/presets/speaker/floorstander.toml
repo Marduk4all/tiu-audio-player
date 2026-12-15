@@ -1,0 +1,10 @@
+name = "Standbox 4 Ω"
+description = "Große Standbox: Resonanz bei 35 Hz, niedrige Impedanz (5,5 bis 25 Ω) und größere Induktivität. Belastet den Verstärker stärker."
+
+[[stage]]
+type = "speaker"
+re = 5.5
+le_mh = 0.8
+fs_hz = 35.0
+qms = 3.0
+zmax = 25.0

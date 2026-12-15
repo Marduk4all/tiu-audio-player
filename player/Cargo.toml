@@ -1,0 +1,16 @@
+[package]
+name = "player"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+audioadapter-buffers = "5.2.0"
+cpal = "0.18.2"
+eframe = "0.38.0"
+egui = "0.38.0"
+lofty = "0.26.0"
+rfd = "0.18.0"
+rtrb = "0.4.1"
+rubato = "5.1.1"
+symphonia = { version = "0.6.1", features = ["mp3", "aac", "alac", "isomp4", "aiff", "flac", "ogg", "vorbis", "pcm", "wav"] }
+tube-dsp = { version = "0.1.0", path = "../tube-dsp" }

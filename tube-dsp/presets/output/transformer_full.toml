@@ -1,0 +1,9 @@
+name = "Übertrager, vollbandig"
+description = "Guter Ausgangsübertrager: 25 Hz bis 30 kHz."
+output_resistance = 3.0  # Ohm. Typisch für einen Eintakt-Röhrenverstärker ohne Gegenkopplung: 3 Ω Ausgangswiderstand.
+
+[[stage]]
+type = "transformer"
+low_hz = 25.0
+high_hz = 30000.0
+high_q = 0.8

@@ -1,0 +1,3 @@
+name = "Direkt, ohne Übertrager"
+description = "Kein Übertrager im Signalweg."
+output_resistance = 0.1  # Ohm. Niederohmig wie ein Transistorverstärker: 0,1 Ω Ausgangswiderstand.

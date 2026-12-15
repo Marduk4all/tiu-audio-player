@@ -1,0 +1,1516 @@
+//! Wiedergabe: Decoder-Thread -> Ringpuffer -> Audio-Callback.
+//!
+//! * Der Decoder-Thread dekodiert MP3, M4A, FLAC, Ogg, WAV, AIFF (symphonia), wandelt auf Stereo und die
+//!   Abtastrate des Ausgabegeräts (rubato) und füllt den Puffer (rtrb).
+//! * Der Audio-Callback (cpal) liest nur aus dem Puffer: keine Sperren, keine
+//!   Speicheranforderungen, keine Dateizugriffe.
+//!
+//! Der Puffer ist absichtlich klein (ca. 200 ms), damit später Regler des
+//! Röhrenmodells schnell hörbar wirken.
+
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use audioadapter_buffers::direct::InterleavedSlice;
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
+use rtrb::{Consumer, Producer, RingBuffer};
+use rubato::{Fft, FixedSync, Resampler};
+use symphonia::core::errors::Error as SymError;
+use crate::source::Source;
+use tube_dsp::{Catalog, Feature, Slot, TableCache, Tolerance, TubeModel};
+
+/// Rückmeldungen des Decoder-Threads. `generation` gehört zum `play`-Aufruf.
+#[derive(Debug, Clone)]
+pub enum Event {
+    /// Der Titel ist vollständig dekodiert (der Puffer spielt noch den Rest).
+    Finished { generation: u64 },
+    /// Die Datei ließ sich nicht abspielen (defekt oder nicht lesbar).
+    Failed { generation: u64, message: String },
+}
+
+enum Cmd {
+    Play { path: PathBuf, generation: u64, flush: bool, start_s: f64 },
+    Stop,
+    Quit,
+}
+
+/// Zustand, den Decoder-Thread und Audio-Callback teilen.
+struct Shared {
+    paused: AtomicBool,
+    /// Zähler: Decoder bittet den Callback, den Puffer zu leeren.
+    flush_request: AtomicU64,
+    /// Der Callback bestätigt hier die erledigte Anforderung.
+    flush_ack: AtomicU64,
+    /// Röhrenmodell umgehen (Bypass).
+    tube_bypass: AtomicBool,
+    /// Kathodenkondensatoren aktiv (wandernder Arbeitspunkt).
+    /// Bitmaske der eingeschalteten Eigenschaften (`tube_dsp::Feature::index`), Standard alle an.
+    features: AtomicU32,
+    shared_supply: AtomicBool,
+    source_ohm: AtomicU32,
+    /// Gegenkopplung in dB; negativ = Wert der Endstufen-Voreinstellung.
+    feedback_db: AtomicU32,
+    /// Stärke der Mikrofonie (0 bis 1) und Zähler, der die Aufwärmphase neu startet.
+    microphonics: AtomicU32,
+    warm_gen: AtomicU32,
+    /// Index in `tube_dsp::speaker::CABLES`.
+    cable: AtomicU32,
+    /// Presence der Gegenkopplung (0 bis 1, f32-Bits).
+    presence: AtomicU32,
+    /// Rechenlast des Audio-Threads: Rechenzeit durch Audiodauer, geglättet (f32-Bits, 1,0 = 100 %).
+    cpu_load: AtomicU32,
+    /// Zeitpunkt (ms seit dem Start) der letzten Messung, damit stehende Werte als leer gelten.
+    cpu_stamp: AtomicU32,
+    /// Brumm- und Rauschpegel (dBFS, Effektivwert) und Netzfrequenz; `OFF_DB` oder weniger = aus.
+    hum_db: AtomicU32,
+    noise_db: AtomicU32,
+    mains_hz: AtomicU32,
+    /// Aussteuerung des Röhrenmodells in dB (als f32-Bits).
+    tube_drive_db: AtomicU32,
+    /// Pegelsteller zwischen Vorstufe und Endstufe in dB (als f32-Bits).
+    tube_stage_db: AtomicU32,
+    /// Mischung vor/nach der Lautsprecherkurve (0 bis 1, als f32-Bits).
+    speaker_mix: AtomicU32,
+    /// Größte positive und negative Eingangsspitze seit dem letzten Abholen (f32-Bits, nicht negativ).
+    peak_pos: AtomicU32,
+    peak_neg: AtomicU32,
+    /// Vom Callback gespielte Frames (zählt nur, wenn wirklich Daten gespielt wurden).
+    consumed: AtomicU64,
+    /// Stand von `consumed`, bei dem der aktuelle Titel (ab `start_s`) beginnt.
+    track_base: AtomicU64,
+    /// Stelle im Titel (Sekunden, f64-Bits), an der die Wiedergabe begann (nach einem Sprung).
+    start_s: AtomicU64,
+}
+
+/// Röhrenmodell im Decoder-Thread: liest die Regler und rechnet Stereo-Blöcke.
+/// Ein neues Modell (Schaltungswechsel) kommt über einen Kanal und wird übergeblendet.
+struct Dsp {
+    model: TubeModel,
+    incoming: Option<Box<TubeModel>>,
+    models: Receiver<Box<TubeModel>>,
+    shared: Arc<Shared>,
+    scratch: Vec<f32>,
+    scratch_new: Vec<f32>,
+    fade_pos: usize,
+    fade_len: usize,
+    rate: u32,
+    drive_db: f32,
+    stage_db: f32,
+    speaker_mix: f32,
+    bypass: bool,
+    features: u32,
+    shared_supply: bool,
+    source_ohm: f32,
+    feedback_db: f32,
+    microphonics: f32,
+    presence: f32,
+    cable: u32,
+    warm_gen: u32,
+    /// Frames seit dem Start der Aufwärmphase.
+    warm_frames: u64,
+    interference: [f32; 3],
+    /// An den Puffer übergebene Frames (für die Positionsanzeige).
+    pushed: u64,
+}
+
+/// Pegel, ab dem eine Störung als ausgeschaltet gilt.
+pub const OFF_DB: f32 = -100.0;
+
+/// Alle Eigenschaften eingeschaltet (ein Bit je `Feature`).
+const ALL_FEATURES: u32 = (1 << Feature::ALL.len()) - 1;
+
+/// Beim Start eingeschaltet: alles außer der Aufwärmphase (die würde jeden Start leise beginnen lassen).
+const DEFAULT_FEATURES: u32 = ALL_FEATURES & !(1 << Feature::WarmUp.index());
+
+/// Zeitkonstante der Aufwärmphase in Sekunden (95 % nach dem Dreifachen).
+const WARMUP_SECONDS: f64 = 8.0;
+
+/// Setzt das gewählte Kabel (Index wird auf die Liste begrenzt).
+fn apply_cable(m: &mut TubeModel, index: u32) {
+    let list = &tube_dsp::speaker::CABLES;
+    m.set_cable(list[(index as usize).min(list.len() - 1)].1);
+}
+
+fn apply_features(m: &mut TubeModel, mask: u32) {
+    for f in Feature::ALL {
+        m.set_feature(f, mask & (1 << f.index()) != 0);
+    }
+}
+
+/// Negativer Wert: die Gegenkopplung bleibt bei der Voreinstellung der Endstufe.
+fn apply_feedback(m: &mut TubeModel, db: f32) {
+    if db >= 0.0 {
+        m.set_feedback_db(db as f64);
+    }
+}
+
+fn apply_interference(m: &mut TubeModel, v: [f32; 3]) {
+    let on = |d: f32| (d > OFF_DB).then_some(d as f64);
+    m.set_interference(on(v[0]), on(v[1]), v[2] as f64);
+}
+
+impl Dsp {
+    fn new(sample_rate: u32, shared: Arc<Shared>, mut model: TubeModel, models: Receiver<Box<TubeModel>>) -> Self {
+        let bypass = shared.tube_bypass.load(Ordering::Relaxed);
+        let drive_db = f32::from_bits(shared.tube_drive_db.load(Ordering::Relaxed));
+        let stage_db = f32::from_bits(shared.tube_stage_db.load(Ordering::Relaxed));
+        let speaker_mix = f32::from_bits(shared.speaker_mix.load(Ordering::Relaxed));
+        let features = shared.features.load(Ordering::Relaxed);
+        let shared_supply = shared.shared_supply.load(Ordering::Relaxed);
+        let source_ohm = f32::from_bits(shared.source_ohm.load(Ordering::Relaxed));
+        let feedback_db = f32::from_bits(shared.feedback_db.load(Ordering::Relaxed));
+        let microphonics = f32::from_bits(shared.microphonics.load(Ordering::Relaxed));
+        let cable = shared.cable.load(Ordering::Relaxed);
+        let presence = f32::from_bits(shared.presence.load(Ordering::Relaxed));
+        let warm_gen = shared.warm_gen.load(Ordering::Relaxed);
+        let interference = Self::read_interference(&shared);
+        apply_interference(&mut model, interference);
+        model.set_bypass(bypass);
+        apply_features(&mut model, features);
+        model.set_shared_supply(shared_supply);
+        model.set_source_ohm(source_ohm as f64);
+        apply_feedback(&mut model, feedback_db);
+        model.set_microphonics(microphonics as f64);
+        apply_cable(&mut model, cable);
+        model.set_presence(presence as f64);
+        model.set_warmth(0.0);
+        model.set_drive_db(drive_db as f64);
+        model.set_stage_drive_db(stage_db as f64);
+        model.set_speaker_mix(speaker_mix as f64);
+        model.reset();
+        Self {
+            model,
+            incoming: None,
+            models,
+            shared,
+            scratch: Vec::new(),
+            scratch_new: Vec::new(),
+            fade_pos: 0,
+            fade_len: (sample_rate as usize / 50).max(64), // 20 ms
+            rate: sample_rate,
+            drive_db,
+            stage_db,
+            speaker_mix,
+            bypass,
+            features,
+            shared_supply,
+            source_ohm,
+            feedback_db,
+            microphonics,
+            presence,
+            cable,
+            warm_gen,
+            warm_frames: 0,
+            interference,
+            pushed: 0,
+        }
+    }
+
+    /// Aufwärmgrad 0 bis 1 seit dem Start der Aufwärmphase.
+    fn warmth(&self) -> f64 {
+        1.0 - (-(self.warm_frames as f64) / (self.rate as f64 * WARMUP_SECONDS)).exp()
+    }
+
+    fn read_interference(shared: &Shared) -> [f32; 3] {
+        let f = |a: &AtomicU32| f32::from_bits(a.load(Ordering::Relaxed));
+        [f(&shared.hum_db), f(&shared.noise_db), f(&shared.mains_hz)]
+    }
+
+    /// Nur für Tests: Modell mit fester Einstellung, dazu der Sender für Schaltungswechsel.
+    #[cfg(test)]
+    fn with(sample_rate: u32, bypass: bool, drive_db: f32) -> (Self, Sender<Box<TubeModel>>) {
+        let shared = Arc::new(Shared {
+            paused: AtomicBool::new(false),
+            flush_request: AtomicU64::new(0),
+            flush_ack: AtomicU64::new(0),
+            tube_bypass: AtomicBool::new(bypass),
+            features: AtomicU32::new(DEFAULT_FEATURES),
+            shared_supply: AtomicBool::new(true),
+            source_ohm: AtomicU32::new((tube_dsp::model::DEFAULT_SOURCE_OHM as f32).to_bits()),
+            feedback_db: AtomicU32::new((-1.0f32).to_bits()),
+            microphonics: AtomicU32::new((tube_dsp::model::DEFAULT_MICROPHONICS as f32).to_bits()),
+            warm_gen: AtomicU32::new(0),
+            cable: AtomicU32::new(0),
+            presence: AtomicU32::new(0),
+            cpu_load: AtomicU32::new(0),
+            cpu_stamp: AtomicU32::new(0),
+            hum_db: AtomicU32::new(OFF_DB.to_bits()),
+            noise_db: AtomicU32::new(OFF_DB.to_bits()),
+            mains_hz: AtomicU32::new(50.0f32.to_bits()),
+            tube_drive_db: AtomicU32::new(drive_db.to_bits()),
+            tube_stage_db: AtomicU32::new(0.0f32.to_bits()),
+            speaker_mix: AtomicU32::new(1.0f32.to_bits()),
+            peak_pos: AtomicU32::new(0),
+            peak_neg: AtomicU32::new(0),
+            consumed: AtomicU64::new(0),
+            track_base: AtomicU64::new(0),
+            start_s: AtomicU64::new(0),
+        });
+        let (tx, rx) = mpsc::channel();
+        (Self::new(sample_rate, shared, TubeModel::new(sample_rate as f32), rx), tx)
+    }
+
+    /// Nur für Tests: Bypass, Ausgang = Eingang (um die Modelllatenz verzögert).
+    #[cfg(test)]
+    fn bypassed(sample_rate: u32) -> Self {
+        Self::with(sample_rate, true, 0.0).0
+    }
+
+    fn sample_rate(&self) -> u32 {
+        self.rate
+    }
+
+    /// Neuer Titel mit leerem Puffer: Filterzustände löschen.
+    fn reset(&mut self) {
+        self.model.reset();
+        if let Some(m) = self.incoming.as_mut() {
+            m.reset();
+        }
+    }
+
+    fn now_ms() -> u32 {
+        use std::sync::OnceLock;
+        static T0: OnceLock<Instant> = OnceLock::new();
+        T0.get_or_init(Instant::now).elapsed().as_millis() as u32
+    }
+
+    fn process_chunk(&mut self, input: &[f32]) -> &[f32] {
+        self.pushed += (input.len() / 2) as u64;
+        // Eingangsspitzen für die Anzeige. Bei nicht negativen Gleitkommazahlen ordnen die Bits wie die Werte.
+        let (mut pos, mut neg) = (0.0f32, 0.0f32);
+        for &v in input {
+            pos = pos.max(v);
+            neg = neg.max(-v);
+        }
+        self.shared.peak_pos.fetch_max(pos.to_bits(), Ordering::Relaxed);
+        self.shared.peak_neg.fetch_max(neg.to_bits(), Ordering::Relaxed);
+
+        // Neuestes Modell übernehmen und mit dem Überblenden beginnen.
+        while let Ok(mut m) = self.models.try_recv() {
+            m.set_bypass(self.bypass);
+            apply_features(&mut m, self.features);
+            m.set_shared_supply(self.shared_supply);
+            m.set_source_ohm(self.source_ohm as f64);
+            apply_feedback(&mut m, self.feedback_db);
+            m.set_microphonics(self.microphonics as f64);
+            apply_cable(&mut m, self.cable);
+            m.set_presence(self.presence as f64);
+            m.set_warmth(self.warmth());
+            apply_interference(&mut m, self.interference);
+            m.set_drive_db(self.drive_db as f64);
+            m.set_stage_drive_db(self.stage_db as f64);
+            m.set_speaker_mix(self.speaker_mix as f64);
+            m.reset();
+            self.incoming = Some(m);
+            self.fade_pos = 0;
+        }
+        let bypass = self.shared.tube_bypass.load(Ordering::Relaxed);
+        if bypass != self.bypass {
+            self.bypass = bypass;
+            self.model.set_bypass(bypass);
+            if let Some(m) = self.incoming.as_mut() {
+                m.set_bypass(bypass);
+            }
+        }
+        let features = self.shared.features.load(Ordering::Relaxed);
+        if features != self.features {
+            self.features = features;
+            apply_features(&mut self.model, features);
+            if let Some(m) = self.incoming.as_mut() {
+                apply_features(m, features);
+            }
+        }
+        let interference = Self::read_interference(&self.shared);
+        if interference != self.interference {
+            self.interference = interference;
+            apply_interference(&mut self.model, interference);
+            if let Some(m) = self.incoming.as_mut() {
+                apply_interference(m, interference);
+            }
+        }
+        let drive_db = f32::from_bits(self.shared.tube_drive_db.load(Ordering::Relaxed));
+        if drive_db != self.drive_db {
+            self.drive_db = drive_db;
+            self.model.set_drive_db(drive_db as f64);
+            if let Some(m) = self.incoming.as_mut() {
+                m.set_drive_db(drive_db as f64);
+            }
+        }
+
+        let stage_db = f32::from_bits(self.shared.tube_stage_db.load(Ordering::Relaxed));
+        if stage_db != self.stage_db {
+            self.stage_db = stage_db;
+            self.model.set_stage_drive_db(stage_db as f64);
+            if let Some(m) = self.incoming.as_mut() {
+                m.set_stage_drive_db(stage_db as f64);
+            }
+        }
+
+        let source_ohm = f32::from_bits(self.shared.source_ohm.load(Ordering::Relaxed));
+        if source_ohm != self.source_ohm {
+            self.source_ohm = source_ohm;
+            self.model.set_source_ohm(source_ohm as f64);
+            if let Some(m) = self.incoming.as_mut() {
+                m.set_source_ohm(source_ohm as f64);
+            }
+        }
+
+        let microphonics = f32::from_bits(self.shared.microphonics.load(Ordering::Relaxed));
+        if microphonics != self.microphonics {
+            self.microphonics = microphonics;
+            self.model.set_microphonics(microphonics as f64);
+            if let Some(m) = self.incoming.as_mut() {
+                m.set_microphonics(microphonics as f64);
+            }
+        }
+
+        let presence = f32::from_bits(self.shared.presence.load(Ordering::Relaxed));
+        if presence != self.presence {
+            self.presence = presence;
+            self.model.set_presence(presence as f64);
+            if let Some(m) = self.incoming.as_mut() {
+                m.set_presence(presence as f64);
+            }
+        }
+
+        let cable = self.shared.cable.load(Ordering::Relaxed);
+        if cable != self.cable {
+            self.cable = cable;
+            apply_cable(&mut self.model, cable);
+            if let Some(m) = self.incoming.as_mut() {
+                apply_cable(m, cable);
+            }
+        }
+
+        // Aufwärmphase: Neustart auf Knopfdruck, sonst läuft die Zeit mit der Musik
+        let warm_gen = self.shared.warm_gen.load(Ordering::Relaxed);
+        if warm_gen != self.warm_gen {
+            self.warm_gen = warm_gen;
+            self.warm_frames = 0;
+        }
+        self.warm_frames += (input.len() / 2) as u64;
+        let warmth = self.warmth();
+        self.model.set_warmth(warmth);
+        if let Some(m) = self.incoming.as_mut() {
+            m.set_warmth(warmth);
+        }
+
+        let feedback_db = f32::from_bits(self.shared.feedback_db.load(Ordering::Relaxed));
+        if feedback_db != self.feedback_db {
+            self.feedback_db = feedback_db;
+            apply_feedback(&mut self.model, feedback_db);
+            if let Some(m) = self.incoming.as_mut() {
+                apply_feedback(m, feedback_db);
+            }
+        }
+
+        let shared_supply = self.shared.shared_supply.load(Ordering::Relaxed);
+        if shared_supply != self.shared_supply {
+            self.shared_supply = shared_supply;
+            self.model.set_shared_supply(shared_supply);
+            if let Some(m) = self.incoming.as_mut() {
+                m.set_shared_supply(shared_supply);
+            }
+        }
+
+        let speaker_mix = f32::from_bits(self.shared.speaker_mix.load(Ordering::Relaxed));
+        if speaker_mix != self.speaker_mix {
+            self.speaker_mix = speaker_mix;
+            self.model.set_speaker_mix(speaker_mix as f64);
+            if let Some(m) = self.incoming.as_mut() {
+                m.set_speaker_mix(speaker_mix as f64);
+            }
+        }
+
+        let started = Instant::now();
+        self.scratch.clear();
+        self.scratch.extend_from_slice(input);
+        self.model.process_interleaved(&mut self.scratch);
+
+        if let Some(new) = self.incoming.as_mut() {
+            self.scratch_new.clear();
+            self.scratch_new.extend_from_slice(input);
+            new.process_interleaved(&mut self.scratch_new);
+            for (f, (old, new)) in self.scratch.chunks_exact_mut(2).zip(self.scratch_new.chunks_exact(2)).enumerate() {
+                let t = ((self.fade_pos + f) as f32 / self.fade_len as f32).min(1.0);
+                old[0] = old[0] * (1.0 - t) + new[0] * t;
+                old[1] = old[1] * (1.0 - t) + new[1] * t;
+            }
+            self.fade_pos += input.len() / 2;
+            if self.fade_pos >= self.fade_len {
+                if let Some(done) = self.incoming.take() {
+                    self.model = *done;
+                }
+            }
+        }
+        // Rechenlast: Rechenzeit dieses Blocks durch seine Audiodauer, geglättet über etwa eine Sekunde Audio
+        let audio_s = (input.len() / 2) as f64 / self.rate as f64;
+        if audio_s > 0.0 {
+            let load = (started.elapsed().as_secs_f64() / audio_s) as f32;
+            let k = (audio_s / 1.0).min(1.0) as f32;
+            let old = f32::from_bits(self.shared.cpu_load.load(Ordering::Relaxed));
+            self.shared.cpu_load.store((old + (load - old) * k).to_bits(), Ordering::Relaxed);
+            self.shared.cpu_stamp.store(Self::now_ms(), Ordering::Relaxed);
+        }
+        &self.scratch
+    }
+}
+
+pub struct Engine {
+    // Muss am Leben bleiben; das Stream-Objekt ist nicht `Send`, also bleibt die Engine im GUI-Thread.
+    _stream: Stream,
+    cmd_tx: Sender<Cmd>,
+    event_rx: Receiver<Event>,
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+    catalog: Catalog,
+    cache: RefCell<TableCache>,
+    /// Oversampling-Faktor (4 oder 8) für die nächsten Aufbauten der Schaltung.
+    oversampling: Cell<usize>,
+    model_tx: Sender<Box<TubeModel>>,
+    out_rate: u32,
+    /// Zweite Instanz nur für die Anzeige (Kennlinie und Frequenzgang), läuft im GUI-Thread.
+    curve_model: RefCell<TubeModel>,
+    response: RefCell<Vec<[f64; 2]>>,
+}
+
+impl Engine {
+    /// Startet die Wiedergabe mit der ersten Vorstufe und der ersten Endstufe des Katalogs.
+    pub fn new(catalog: Catalog) -> Result<Self, String> {
+        let host = cpal::default_host();
+        let device = host
+            .default_output_device()
+            .ok_or("Kein Audio-Ausgabegerät gefunden")?;
+        let supported = device
+            .default_output_config()
+            .map_err(|e| format!("Ausgabeformat nicht lesbar: {e}"))?;
+        let format = supported.sample_format();
+        let config: StreamConfig = supported.into();
+        let out_rate = config.sample_rate;
+
+        // ca. 200 ms Stereo.
+        let frames = (out_rate as usize / 5).max(2048);
+        let (producer, consumer) = RingBuffer::<f32>::new(frames * 2);
+
+        let shared = Arc::new(Shared {
+            paused: AtomicBool::new(false),
+            flush_request: AtomicU64::new(0),
+            flush_ack: AtomicU64::new(0),
+            tube_bypass: AtomicBool::new(false),
+            features: AtomicU32::new(DEFAULT_FEATURES),
+            shared_supply: AtomicBool::new(true),
+            source_ohm: AtomicU32::new((tube_dsp::model::DEFAULT_SOURCE_OHM as f32).to_bits()),
+            feedback_db: AtomicU32::new((-1.0f32).to_bits()),
+            microphonics: AtomicU32::new((tube_dsp::model::DEFAULT_MICROPHONICS as f32).to_bits()),
+            warm_gen: AtomicU32::new(0),
+            cable: AtomicU32::new(0),
+            presence: AtomicU32::new(0),
+            cpu_load: AtomicU32::new(0),
+            cpu_stamp: AtomicU32::new(0),
+            hum_db: AtomicU32::new(OFF_DB.to_bits()),
+            noise_db: AtomicU32::new(OFF_DB.to_bits()),
+            mains_hz: AtomicU32::new(50.0f32.to_bits()),
+            tube_drive_db: AtomicU32::new(0.0f32.to_bits()),
+            tube_stage_db: AtomicU32::new(0.0f32.to_bits()),
+            speaker_mix: AtomicU32::new(1.0f32.to_bits()),
+            peak_pos: AtomicU32::new(0),
+            peak_neg: AtomicU32::new(0),
+            consumed: AtomicU64::new(0),
+            track_base: AtomicU64::new(0),
+            start_s: AtomicU64::new(0),
+        });
+
+        let stream = match format {
+            SampleFormat::F32 => build_stream::<f32>(&device, config, consumer, shared.clone()),
+            SampleFormat::I16 => build_stream::<i16>(&device, config, consumer, shared.clone()),
+            SampleFormat::I32 => build_stream::<i32>(&device, config, consumer, shared.clone()),
+            SampleFormat::U16 => build_stream::<u16>(&device, config, consumer, shared.clone()),
+            SampleFormat::F64 => build_stream::<f64>(&device, config, consumer, shared.clone()),
+            other => return Err(format!("Nicht unterstütztes Ausgabeformat: {other}")),
+        }?;
+        stream
+            .play()
+            .map_err(|e| format!("Audioausgabe startet nicht: {e}"))?;
+
+        let mut cache = TableCache::default();
+        let first = |slot| catalog.sections(slot).first().map(|s| s.name.clone());
+        let (Some(preamp), Some(output)) = (first(Slot::Preamp), first(Slot::Output)) else {
+            return Err("Der Katalog enthält keine Vorstufe oder keine Endstufe".into());
+        };
+        let speaker = first(Slot::Speaker);
+        let default_drive = catalog.section(Slot::Preamp, &preamp).map_or(0.0, |p| p.default_drive_db) as f32;
+        shared.tube_drive_db.store(default_drive.to_bits(), Ordering::Relaxed);
+        let model = TubeModel::build_with_speaker(out_rate as f32, &catalog, &preamp, &output, speaker.as_deref(), &mut cache)?;
+        let mut curve_model =
+            TubeModel::build_with_speaker(out_rate as f32, &catalog, &preamp, &output, speaker.as_deref(), &mut cache)?;
+        curve_model.set_drive_db(default_drive as f64);
+        let response = measure_response(&mut curve_model);
+
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (event_tx, event_rx) = mpsc::channel();
+        let (model_tx, model_rx) = mpsc::channel();
+        let thread = {
+            let shared = shared.clone();
+            thread::Builder::new()
+                .name("decoder".into())
+                .spawn(move || {
+                    let dsp = Dsp::new(out_rate, shared.clone(), model, model_rx);
+                    decoder_thread(cmd_rx, event_tx, producer, shared, dsp)
+                })
+                .map_err(|e| format!("Decoder-Thread startet nicht: {e}"))?
+        };
+
+        Ok(Self {
+            _stream: stream,
+            cmd_tx,
+            event_rx,
+            shared,
+            thread: Some(thread),
+            catalog,
+            cache: RefCell::new(cache),
+            oversampling: Cell::new(4),
+            model_tx,
+            out_rate,
+            curve_model: RefCell::new(curve_model),
+            response: RefCell::new(response),
+        })
+    }
+
+    pub fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
+    /// Wechselt Vorstufe und Endstufe. Das neue Modell wird hier gebaut und im
+    /// Decoder-Thread weich übergeblendet.
+    pub fn set_circuit(&self, preamp: &str, output: &str, speaker: &str, tolerance: Tolerance) -> Result<(), String> {
+        let mut cache = self.cache.borrow_mut();
+        let build = |cache: &mut TableCache| {
+            TubeModel::build_oversampled(self.out_rate as f32, &self.catalog, preamp, output, Some(speaker), tolerance, self.oversampling.get(), cache)
+        };
+        let model = build(&mut cache)?;
+        let mut curve = build(&mut cache)?;
+        curve.set_drive_db(self.tube_drive_db() as f64);
+        curve.set_stage_drive_db(self.tube_stage_db() as f64);
+        curve.set_speaker_mix(self.speaker_mix() as f64);
+        curve.set_source_ohm(self.source_ohm() as f64);
+        apply_feedback(&mut curve, f32::from_bits(self.shared.feedback_db.load(Ordering::Relaxed)));
+        apply_features(&mut curve, self.shared.features.load(Ordering::Relaxed));
+        apply_cable(&mut curve, self.shared.cable.load(Ordering::Relaxed));
+        curve.set_presence(f32::from_bits(self.shared.presence.load(Ordering::Relaxed)) as f64);
+        *self.response.borrow_mut() = measure_response(&mut curve);
+        *self.curve_model.borrow_mut() = curve;
+        self.model_tx.send(Box::new(model)).map_err(|_| "Decoder-Thread läuft nicht mehr".to_string())
+    }
+
+    /// Kennlinie eines Kanals (0 = links, 1 = rechts) des gewählten Aufbaus: Punkte (Eingang, Ausgang) für Eingänge von -1 bis +1,
+    /// mit Aussteuerung und Lautheitsabgleich. Eine Gerade durch den Ursprung (Steigung 1) wäre der Bypass.
+    pub fn transfer_curve(&self, channel: usize, points: usize) -> Vec<[f64; 2]> {
+        let m = self.curve_model.borrow();
+        let makeup = m.makeup_gain();
+        (0..points)
+            .map(|i| {
+                let x = -1.0 + 2.0 * i as f64 / (points - 1) as f64;
+                [x, m.static_transfer_channel(channel, x) * makeup]
+            })
+            .collect()
+    }
+
+    /// Oberwellen H2 bis H9 (dBc) und Klirrfaktor für einen 1-kHz-Sinus mit `level_dbfs`.
+    pub fn harmonics(&self, level_dbfs: f64) -> ([f64; 8], f64) {
+        self.curve_model.borrow_mut().harmonics_at(level_dbfs, 1000.0)
+    }
+
+    /// Frequenzgang des gewählten Aufbaus (Frequenz in Hz, Pegel in dB, 1 kHz = 0 dB).
+    pub fn frequency_response(&self) -> Vec<[f64; 2]> {
+        self.response.borrow().clone()
+    }
+
+    /// Rechenlast des Röhrenmodells im Decoder-Thread in Prozent eines Kerns (Rechenzeit durch Audiodauer, über etwa
+    /// eine Sekunde geglättet). `None`, wenn lange nichts berechnet wurde (Pause, Stille am Ende).
+    pub fn cpu_load_percent(&self) -> Option<f32> {
+        let age = Dsp::now_ms().wrapping_sub(self.shared.cpu_stamp.load(Ordering::Relaxed));
+        (age < 1500 && self.shared.cpu_stamp.load(Ordering::Relaxed) != 0).then(|| f32::from_bits(self.shared.cpu_load.load(Ordering::Relaxed)) * 100.0)
+    }
+
+    /// Größte positive und negative Eingangsspitze (Betrag, linear) seit dem letzten Aufruf.
+    pub fn take_peaks(&self) -> (f32, f32) {
+        let pos = f32::from_bits(self.shared.peak_pos.swap(0, Ordering::Relaxed));
+        let neg = f32::from_bits(self.shared.peak_neg.swap(0, Ordering::Relaxed));
+        (pos, neg)
+    }
+
+    /// Startet einen Titel sofort (leert den Puffer).
+    pub fn play(&self, path: PathBuf, generation: u64) {
+        self.play_from(path, generation, 0.0);
+    }
+
+    /// Startet einen Titel sofort ab `start_s` Sekunden (Sprung in einem Titel).
+    pub fn play_from(&self, path: PathBuf, generation: u64, start_s: f64) {
+        let _ = self.cmd_tx.send(Cmd::Play { path, generation, flush: true, start_s });
+    }
+
+    /// Abspielposition im aktuellen Titel in Sekunden.
+    pub fn position_s(&self) -> f64 {
+        let played = self.shared.consumed.load(Ordering::Relaxed).saturating_sub(self.shared.track_base.load(Ordering::Relaxed));
+        f64::from_bits(self.shared.start_s.load(Ordering::Relaxed)) + played as f64 / self.out_rate as f64
+    }
+
+    /// Hängt den nächsten Titel ohne Pause an (der Puffer wird nicht geleert).
+    pub fn play_next_gapless(&self, path: PathBuf, generation: u64) {
+        let _ = self.cmd_tx.send(Cmd::Play { path, generation, flush: false, start_s: 0.0 });
+    }
+
+    pub fn stop(&self) {
+        let _ = self.cmd_tx.send(Cmd::Stop);
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        self.shared.paused.store(paused, Ordering::Relaxed);
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.shared.paused.load(Ordering::Relaxed)
+    }
+
+    /// Röhrenmodell umgehen (weich übergeblendet, Lautheit abgeglichen).
+    pub fn set_tube_bypass(&self, bypass: bool) {
+        self.shared.tube_bypass.store(bypass, Ordering::Relaxed);
+    }
+
+    /// Kathodenkondensatoren ein- oder ausschalten (Gedächtnis der Röhrenstufen).
+    pub fn set_tube_dynamics(&self, on: bool) {
+        self.set_feature(Feature::CathodeCap, on);
+        self.set_feature(Feature::Sag, on);
+    }
+
+    /// Schaltet eine einzelne Eigenschaft der Schaltung ein oder aus. Die angezeigten Kurven folgen mit.
+    pub fn set_feature(&self, feature: Feature, on: bool) {
+        let bit = 1u32 << feature.index();
+        if on {
+            self.shared.features.fetch_or(bit, Ordering::Relaxed);
+        } else {
+            self.shared.features.fetch_and(!bit, Ordering::Relaxed);
+        }
+        let mut curve = self.curve_model.borrow_mut();
+        curve.set_feature(feature, on);
+        *self.response.borrow_mut() = measure_response(&mut curve);
+    }
+
+    pub fn feature(&self, feature: Feature) -> bool {
+        self.shared.features.load(Ordering::Relaxed) & (1 << feature.index()) != 0
+    }
+
+    /// Brumm- und Rauschpegel in dBFS (Effektivwert); `OFF_DB` oder weniger schaltet ab. `mains_hz`: 50 oder 60.
+    pub fn set_interference(&self, hum_db: f32, noise_db: f32, mains_hz: f32) {
+        self.shared.hum_db.store(hum_db.to_bits(), Ordering::Relaxed);
+        self.shared.noise_db.store(noise_db.to_bits(), Ordering::Relaxed);
+        self.shared.mains_hz.store(mains_hz.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn tube_dynamics(&self) -> bool {
+        self.feature(Feature::CathodeCap) && self.feature(Feature::Sag)
+    }
+
+    pub fn tube_bypass(&self) -> bool {
+        self.shared.tube_bypass.load(Ordering::Relaxed)
+    }
+
+    pub fn set_tube_drive_db(&self, drive_db: f32) {
+        self.shared.tube_drive_db.store(drive_db.to_bits(), Ordering::Relaxed);
+        self.curve_model.borrow_mut().set_drive_db(drive_db as f64);
+    }
+
+    /// Pegelsteller zwischen Vorstufe und Endstufe in dB.
+    pub fn set_tube_stage_db(&self, stage_db: f32) {
+        self.shared.tube_stage_db.store(stage_db.to_bits(), Ordering::Relaxed);
+        self.curve_model.borrow_mut().set_stage_drive_db(stage_db as f64);
+    }
+
+    /// Mischung hinter dem Lautsprecher: 0 = Signal vor der Lautsprecherkurve, 1 = danach (Standard).
+    /// Der angezeigte Frequenzgang folgt mit.
+    pub fn set_speaker_mix(&self, mix: f32) {
+        let mix = mix.clamp(0.0, 1.0);
+        self.shared.speaker_mix.store(mix.to_bits(), Ordering::Relaxed);
+        let mut curve = self.curve_model.borrow_mut();
+        curve.set_speaker_mix(mix as f64);
+        *self.response.borrow_mut() = measure_response(&mut curve);
+    }
+
+    /// Quellwiderstand (Ω) vor der ersten Röhre. Hohe Werte dämpfen mit der Eingangskapazität die Höhen.
+    /// Der angezeigte Frequenzgang folgt mit.
+    pub fn set_source_ohm(&self, ohm: f32) {
+        let ohm = ohm.clamp(0.0, 10.0e6);
+        self.shared.source_ohm.store(ohm.to_bits(), Ordering::Relaxed);
+        let mut curve = self.curve_model.borrow_mut();
+        curve.set_source_ohm(ohm as f64);
+        *self.response.borrow_mut() = measure_response(&mut curve);
+    }
+
+    pub fn source_ohm(&self) -> f32 {
+        f32::from_bits(self.shared.source_ohm.load(Ordering::Relaxed))
+    }
+
+    /// Oversampling-Faktor 4 oder 8; gilt ab dem nächsten Aufbau der Schaltung (`set_circuit`).
+    pub fn set_oversampling(&self, factor: usize) {
+        self.oversampling.set(if factor >= 8 { 8 } else { 4 });
+    }
+
+    pub fn oversampling(&self) -> usize {
+        self.oversampling.get()
+    }
+
+    /// Presence der Gegenkopplung (0 bis 1); der angezeigte Frequenzgang folgt mit.
+    pub fn set_presence(&self, amount: f32) {
+        let amount = amount.clamp(0.0, 1.0);
+        self.shared.presence.store(amount.to_bits(), Ordering::Relaxed);
+        let mut curve = self.curve_model.borrow_mut();
+        curve.set_presence(amount as f64);
+        *self.response.borrow_mut() = measure_response(&mut curve);
+    }
+
+    pub fn presence(&self) -> f32 {
+        f32::from_bits(self.shared.presence.load(Ordering::Relaxed))
+    }
+
+    /// Wählt das Lautsprecherkabel (Index in `tube_dsp::speaker::CABLES`); der angezeigte Frequenzgang folgt mit.
+    pub fn set_cable(&self, index: usize) {
+        let index = index.min(tube_dsp::speaker::CABLES.len() - 1);
+        self.shared.cable.store(index as u32, Ordering::Relaxed);
+        let mut curve = self.curve_model.borrow_mut();
+        apply_cable(&mut curve, index as u32);
+        *self.response.borrow_mut() = measure_response(&mut curve);
+    }
+
+    pub fn cable(&self) -> usize {
+        self.shared.cable.load(Ordering::Relaxed) as usize
+    }
+
+    /// Stärke der Mikrofonie (0 bis 1).
+    pub fn set_microphonics(&self, amount: f32) {
+        self.shared.microphonics.store(amount.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn microphonics(&self) -> f32 {
+        f32::from_bits(self.shared.microphonics.load(Ordering::Relaxed))
+    }
+
+    /// Startet die Aufwärmphase neu (wirkt nur bei eingeschalteter Aufwärmphase): Die Röhren sind wieder kalt.
+    pub fn restart_warmup(&self) {
+        self.shared.warm_gen.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Gegenkopplung der Endstufe in dB. `None`: Wert der Voreinstellung der gewählten Endstufe.
+    pub fn set_feedback_db(&self, db: Option<f32>) {
+        let v = db.map_or(-1.0, |d| d.clamp(0.0, 40.0));
+        self.shared.feedback_db.store(v.to_bits(), Ordering::Relaxed);
+        let mut curve = self.curve_model.borrow_mut();
+        match db {
+            Some(d) => curve.set_feedback_db(d.clamp(0.0, 40.0) as f64),
+            None => {
+                let preset = curve.feedback_preset_db();
+                curve.set_feedback_db(preset);
+            }
+        }
+        *self.response.borrow_mut() = measure_response(&mut curve);
+    }
+
+    /// Wirksame Gegenkopplung in dB (gewählter Wert oder Voreinstellung der Endstufe).
+    pub fn feedback_db(&self) -> f32 {
+        let v = f32::from_bits(self.shared.feedback_db.load(Ordering::Relaxed));
+        if v >= 0.0 { v } else { self.curve_model.borrow().feedback_preset_db() as f32 }
+    }
+
+    /// Ob die Gegenkopplung bei der Voreinstellung der Endstufe steht.
+    pub fn feedback_is_preset(&self) -> bool {
+        f32::from_bits(self.shared.feedback_db.load(Ordering::Relaxed)) < 0.0
+    }
+
+    /// Gemeinsames Netzteil für beide Kanäle (Standard) oder je ein eigenes.
+    pub fn set_shared_supply(&self, shared: bool) {
+        self.shared.shared_supply.store(shared, Ordering::Relaxed);
+    }
+
+    pub fn shared_supply(&self) -> bool {
+        self.shared.shared_supply.load(Ordering::Relaxed)
+    }
+
+    pub fn speaker_mix(&self) -> f32 {
+        f32::from_bits(self.shared.speaker_mix.load(Ordering::Relaxed))
+    }
+
+    pub fn tube_stage_db(&self) -> f32 {
+        f32::from_bits(self.shared.tube_stage_db.load(Ordering::Relaxed))
+    }
+
+    pub fn tube_drive_db(&self) -> f32 {
+        f32::from_bits(self.shared.tube_drive_db.load(Ordering::Relaxed))
+    }
+
+    pub fn events(&self) -> impl Iterator<Item = Event> + '_ {
+        self.event_rx.try_iter()
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        let _ = self.cmd_tx.send(Cmd::Quit);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// Frequenzen (Hz) der Anzeige: logarithmisch von 20 Hz bis 20 kHz.
+pub fn response_frequencies() -> Vec<f64> {
+    const N: usize = 160;
+    (0..N).map(|i| 20.0 * 1000f64.powf(i as f64 / (N - 1) as f64)).collect()
+}
+
+fn measure_response(model: &mut TubeModel) -> Vec<[f64; 2]> {
+    let freqs = response_frequencies();
+    let db = model.small_signal_response_db(&freqs);
+    freqs.iter().zip(db).map(|(&f, d)| [f, d]).collect()
+}
+
+// ---------------------------------------------------------------- Audio-Callback
+
+fn build_stream<T>(
+    device: &cpal::Device,
+    config: StreamConfig,
+    mut consumer: Consumer<f32>,
+    shared: Arc<Shared>,
+) -> Result<Stream, String>
+where
+    T: SizedSample + FromSample<f32>,
+{
+    let channels = config.channels as usize;
+    let mut seen_flush = 0u64;
+
+    device
+        .build_output_stream(
+            config,
+            move |data: &mut [T], _| {
+                // Puffer auf Wunsch des Decoders leeren (Titelwechsel).
+                let request = shared.flush_request.load(Ordering::Acquire);
+                if request != seen_flush {
+                    while consumer.pop().is_ok() {}
+                    seen_flush = request;
+                    shared.flush_ack.store(request, Ordering::Release);
+                }
+                let paused = shared.paused.load(Ordering::Relaxed);
+                for frame in data.chunks_mut(channels) {
+                    let (l, r) = if paused {
+                        (0.0, 0.0)
+                    } else {
+                        // Der Decoder schreibt immer ganze Stereo-Frames.
+                        match (consumer.pop(), consumer.pop()) {
+                            (Ok(l), Ok(r)) => {
+                                shared.consumed.fetch_add(1, Ordering::Relaxed);
+                                (l, r)
+                            }
+                            _ => (0.0, 0.0), // Unterlauf: Stille
+                        }
+                    };
+                    match frame {
+                        [mono] => *mono = T::from_sample((l + r) * 0.5),
+                        [left, right, rest @ ..] => {
+                            *left = T::from_sample(l);
+                            *right = T::from_sample(r);
+                            rest.fill(T::from_sample(0.0f32));
+                        }
+                        [] => {}
+                    }
+                }
+            },
+            |err| eprintln!("Audio-Fehler: {err}"),
+            None,
+        )
+        .map_err(|e| format!("Audioausgabe nicht verfügbar: {e}"))
+}
+
+// ---------------------------------------------------------------- Decoder-Thread
+
+enum Outcome {
+    Finished,
+    Interrupted(Cmd),
+}
+
+fn decoder_thread(
+    cmd_rx: Receiver<Cmd>,
+    event_tx: Sender<Event>,
+    mut producer: Producer<f32>,
+    shared: Arc<Shared>,
+    mut dsp: Dsp,
+) {
+    let out_rate = dsp.sample_rate();
+    let mut next: Option<Cmd> = None;
+    loop {
+        let cmd = match next.take() {
+            Some(c) => c,
+            None => match cmd_rx.recv() {
+                Ok(c) => c,
+                Err(_) => return,
+            },
+        };
+        match cmd {
+            Cmd::Quit => return,
+            Cmd::Stop => flush(&shared),
+            Cmd::Play { path, generation, flush: do_flush, start_s } => {
+                if do_flush {
+                    flush(&shared);
+                    dsp.reset();
+                    // Der Puffer ist leer: alles Übergebene ist gespielt oder verworfen.
+                    dsp.pushed = shared.consumed.load(Ordering::Acquire);
+                }
+                shared.track_base.store(dsp.pushed, Ordering::Release);
+                shared.start_s.store(start_s.max(0.0).to_bits(), Ordering::Release);
+                match decode_file(&path, start_s, &shared, &cmd_rx, &mut producer, out_rate, &mut dsp) {
+                    Ok(Outcome::Finished) => {
+                        let _ = event_tx.send(Event::Finished { generation });
+                    }
+                    Ok(Outcome::Interrupted(c)) => next = Some(c),
+                    Err(message) => {
+                        let _ = event_tx.send(Event::Failed { generation, message });
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Lässt den Callback den Puffer leeren und wartet kurz auf die Bestätigung.
+fn flush(shared: &Shared) {
+    let request = shared.flush_request.fetch_add(1, Ordering::AcqRel) + 1;
+    let start = Instant::now();
+    while shared.flush_ack.load(Ordering::Acquire) != request
+        && start.elapsed() < Duration::from_millis(250)
+    {
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Schreibt Stereo-Samples in den Puffer. Bei vollem Puffer wird gewartet; ein
+/// eintreffender Befehl bricht ab und wird zurückgegeben.
+fn push_samples(
+    producer: &mut Producer<f32>,
+    mut samples: &[f32],
+    cmd_rx: &Receiver<Cmd>,
+) -> Result<(), Cmd> {
+    while !samples.is_empty() {
+        // Nur ganze Stereo-Frames schreiben.
+        let n = (producer.slots().min(samples.len())) & !1;
+        if n == 0 {
+            match cmd_rx.try_recv() {
+                Ok(cmd) => return Err(cmd),
+                Err(TryRecvError::Empty) => thread::sleep(Duration::from_millis(2)),
+                Err(TryRecvError::Disconnected) => return Err(Cmd::Quit),
+            }
+            continue;
+        }
+        if let Ok(chunk) = producer.write_chunk_uninit(n) {
+            chunk.fill_from_iter(samples[..n].iter().copied());
+        }
+        samples = &samples[n..];
+    }
+    // Auch bei freiem Puffer auf neue Befehle reagieren.
+    match cmd_rx.try_recv() {
+        Ok(cmd) => Err(cmd),
+        Err(TryRecvError::Empty) => Ok(()),
+        Err(TryRecvError::Disconnected) => Err(Cmd::Quit),
+    }
+}
+
+/// Wandelt auf die Ausgaberate. Verarbeitet Stereo-Interleaved-Daten in Blöcken.
+struct Resample {
+    fft: Fft<f32>,
+    pending: Vec<f32>,
+    out: Vec<f32>,
+    skip: usize,
+    in_frames: u64,
+    out_frames: u64,
+    limit: u64,
+    ratio: f64,
+}
+
+type Sink<'a> = dyn FnMut(&[f32]) -> Result<(), Cmd> + 'a;
+
+impl Resample {
+    fn new(in_rate: u32, out_rate: u32) -> Result<Self, String> {
+        let fft = Fft::<f32>::new(in_rate as usize, out_rate as usize, 1024, 2, FixedSync::Input)
+            .map_err(|e| format!("Resampler: {e}"))?;
+        let out = vec![0.0; fft.output_frames_max() * 2];
+        let skip = fft.output_delay();
+        Ok(Self {
+            fft,
+            pending: Vec::new(),
+            out,
+            skip,
+            in_frames: 0,
+            out_frames: 0,
+            limit: u64::MAX,
+            ratio: out_rate as f64 / in_rate as f64,
+        })
+    }
+
+    fn run_chunk(&mut self, sink: &mut Sink) -> Result<(), Cmd> {
+        let need = self.fft.input_frames_next();
+        let cap = self.out.len() / 2;
+        let input = InterleavedSlice::new(&self.pending[..need * 2], 2, need).expect("Eingabepuffer");
+        let mut output = InterleavedSlice::new_mut(&mut self.out, 2, cap).expect("Ausgabepuffer");
+        let written = match self.fft.process_into_buffer(&input, &mut output, None) {
+            Ok((_, written)) => written,
+            Err(e) => {
+                eprintln!("Resampler-Fehler: {e}");
+                0
+            }
+        };
+        self.pending.drain(..need * 2);
+
+        let mut start = 0;
+        if self.skip > 0 {
+            start = self.skip.min(written);
+            self.skip -= start;
+        }
+        let end = start + (written - start).min(self.limit.saturating_sub(self.out_frames) as usize);
+        self.out_frames += (end - start) as u64;
+        if end > start {
+            sink(&self.out[start * 2..end * 2])?;
+        }
+        Ok(())
+    }
+
+    fn feed(&mut self, stereo: &[f32], sink: &mut Sink) -> Result<(), Cmd> {
+        self.in_frames += (stereo.len() / 2) as u64;
+        self.pending.extend_from_slice(stereo);
+        while self.pending.len() >= self.fft.input_frames_next() * 2 {
+            self.run_chunk(sink)?;
+        }
+        Ok(())
+    }
+
+    /// Spült den Rest samt Filterverzögerung, damit das Titelende nicht fehlt.
+    fn finish(&mut self, sink: &mut Sink) -> Result<(), Cmd> {
+        self.limit = (self.in_frames as f64 * self.ratio).ceil() as u64;
+        while self.out_frames < self.limit {
+            let need = self.fft.input_frames_next() * 2;
+            if self.pending.len() < need {
+                self.pending.resize(need, 0.0);
+            }
+            self.run_chunk(sink)?;
+        }
+        Ok(())
+    }
+}
+
+fn decode_file(
+    path: &Path,
+    start_s: f64,
+    shared: &Shared,
+    cmd_rx: &Receiver<Cmd>,
+    producer: &mut Producer<f32>,
+    out_rate: u32,
+    dsp: &mut Dsp,
+) -> Result<Outcome, String> {
+    let mut source = Source::open(path)?;
+    if start_s > 0.0 {
+        // Springt etwas vor die Wunschstelle; die tatsächliche Stelle geht in die Positionsanzeige.
+        match source.seek(start_s) {
+            Ok(actual) => shared.start_s.store(actual.to_bits(), Ordering::Release),
+            Err(e) => return Err(e),
+        }
+    }
+    let Source { mut format, mut decoder, track_id, .. } = source;
+
+    let mut resampler: Option<Resample> = None;
+    let mut resampler_rate = 0u32;
+    let mut interleaved: Vec<f32> = Vec::new();
+    let mut stereo: Vec<f32> = Vec::new();
+    let mut decoded_any = false;
+    let mut interrupted: Option<Cmd> = None;
+
+    macro_rules! sink {
+        () => {
+            &mut |s: &[f32]| {
+                let out = dsp.process_chunk(s);
+                push_samples(producer, out, cmd_rx)
+            }
+        };
+    }
+
+    loop {
+        let packet = match format.next_packet() {
+            Ok(Some(p)) => p,
+            Ok(None) => break,
+            Err(e) => {
+                if decoded_any {
+                    break; // Dateiende oder abgeschnittener Datenstrom
+                }
+                return Err(format!("Lesefehler: {e}"));
+            }
+        };
+        if packet.track_id != track_id {
+            continue;
+        }
+        let audio = match decoder.decode(&packet) {
+            Ok(a) => a,
+            Err(SymError::DecodeError(_)) => continue, // defektes Paket überspringen
+            Err(e) => {
+                if decoded_any {
+                    break;
+                }
+                return Err(format!("Dekodierfehler: {e}"));
+            }
+        };
+        decoded_any = true;
+
+        let spec = audio.spec();
+        let in_rate = spec.rate();
+        let channels = spec.channels().count();
+        if channels == 0 {
+            continue;
+        }
+        interleaved.resize(audio.samples_interleaved(), 0.0);
+        audio.copy_to_slice_interleaved(&mut interleaved);
+
+        // Auf Stereo bringen (Mono doppeln, Mehrkanal: die ersten zwei Kanäle).
+        stereo.clear();
+        match channels {
+            1 => stereo.extend(interleaved.iter().flat_map(|&s| [s, s])),
+            2 => stereo.extend_from_slice(&interleaved),
+            n => stereo.extend(interleaved.chunks_exact(n).flat_map(|f| [f[0], f[1]])),
+        }
+
+        let result = if in_rate == out_rate {
+            let out = dsp.process_chunk(&stereo);
+            push_samples(producer, out, cmd_rx)
+        } else {
+            if resampler.is_none() || resampler_rate != in_rate {
+                resampler = Some(Resample::new(in_rate, out_rate)?);
+                resampler_rate = in_rate;
+            }
+            resampler.as_mut().expect("Resampler").feed(&stereo, sink!())
+        };
+        if let Err(cmd) = result {
+            interrupted = Some(cmd);
+            break;
+        }
+    }
+
+    if interrupted.is_none() {
+        if let Some(r) = resampler.as_mut() {
+            if let Err(cmd) = r.finish(sink!()) {
+                interrupted = Some(cmd);
+            }
+        }
+    }
+    if !decoded_any {
+        return Err("Keine Audiodaten dekodiert".into());
+    }
+    Ok(match interrupted {
+        Some(cmd) => Outcome::Interrupted(cmd),
+        None => Outcome::Finished,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn cpu_load_is_measured_per_block_and_smoothed() {
+        let mut dsp = Dsp::bypassed(48000);
+        assert_eq!(dsp.shared.cpu_stamp.load(Ordering::Relaxed), 0, "vor dem ersten Block gibt es keinen Wert");
+        let block = vec![0.1f32; 4800 * 2]; // 0,1 s
+        for _ in 0..30 {
+            dsp.process_chunk(&block);
+        }
+        let load = f32::from_bits(dsp.shared.cpu_load.load(Ordering::Relaxed));
+        assert!(load.is_finite() && load > 0.0 && load < 1.0, "Last {load}");
+        assert!(dsp.shared.cpu_stamp.load(Ordering::Relaxed) != 0);
+    }
+
+    use super::*;
+    use std::process::Command;
+
+    /// Erzeugt mit ffmpeg eine 1-s-Sinus-MP3 (1 kHz, Amplitude 0,5).
+    fn make_mp3(dir: &Path, name: &str, rate: u32, channels: u32) -> Option<PathBuf> {
+        let path = dir.join(name);
+        // Kanäle direkt erzeugen: ein Upmix durch ffmpeg würde den Pegel dämpfen.
+        let one = "0.5*sin(2*PI*1000*t)";
+        let expr = if channels == 1 { one.to_string() } else { format!("{one}|{one}") };
+        let status = Command::new("ffmpeg")
+            .args(["-y", "-loglevel", "error", "-f", "lavfi", "-i"])
+            .arg(format!("aevalsrc={expr}:s={rate}:d=1"))
+            .arg(&path)
+            .status()
+            .ok()?;
+        status.success().then_some(path)
+    }
+
+    fn decode_test(path: &Path, rx: &Receiver<Cmd>, prod: &mut Producer<f32>, rate: u32, dsp: &mut Dsp) -> Result<Outcome, String> {
+        let shared = dsp.shared.clone();
+        decode_file(path, 0.0, &shared, rx, prod, rate, dsp)
+    }
+
+    /// Dekodiert eine Datei komplett in einen großen Puffer.
+    fn decode_all(path: &Path, out_rate: u32) -> Vec<f32> {
+        let (mut prod, mut cons) = RingBuffer::<f32>::new(out_rate as usize * 4 * 2);
+        let (_tx, rx) = mpsc::channel::<Cmd>();
+        match decode_test(path, &rx, &mut prod, out_rate, &mut Dsp::bypassed(out_rate)).expect("decode") {
+            Outcome::Finished => {}
+            Outcome::Interrupted(_) => panic!("unterbrochen"),
+        }
+        let mut v = Vec::new();
+        while let Ok(s) = cons.pop() {
+            v.push(s);
+        }
+        v
+    }
+
+    fn check(out: &[f32], out_rate: u32, expect_stereo_same: bool) {
+        let frames = out.len() / 2;
+        // 1 s Ton; MP3-Füllsamples erlauben einige tausend Frames Toleranz.
+        let diff = (frames as i64 - out_rate as i64).abs();
+        assert!(diff < 3000, "{frames} Frames bei {out_rate} Hz (Abweichung {diff})");
+        let mid = &out[(frames / 2 - 2000) * 2..(frames / 2 + 2000) * 2];
+        let left: Vec<f32> = mid.iter().step_by(2).copied().collect();
+        let peak = left.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!((peak - 0.5).abs() < 0.03, "Spitzenpegel {peak} bei {out_rate} Hz");
+        let crossings = left.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+        let seconds = left.len() as f32 / out_rate as f32;
+        let freq = crossings as f32 / seconds;
+        assert!((freq - 1000.0).abs() < 40.0, "Frequenz {freq} Hz");
+        if expect_stereo_same {
+            let same = mid.chunks_exact(2).all(|f| (f[0] - f[1]).abs() < 1e-4);
+            assert!(same, "linker und rechter Kanal sollten gleich sein");
+        }
+    }
+
+    #[test]
+    fn decodes_with_and_without_resampling() {
+        let dir = std::env::temp_dir().join("tube-player-engine-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let Some(stereo44) = make_mp3(&dir, "s44.mp3", 44100, 2) else {
+            eprintln!("ffmpeg fehlt – Test übersprungen");
+            return;
+        };
+        let mono48 = make_mp3(&dir, "m48.mp3", 48000, 1).unwrap();
+        let stereo32 = make_mp3(&dir, "s32.mp3", 32000, 2).unwrap();
+
+        check(&decode_all(&stereo44, 44100), 44100, true); // ohne Resampling
+        check(&decode_all(&stereo44, 48000), 48000, true); // 44,1 -> 48 kHz
+        check(&decode_all(&mono48, 48000), 48000, true); // Mono wird verdoppelt
+        check(&decode_all(&mono48, 44100), 44100, true); // 48 -> 44,1 kHz
+        check(&decode_all(&stereo32, 48000), 48000, true); // 32 -> 48 kHz
+    }
+
+    #[test]
+    fn broken_file_reports_error() {
+        let dir = std::env::temp_dir().join("tube-player-engine-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let bad = dir.join("bad.mp3");
+        std::fs::write(&bad, b"das ist keine mp3 datei, nur text").unwrap();
+        let (mut prod, _cons) = RingBuffer::<f32>::new(1024);
+        let (_tx, rx) = mpsc::channel::<Cmd>();
+        assert!(decode_test(&bad, &rx, &mut prod, 48000, &mut Dsp::bypassed(48000)).is_err());
+    }
+
+    #[test]
+    fn new_command_interrupts_decoding() {
+        let dir = std::env::temp_dir().join("tube-player-engine-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let Some(path) = make_mp3(&dir, "int.mp3", 44100, 2) else { return };
+        // Kleiner Puffer: der Decoder muss warten und sieht den Befehl.
+        let (mut prod, _cons) = RingBuffer::<f32>::new(4096);
+        let (tx, rx) = mpsc::channel::<Cmd>();
+        tx.send(Cmd::Stop).unwrap();
+        assert!(matches!(
+            decode_test(&path, &rx, &mut prod, 44100, &mut Dsp::bypassed(44100)),
+            Ok(Outcome::Interrupted(Cmd::Stop))
+        ));
+    }
+
+    /// Ganze Kette mit echtem Ausgabegerät: Finished-Meldung, defekte Datei, Unterbrechung.
+    #[test]
+    fn engine_plays_and_reports_events() {
+        let dir = std::env::temp_dir().join("tube-player-engine-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let Some(good) = make_mp3(&dir, "play.mp3", 44100, 2) else { return };
+        let bad = dir.join("bad2.mp3");
+        std::fs::write(&bad, b"kein mp3").unwrap();
+        let Ok(engine) = Engine::new(Catalog::builtin()) else {
+            eprintln!("kein Audiogerät – Test übersprungen");
+            return;
+        };
+        engine.set_paused(true); // stumm testen; der Puffer läuft nicht leer
+        engine.play(good.clone(), 1);
+        // Pausiert wird nicht verbraucht: Titel (1 s) passt nicht komplett in den 200-ms-Puffer.
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(engine.events().count(), 0, "Titel kann pausiert nicht fertig werden");
+        engine.set_paused(false);
+        let wait = |id: u64| {
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(5) {
+                for e in engine.events() {
+                    match e {
+                        Event::Finished { generation } if generation == id => return "finished".to_string(),
+                        Event::Failed { generation, .. } if generation == id => return "failed".to_string(),
+                        _ => {}
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            "timeout".to_string()
+        };
+        assert_eq!(wait(1), "finished");
+        engine.play_next_gapless(bad, 2);
+        assert_eq!(wait(2), "failed");
+        // Neuer Start unterbricht einen laufenden Titel.
+        engine.play(good.clone(), 3);
+        engine.play(good, 4);
+        assert_eq!(wait(4), "finished");
+    }
+
+    #[test]
+    fn decoding_can_start_in_the_middle() {
+        use crate::source::test_wav;
+        // Wert = 0,4 * t: der erste Abtastwert verrät, wo die Wiedergabe beginnt (Bypass, Rate unverändert).
+        let path = test_wav("engine-seek", 44100, 1, 2.0, |t| t * 0.4);
+        let (mut prod, mut cons) = RingBuffer::<f32>::new(44100 * 4 * 2);
+        let (_tx, rx) = mpsc::channel::<Cmd>();
+        let mut dsp = Dsp::bypassed(44100);
+        let shared = dsp.shared.clone();
+        assert!(matches!(decode_file(&path, 1.0, &shared, &rx, &mut prod, 44100, &mut dsp), Ok(Outcome::Finished)));
+        let start = f64::from_bits(shared.start_s.load(Ordering::Relaxed));
+        assert!((start - 1.0).abs() < 0.05, "Startstelle {start}");
+        let mut v = Vec::new();
+        while let Ok(x) = cons.pop() {
+            v.push(x);
+        }
+        let frames = v.len() / 2;
+        assert!((frames as f64 / 44100.0 - (2.0 - start)).abs() < 0.1, "{frames} Frames ab {start} s");
+        // Hinter der Modelllatenz steigt der Wert weiter: der Rest endet bei etwa 0,8.
+        let last = v[v.len() - 2];
+        assert!((last - 0.8).abs() < 0.03, "letzter Wert {last}");
+    }
+
+    #[test]
+    fn position_follows_seek_and_playback_silently() {
+        use crate::source::test_wav;
+        let path = test_wav("engine-pos", 44100, 2, 3.0, |_| 0.0); // Stille: nichts zu hören
+        let Ok(engine) = Engine::new(Catalog::builtin()) else {
+            eprintln!("kein Audiogerät – Test übersprungen");
+            return;
+        };
+        engine.set_paused(true);
+        engine.play_from(path.clone(), 1, 1.5);
+        std::thread::sleep(Duration::from_millis(400));
+        let p = engine.position_s();
+        assert!((p - 1.5).abs() < 0.1, "pausiert bei {p}");
+        engine.set_paused(false);
+        std::thread::sleep(Duration::from_millis(800));
+        let p = engine.position_s();
+        assert!(p > 2.0 && p < 2.6, "nach 0,8 s Wiedergabe bei {p}");
+        engine.play(path, 2);
+        std::thread::sleep(Duration::from_millis(300));
+        let p = engine.position_s();
+        assert!(p < 0.6, "nach neuem Start bei {p}");
+    }
+
+    /// Pegel einer Frequenz (einzelne DFT-Zeile über ganze Perioden), als Amplitude.
+    fn tone_level(x: &[f32], f: f64, rate: f64) -> f64 {
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for (n, v) in x.iter().enumerate() {
+            let w = 2.0 * std::f64::consts::PI * f * n as f64 / rate;
+            re += *v as f64 * w.cos();
+            im += *v as f64 * w.sin();
+        }
+        2.0 * (re * re + im * im).sqrt() / x.len() as f64
+    }
+
+    /// Ganze Kette: MP3 -> Decoder -> Resampler -> Röhrenmodell. Das Modell muss
+    /// die zweite Oberwelle erzeugen, der Bypass nicht.
+    #[test]
+    fn tube_model_adds_second_harmonic_through_the_whole_chain() {
+        let dir = std::env::temp_dir().join("tube-player-engine-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let Some(path) = make_mp3(&dir, "tube.mp3", 44100, 2) else { return };
+        let left_mid = |dsp: &mut Dsp| {
+            let (mut prod, mut cons) = RingBuffer::<f32>::new(48000 * 4 * 2);
+            let (_tx, rx) = mpsc::channel::<Cmd>();
+            decode_test(&path, &rx, &mut prod, 48000, dsp).expect("decode");
+            let mut all = Vec::new();
+            while let Ok(s) = cons.pop() {
+                all.push(s);
+            }
+            // Mitte, 4800 Frames = 100 Perioden bei 1 kHz
+            let start = (all.len() / 2 / 2 - 2400) * 2;
+            all[start..start + 9600].iter().step_by(2).copied().collect::<Vec<f32>>()
+        };
+        let modelled = left_mid(&mut Dsp::with(48000, false, 0.0).0);
+        let h1 = tone_level(&modelled, 1000.0, 48000.0);
+        let h2 = tone_level(&modelled, 2000.0, 48000.0);
+        let h2_dbc = 20.0 * (h2 / h1).log10();
+        // Eingang -6 dBFS Spitze, 0 dB Aussteuerung: etwa -24 dBc
+        assert!(h2_dbc > -30.0 && h2_dbc < -18.0, "H2 {h2_dbc} dBc");
+        assert!((20.0 * (h1 / 0.5).log10()).abs() < 1.5, "Grundwelle {h1} weicht stark vom Eingang ab");
+
+        let bypassed = left_mid(&mut Dsp::bypassed(48000));
+        let b1 = tone_level(&bypassed, 1000.0, 48000.0);
+        let b2 = tone_level(&bypassed, 2000.0, 48000.0);
+        assert!(20.0 * (b2 / b1).log10() < -60.0, "Bypass darf nicht verzerren");
+    }
+
+    /// Schaltungswechsel mitten im Signal: kein Knacken, danach gilt die neue Schaltung.
+    #[test]
+    fn switching_the_circuit_crossfades_without_clicks() {
+        let rate = 48000u32;
+        let (mut dsp, tx) = Dsp::with(rate, false, 0.0);
+        let catalog = Catalog::builtin();
+        let double = TubeModel::build(
+            rate as f32,
+            &catalog,
+            "ECC83, zwei Stufen",
+            "Übertrager, vollbandig",
+            &mut TableCache::default(),
+        )
+        .unwrap();
+
+        // 1 kHz, -6 dBFS Spitze, 3 s, in Blöcken von 1000 Frames
+        let total = rate as usize * 3;
+        let signal: Vec<f32> = (0..total)
+            .flat_map(|n| {
+                let v = (0.5 * (2.0 * std::f64::consts::PI * 1000.0 * n as f64 / rate as f64).sin()) as f32;
+                [v, v]
+            })
+            .collect();
+        let mut out = Vec::new();
+        let mut double = Some(Box::new(double));
+        for (i, block) in signal.chunks(2000).enumerate() {
+            if i == 70 {
+                tx.send(double.take().unwrap()).unwrap();
+            }
+            out.extend_from_slice(dsp.process_chunk(block));
+        }
+        let left: Vec<f32> = out.iter().step_by(2).copied().collect();
+        assert!(left.iter().all(|v| v.is_finite()));
+
+        let h2_dbc = |from: usize| {
+            let w = &left[from..from + 4800];
+            20.0 * (tone_level(w, 2000.0, rate as f64) / tone_level(w, 1000.0, rate as f64)).log10()
+        };
+        let before = h2_dbc(20000); // einstufige ECC83: etwa -24 dBc
+        let after = h2_dbc(left.len() - 4800); // zweistufig: H2 hebt sich weitgehend auf
+        assert!(before > -30.0 && before < -18.0, "vorher H2 {before:.1} dBc");
+        assert!(after < before - 20.0, "nachher H2 {after:.1} dBc");
+
+        // Kein Sprung beim Übergang: größter Schritt bleibt nahe dem eines reinen 1-kHz-Tons
+        let max_step = left.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        let normal = 2.0 * std::f32::consts::PI * 1000.0 / rate as f32 * 0.5;
+        assert!(max_step < normal * 1.5, "Sprung {max_step} gegen normal {normal}");
+    }
+}

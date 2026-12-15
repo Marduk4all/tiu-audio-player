@@ -1,0 +1,27 @@
+name = "EL34 Gegentakt, ideales Paar"
+description = "Wie „EL34 Gegentakt, Übertrager“, aber mit perfekt gleichen Röhren: die geraden Oberwellen verschwinden vollständig. Zum Vergleich und für Hörtests; echte Paare gibt es nicht."
+output_resistance = 8.0
+
+# Empfindlichkeit: Gegentakt hat mehr Aussteuerungsreserve, daher +12 dB gegenüber Eintakt.
+[[stage]]
+type = "attenuator"
+db = 12.0
+
+[[stage]]
+type = "push_pull_power"
+source_ohm = 40000.0  # Quellwiderstand (Ω) am Gitter, mit Röhrenkapazität ein Tiefpass
+cgk_pf = 15       # Gitter–Kathode (pF), typisch nach Datenblatt
+cga_pf = 1.1       # Gitter–Anode (pF), wirkt mit der Verstärkung vervielfacht (Miller)
+tube = "EL34"
+supply = 350.0
+load = 8000.0
+quiescent_ma = 35.0
+imbalance = 0.0
+
+[[stage]]
+type = "transformer"
+low_hz = 25.0
+high_hz = 30000.0
+high_q = 0.8        # leichte Resonanz von Streuinduktivität und Wicklungskapazität
+sat_hz = 22.0       # unter dieser Frequenz sättigt der Kern bei der Bemessungsspannung
+swing_v = 300.0     # Bemessungsspitzenspannung des Übertragers (V)

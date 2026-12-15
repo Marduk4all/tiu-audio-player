@@ -1,0 +1,10 @@
+name = "Regalbox 8 Ω"
+description = "Kleine geschlossene Box: Resonanz bei 55 Hz, Impedanz zwischen 6,5 und 35 Ω. Vereinfacht: ein Resonanzkreis plus Schwingspulen-Induktivität, keine Weiche."
+
+[[stage]]
+type = "speaker"
+re = 6.5
+le_mh = 0.6
+fs_hz = 55.0
+qms = 4.0
+zmax = 35.0

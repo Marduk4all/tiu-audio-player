@@ -1,0 +1,63 @@
+# Röhren. Jede Röhre hat einen Namen und ein Modell mit Parametern.
+# Modell "koren_triode": Koren-Gleichung (mu, ex, kg1, kp, kvb).
+# Die Werte sind die weit verbreiteten Koren-Standardwerte. Die Notizen nennen die Abweichung
+# des Modells vom Datenblatt an einem Prüfpunkt (siehe tests/presets.rs).
+
+[[tube]]
+name = "12AX7"
+model = "koren_triode"
+note = "ECC83, hoher Verstärkungsfaktor (mu 100). Anodenstrom bei 250 V / -2 V: 0,95 mA, Datenblatt ca. 1,2 mA (-21 %)"
+mu = 100.0
+ex = 1.4
+kg1 = 1060.0
+kp = 600.0
+kvb = 300.0
+
+[[tube]]
+name = "12AU7"
+model = "koren_triode"
+note = "ECC82, mittlerer Verstärkungsfaktor (mu 21,5). Anodenstrom bei 250 V / -8,5 V: 10,4 mA, Datenblatt ca. 10,5 mA (-1 %)"
+mu = 21.5
+ex = 1.3
+kg1 = 1180.0
+kp = 84.0
+kvb = 300.0
+
+[[tube]]
+name = "12AT7"
+model = "koren_triode"
+note = "ECC81, mittlerer Verstärkungsfaktor (mu 60). Anodenstrom bei 250 V / -2 V: 12,8 mA, Datenblatt ca. 10 mA (+28 %)"
+mu = 60.0
+ex = 1.35
+kg1 = 460.0
+kp = 300.0
+kvb = 300.0
+
+# Pentoden: Modell "koren_pentode" (mu, ex, kg1, kg2, kp, kvb), Schirmgitterspannung fest.
+# Quelle der Werte: Norman Koren, "Improved vacuum tube models for SPICE simulations", Table 1
+# in der Korrekturliste (wdv.com/Electronics/Software/SpiceVacuumTubes/errata.txt). Dort sind die
+# Parameter aus veröffentlichten Kennlinien und Tabellen bestimmt; die EL34-Werte stammen laut
+# Korrekturliste von der Audiomatica-Sofia-Seite. Der Artikel selbst enthält keine EL34-Zeile.
+# kg2 betrifft nur den Schirmgitterstrom und wird vom Modell nicht benutzt.
+
+[[tube]]
+name = "EL34"
+model = "koren_pentode"
+note = "Leistungspentode (mu 11, ex 1,35, kg1 650, kg2 4200, kp 60, kvb 24). Nicht am Datenblatt geprüft."
+mu = 11.0
+ex = 1.35
+kg1 = 650.0
+kg2 = 4200.0
+kp = 60.0
+kvb = 24.0
+
+[[tube]]
+name = "6L6GC"
+model = "koren_pentode"
+note = "Leistungs-Strahltetrode (mu 8,7, ex 1,35, kg1 1460, kg2 4500, kp 48, kvb 12). Nicht am Datenblatt geprüft."
+mu = 8.7
+ex = 1.35
+kg1 = 1460.0
+kg2 = 4500.0
+kp = 48.0
+kvb = 12.0

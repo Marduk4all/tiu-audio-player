@@ -1,0 +1,9 @@
+name = "Übertrager, klein"
+description = "Kleiner Übertrager: 80 Hz bis 12 kHz, deutlich schmalbandiger."
+output_resistance = 5.0  # Ohm. Kleiner Übertrager, 5 Ω Ausgangswiderstand.
+
+[[stage]]
+type = "transformer"
+low_hz = 80.0
+high_hz = 12000.0
+high_q = 1.1

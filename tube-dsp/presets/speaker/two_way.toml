@@ -1,0 +1,18 @@
+name = "Zweiwege-Standbox 4 Ω"
+description = "Zweiwege-Box mit Weiche bei etwa 2,5 kHz (zweiter Ordnung): 17-cm-Tieftöner (Resonanz 40 Hz, 5,8 Ω) und Hochtöner (5,5 Ω). Die Weiche macht die Impedanz oberhalb von 1 kHz wellig und belastet den Verstärker anders als ein einzelner Treiber. Gemessen wird nur die Spannung an der Box, nicht der Schall."
+
+[[stage]]
+type = "speaker"
+re = 5.8
+le_mh = 0.7
+fs_hz = 40.0
+qms = 3.0
+zmax = 28.0
+
+[stage.crossover]
+woofer_series_mh = 0.54
+woofer_shunt_uf = 7.5
+tweeter_re = 5.5
+tweeter_le_uh = 50.0
+tweeter_series_uf = 8.2
+tweeter_shunt_mh = 0.5

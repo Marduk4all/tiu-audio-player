@@ -1,0 +1,19 @@
+name = "ECC81, eine Stufe"
+description = "Eine Kathodenbasisstufe mit mittlerem bis hohem Verstärkungsfaktor."
+default_drive_db = -15.0  # Eingangspegel beim Wählen: etwa 0,5 % Klirr bei -6 dBFS
+
+[[stage]]
+type = "common_cathode"
+heater_hum_uv = 50.0  # Brummspannung der Wechselstromheizung am Gitter (µV, Spitze)
+source_ohm = 10000.0  # Quellwiderstand (Ω) am Gitter, mit Röhrenkapazität ein Tiefpass
+cgk_pf = 2.2       # Gitter–Kathode (pF), typisch nach Datenblatt
+cga_pf = 1.5       # Gitter–Anode (pF), wirkt mit der Verstärkung vervielfacht (Miller)
+cathode_cap_uf = 25.0  # Kathodenkondensator (µF); 0 = Kathode fest
+tube = "12AT7"
+supply = 250.0
+load = 47000.0
+bias = -2.0
+
+[[stage]]
+type = "coupling_cap"
+corner_hz = 15.0

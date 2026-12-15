@@ -1,0 +1,17 @@
+name = "ECC83, Kathodenfolger"
+description = "Pufferstufe ohne Spannungsverstärkung, sehr geringe Verzerrung."
+default_drive_db = 0.0  # Eingangspegel beim Wählen: etwa 0,5 % Klirr bei -6 dBFS
+
+[[stage]]
+type = "cathode_follower"
+source_ohm = 10000.0  # Quellwiderstand (Ω) am Gitter, mit Röhrenkapazität ein Tiefpass
+cgk_pf = 1.6       # Gitter–Kathode (pF), typisch nach Datenblatt
+cga_pf = 1.7       # Gitter–Anode (pF), wirkt mit der Verstärkung vervielfacht (Miller)
+tube = "12AX7"
+supply = 250.0
+cathode_resistor = 100000.0
+grid_dc = 100.0
+
+[[stage]]
+type = "coupling_cap"
+corner_hz = 15.0

@@ -1,0 +1,10 @@
+name = "Breitbänder 8 Ω"
+description = "Einzelner Breitbandlautsprecher: hohe Resonanz bei 90 Hz, sehr starker Impedanzhub (6,8 bis 45 Ω). Reagiert am stärksten auf den Ausgangswiderstand."
+
+[[stage]]
+type = "speaker"
+re = 6.8
+le_mh = 0.3
+fs_hz = 90.0
+qms = 5.0
+zmax = 45.0

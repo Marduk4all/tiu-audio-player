@@ -1,0 +1,40 @@
+name = "EL34 Gegentakt, Übertrager"
+description = "Zwei EL34 als Pentoden im Gegentakt (hoher Ruhestrom: 35 mA je Röhre, Klasse AB mit großem Klasse-A-Bereich, 350 V, 8 kΩ von Anode zu Anode) mit Ausgangsübertrager 25 Hz bis 30 kHz (Kern sättigt erst bei großer Aussteuerung unter etwa 22 Hz, leichte Höhenresonanz). Gerade Oberwellen löschen sich aus, es bleibt H3. Zweite Röhre 2 % abweichend (Paartoleranz). Davor eine Differenzstufe als Phasenumkehr (Röhren und Widerstände streuen mit der Bauteilstreuung). Gegenkopplung 6 dB vom Übertragerausgang (senkt Verzerrung und Ausgangswiderstand, dämpft den Lautsprecher). Parameter nach Koren."
+# Ohm. Lastwiderstand von Anode zu Anode (8 kΩ) durch Übersetzungsverhältnis² (8 kΩ / 8 Ω) ergibt etwa 8 Ω.
+# Gegenkopplung vom Übertragerausgang zurück an den Eingang der Endstufe (dB, 20·log10(1 + Schleifenverstärkung)).
+feedback_db = 6.0
+output_resistance = 8.0
+
+# Empfindlichkeit: Gegentakt hat mehr Aussteuerungsreserve, daher +12 dB gegenüber Eintakt.
+[[stage]]
+type = "attenuator"
+db = 12.0
+
+[[stage]]
+type = "push_pull_power"
+source_ohm = 40000.0  # Quellwiderstand (Ω) am Gitter, mit Röhrenkapazität ein Tiefpass
+cgk_pf = 15       # Gitter–Kathode (pF), typisch nach Datenblatt
+cga_pf = 1.1       # Gitter–Anode (pF), wirkt mit der Verstärkung vervielfacht (Miller)
+tube = "EL34"
+supply = 350.0
+load = 8000.0
+quiescent_ma = 35.0
+imbalance = 0.02
+
+# Phasenumkehr: Differenzstufe (Long-Tailed-Pair) aus zwei ECC83 mit gemeinsamem Kathodenwiderstand.
+[stage.phase_inverter]
+kind = "long_tailed"
+tube = "12AX7"
+supply = 300.0         # Betriebsspannung (V)
+plate_ohm = 100000.0   # Anodenwiderstand je Röhre (Ω)
+tail_ohm = 100000.0    # gemeinsamer Kathodenwiderstand (Ω)
+tail_supply = 50.0     # Fußpunkt des Kathodenwiderstands an -50 V (V)
+quiescent_ma = 0.5     # Ruhestrom je Röhre (mA)
+
+[[stage]]
+type = "transformer"
+low_hz = 25.0
+high_hz = 30000.0
+high_q = 0.8        # leichte Resonanz von Streuinduktivität und Wicklungskapazität
+sat_hz = 22.0       # unter dieser Frequenz sättigt der Kern bei der Bemessungsspannung
+swing_v = 300.0     # Bemessungsspitzenspannung des Übertragers (V)

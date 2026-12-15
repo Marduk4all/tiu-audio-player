@@ -1,0 +1,48 @@
+name = "EL34 Gegentakt, Klasse AB"
+description = "Zwei EL34 im Gegentakt mit niedrigem Ruhestrom (12 mA je Röhre, Klasse AB, 350 V, 8 kΩ von Anode zu Anode), Übertrager 25 Hz bis 30 kHz (Kernsättigung unter etwa 22 Hz bei großer Aussteuerung, leichte Höhenresonanz). Bei kleinen Pegeln arbeiten beide Röhren zusammen (leichte Übernahmeverzerrung), bei großen übernimmt abwechselnd eine. Der Strom steigt mit dem Pegel: Das Netzteil (150 Ω, 100 µF, Röhrengleichrichter) bricht ein, laute Spitzen werden etwas weicher (Sag). Zweite Röhre 2 % abweichend. Davor eine Kathodynstufe als Phasenumkehr (Widerstände streuen mit der Bauteilstreuung, ungleiche Werte machen die beiden Phasen ungleich). Gegenkopplung 10 dB vom Übertragerausgang (macht die Übernahmeverzerrung kleiner, senkt den Ausgangswiderstand). Parameter nach Koren."
+# Gegenkopplung vom Übertragerausgang zurück an den Eingang der Endstufe (dB, 20·log10(1 + Schleifenverstärkung)).
+feedback_db = 10.0
+output_resistance = 8.0
+
+# Empfindlichkeit wie beim Klasse-A/AB-Gegentakt: +12 dB gegenüber Eintakt.
+[[stage]]
+type = "attenuator"
+db = 12.0
+
+[[stage]]
+type = "push_pull_power"
+source_ohm = 40000.0  # Quellwiderstand (Ω) am Gitter, mit Röhrenkapazität ein Tiefpass
+cgk_pf = 15       # Gitter–Kathode (pF), typisch nach Datenblatt
+cga_pf = 1.1       # Gitter–Anode (pF), wirkt mit der Verstärkung vervielfacht (Miller)
+tube = "EL34"
+supply = 350.0
+load = 8000.0
+quiescent_ma = 12.0
+imbalance = 0.02
+
+# Phasenumkehr: Kathodynstufe (Split-Load) mit gleichen Widerständen in Anode und Kathode.
+[stage.phase_inverter]
+kind = "split_load"
+tube = "12AX7"
+supply = 300.0         # Betriebsspannung (V)
+plate_ohm = 47000.0    # Anodenwiderstand (Ω)
+cathode_ohm = 47000.0  # Kathodenwiderstand (Ω)
+quiescent_ma = 0.8     # Ruhestrom (mA)
+
+# Netzteil aus Bauteilen: Röhrengleichrichter (5U4), Ladekondensator, Siebwiderstand und zweiter Kondensator.
+[stage.supply_chain]
+rectifier = "tube"
+rectifier_drop_v = 11.0   # Spannungsabfall am Gleichrichter beim Ruhestrom (V)
+winding_ohm = 20.0        # Hochspannungswicklung des Netztransformators (Ω)
+reservoir_uf = 100.0      # Ladekondensator (µF)
+filter_ohm = 47.0         # Siebwiderstand (Ω)
+filter_uf = 100.0         # zweiter Kondensator (µF)
+ripple_coupling = 0.012   # Gegentakt hebt das Brummen großteils auf; der Rest folgt der Symmetrie
+
+[[stage]]
+type = "transformer"
+low_hz = 25.0
+high_hz = 30000.0
+high_q = 0.8        # leichte Resonanz von Streuinduktivität und Wicklungskapazität
+sat_hz = 22.0       # unter dieser Frequenz sättigt der Kern bei der Bemessungsspannung
+swing_v = 300.0     # Bemessungsspitzenspannung des Übertragers (V)

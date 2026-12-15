@@ -1,0 +1,43 @@
+name = "EL34 Eintakt, Übertrager"
+description = "Eine EL34 als Pentode im Eintaktbetrieb (Klasse A, 350 V, 60 mA, 3,5 kΩ Last) mit Ausgangsübertrager 40 Hz bis 20 kHz (Gleichstrom-Vormagnetisierung und Kernsättigung im Bass, leichte Höhenresonanz). Typisch: überwiegend H2, unsymmetrisches Begrenzen. Netzteil: Röhrengleichrichter, Ladekondensator, Drossel und zweiter Kondensator (Einbruch bei lautem Bass, Restbrummen mit der doppelten Netzfrequenz). Parameter nach Koren, Arbeitspunkt vom Modell berechnet, mit leichter Gegenkopplung von 3 dB."
+# Ohm. Die Last ist deutlich kleiner als der Innenwiderstand der Pentode, daher bestimmt die Last
+# den Ausgang: 3,5 kΩ durch Übersetzungsverhältnis² (3,5 kΩ / 8 Ω) ergibt etwa 8 Ω.
+# Gegenkopplung vom Übertragerausgang zurück an den Eingang der Endstufe (dB, 20·log10(1 + Schleifenverstärkung)).
+feedback_db = 3.0
+output_resistance = 8.0
+
+# Empfindlichkeit: Standardansteuerung für etwa 0,5 % Klirr bei -6 dBFS.
+[[stage]]
+type = "attenuator"
+db = -10.0
+
+[[stage]]
+type = "single_ended_power"
+source_ohm = 40000.0  # Quellwiderstand (Ω) am Gitter, mit Röhrenkapazität ein Tiefpass
+cgk_pf = 15       # Gitter–Kathode (pF), typisch nach Datenblatt
+cga_pf = 1.1       # Gitter–Anode (pF), wirkt mit der Verstärkung vervielfacht (Miller)
+cathode_cap_uf = 100.0  # Kathodenkondensator (µF); 0 = Kathode fest
+tube = "EL34"
+supply = 350.0
+load = 3500.0
+quiescent_ma = 60.0
+
+# Netzteil aus Bauteilen: Röhrengleichrichter (GZ34), Ladekondensator, Drossel und zweiter Kondensator.
+[stage.supply_chain]
+rectifier = "tube"
+rectifier_drop_v = 19.0   # Spannungsabfall am Gleichrichter beim Ruhestrom (V)
+winding_ohm = 40.0        # Hochspannungswicklung des Netztransformators (Ω)
+reservoir_uf = 47.0       # Ladekondensator (µF)
+filter_henry = 4.0        # Drossel (H)
+filter_ohm = 120.0        # Gleichstromwiderstand der Drossel (Ω)
+filter_uf = 100.0         # zweiter Kondensator (µF)
+ripple_coupling = 0.1     # Anteil der Brummspannung, der am Ausgang erscheint (Pentode ohne Gegentakt)
+
+[[stage]]
+type = "transformer"
+low_hz = 40.0
+high_hz = 20000.0
+high_q = 0.9
+sat_hz = 40.0       # Eintakt-Kern mit Luftspalt: sättigt früher als der Gegentakt-Kern
+swing_v = 200.0     # Bemessungsspitzenspannung (V)
+dc_bias = 0.25      # Anodengleichstrom magnetisiert den Kern vor: erzeugt gerade Oberwellen im Bass
