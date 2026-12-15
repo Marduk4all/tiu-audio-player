@@ -10,6 +10,13 @@
 //! Der Bypass läuft um die Verzögerung des Oversamplers verzögert mit, damit die Gesamtverzögerung unabhängig
 //! vom Schalter gleich bleibt.
 
+/// Glättung der gemessenen Leistung und des Zusatzgains beim Lautheitsabgleich (Sekunden).
+const ADAPT_POWER_S: f64 = 4.0;
+const ADAPT_GAIN_S: f64 = 2.0;
+/// Der Zusatzgain bleibt in diesem Bereich (±3 dB) und ruht bei leiser Musik (Rauschen würde sonst mitgemessen).
+const ADAPT_LIMIT: f64 = 1.4125;
+const ADAPT_MIN_POWER: f64 = 3.2e-5; // −45 dBFS effektiv
+
 use tube_dsp::oversample::{LATENCY, MAX_FACTOR, Oversampler};
 use tube_dsp::tolerance::Jitter;
 use tube_dsp::Tolerance;
@@ -215,6 +222,15 @@ pub struct PhonoModel {
     /// Lautheitsabgleich der Strecke (linear): Sollwert aus dem Frequenzgang, und der weich nachgeführte Istwert.
     makeup_target: f64,
     makeup: f64,
+    /// Langsame Nachführung für Pegelunterschiede, die vom Programm abhängen (Bassmono, Übersprechen):
+    /// geglättete Leistung von Eingang und Ausgang (je Frame) und der daraus folgende Zusatzgain.
+    adapt_in: f64,
+    adapt_out: f64,
+    adapt: f64,
+    adapt_coef: f64,
+    adapt_slew: f64,
+    /// Aus für Messungen des reinen Frequenz- und Pegelverhaltens (Tests).
+    adapt_enabled: bool,
 }
 
 impl PhonoModel {
@@ -269,6 +285,12 @@ impl PhonoModel {
             mix_coef: coef,
             makeup_target: 1.0,
             makeup: 1.0,
+            adapt_in: 0.0,
+            adapt_out: 0.0,
+            adapt: 1.0,
+            adapt_coef: 1.0 - (-1.0 / (ADAPT_POWER_S * fs as f64)).exp(),
+            adapt_slew: 1.0 - (-1.0 / (ADAPT_GAIN_S * fs as f64)).exp(),
+            adapt_enabled: true,
         };
         m.rebuild();
         m.makeup = m.makeup_target;
@@ -298,6 +320,7 @@ impl PhonoModel {
 
     /// Filterzustände löschen (neuer Titel).
     pub fn reset(&mut self) {
+        (self.adapt_in, self.adapt_out, self.adapt) = (0.0, 0.0, 1.0);
         for ch in &mut self.channels {
             ch.os.reset();
             ch.cut.iter_mut().chain(ch.play.iter_mut()).for_each(Biquad::reset);
@@ -485,8 +508,19 @@ impl PhonoModel {
                 buf_r[i] = r;
             }
             let wet = [self.channels[0].os.downsample(buf_l), self.channels[1].os.downsample(buf_r)];
+            if self.mix < 1e-3 {
+                // Programmabhängiger Rest des Lautheitsabgleichs: Ausgangsleistung gegen Eingangsleistung.
+                let (pin, pout) = (0.5 * (dry[0] as f64).powi(2) + 0.5 * (dry[1] as f64).powi(2), 0.5 * (wet[0] * self.makeup).powi(2) + 0.5 * (wet[1] * self.makeup).powi(2));
+                self.adapt_in += (pin - self.adapt_in) * self.adapt_coef;
+                self.adapt_out += (pout - self.adapt_out) * self.adapt_coef;
+                if self.adapt_enabled && self.adapt_in > ADAPT_MIN_POWER && self.adapt_out > 1e-12 {
+                    let target = (self.adapt_in / self.adapt_out).sqrt().clamp(1.0 / ADAPT_LIMIT, ADAPT_LIMIT);
+                    self.adapt += (target - self.adapt) * self.adapt_slew;
+                }
+            }
+            let gain = self.makeup * self.adapt;
             for ((x, w), d) in frame.iter_mut().zip(wet).zip(dry) {
-                *x = (m * d as f64 + (1.0 - m) * w * self.makeup) as f32;
+                *x = (m * d as f64 + (1.0 - m) * w * gain) as f32;
             }
         }
     }
@@ -498,6 +532,13 @@ mod tests {
     use crate::cartridge::Kind;
 
     const FS: f32 = 48_000.0;
+
+    /// Modell ohne die langsame Pegelnachführung, damit Messungen mit kurzen Tönen das reine Verhalten zeigen.
+    fn test_model() -> PhonoModel {
+        let mut m = PhonoModel::new(FS);
+        m.adapt_enabled = false;
+        m
+    }
 
     fn tone(freq: f64, n: usize, amp: f32) -> Vec<f32> {
         (0..n).flat_map(|i| {
@@ -553,7 +594,7 @@ mod tests {
     }
 
     fn on_with_spec(spec: &CartridgeSpec, f: impl FnOnce(&mut PhonoSettings)) -> PhonoModel {
-        let mut m = PhonoModel::new(FS);
+        let mut m = test_model();
         let mut settings = PhonoSettings::defaults(spec);
         f(&mut settings);
         m.configure(&settings);
@@ -569,7 +610,7 @@ mod tests {
     #[test]
     fn bypass_is_the_input_delayed_by_the_latency_bit_for_bit() {
         let input = tone(440.0, 4800, 0.3);
-        let mut m = PhonoModel::new(FS);
+        let mut m = test_model();
         let mut out = input.clone();
         m.process_interleaved(&mut out);
         let d = m.latency_samples() * 2;
@@ -634,7 +675,7 @@ mod tests {
     #[test]
     fn riaa_tolerance_alone_changes_the_curve_and_the_switch_removes_it() {
         let spec = first(Kind::Mc); // MC: Tonabnehmer flach, nur RIAA zählt
-        let mut m = PhonoModel::new(FS);
+        let mut m = test_model();
         let mut s = PhonoSettings::defaults(&spec);
         s.tolerance = Tolerance::new(1.0, 9);
         m.configure(&s);
@@ -667,7 +708,7 @@ mod tests {
     #[test]
     fn switching_on_and_off_is_click_free() {
         let input = tone(1000.0, 9600, 0.2);
-        let mut m = PhonoModel::new(FS);
+        let mut m = test_model();
         // Ohne Störungen: ein Knistern wäre selbst ein Sprung
         let spec = first(Kind::Mm);
         let mut s = PhonoSettings::defaults(&spec);
@@ -1017,7 +1058,7 @@ mod tests {
     #[test]
     fn the_latency_includes_the_wow_delay_and_the_bypass_matches_it() {
         let spec = cartridges()[0].clone();
-        let mut m = PhonoModel::new(FS);
+        let mut m = test_model();
         m.configure(&PhonoSettings::defaults(&spec));
         let latency = m.latency_samples();
         assert!(latency > 48 + 50 && latency < 48 + 200, "{latency}");
@@ -1084,12 +1125,12 @@ mod tests {
         let worn = mk(cart("MM, hochinduktiv"), stylus(0), 0.9, -6.0, 250.0, [-52.0, 0.16, 9.0, -56.0]);
         let odd = mk(cart("MM, ungerade Oberwellen"), stylus(1), 0.0, -3.0, 150.0, [-60.0, 0.1, 4.0, -62.0]);
         for (from, to) in [(&worn, &odd), (&odd, &worn)] {
-            let mut fresh = PhonoModel::new(FS);
+            let mut fresh = test_model();
             fresh.configure(to);
             fresh.set_bypass(false);
             tail_peak(&mut fresh, 1.0, 0.8);
             let reference = tail_peak(&mut fresh, 2.0, 0.8);
-            let mut m = PhonoModel::new(FS);
+            let mut m = test_model();
             m.configure(from);
             m.set_bypass(false);
             tail_peak(&mut m, 2.0, 0.8);
@@ -1125,7 +1166,7 @@ mod tests {
         for c in cartridges() {
             let mut s = PhonoSettings::defaults(c);
             s.features = LINEAR;
-            let mut m = PhonoModel::new(FS);
+            let mut m = test_model();
             m.configure(&s);
             m.set_bypass(false);
             let mut out = signal.clone();
@@ -1133,5 +1174,29 @@ mod tests {
             let diff = 20.0 * (rms(&out[48_000..]) / rms(&signal[48_000..])).log10();
             assert!(diff.abs() < 0.3, "{}: {diff:.2} dB Lautheitsunterschied", c.name);
         }
+    }
+
+    /// Bassmono und Übersprechen nehmen bei breiten Bässen Pegel; die langsame Nachführung gleicht das aus.
+    #[test]
+    fn loudness_follows_program_dependent_losses() {
+        let n = 48_000 * 24;
+        let signal: Vec<f32> = (0..n).flat_map(|i| {
+            let t = i as f64 / FS as f64;
+            let tau = 2.0 * std::f64::consts::PI;
+            let bass = 0.03 * (tau * 70.0 * t).sin(); // gegenphasig: Differenzsignal
+            let mid = 0.06 * (tau * 800.0 * t).sin() + 0.03 * (tau * 3000.0 * t).sin();
+            [(mid + bass) as f32, (mid - bass) as f32]
+        }).collect();
+        let rms = |v: &[f32]| (v.iter().map(|a| (*a as f64) * (*a as f64)).sum::<f64>() / v.len() as f64).sqrt();
+        let mut m = PhonoModel::new(FS);
+        let mut s = PhonoSettings::defaults(&cartridges()[0]);
+        s.features = (1 << PhonoFeature::MasteringLimiter.index()) | (1 << PhonoFeature::BassMono.index()) | (1 << PhonoFeature::Crosstalk.index());
+        m.configure(&s);
+        m.set_bypass(false);
+        let mut out = signal.clone();
+        m.process_interleaved(&mut out);
+        let tail = out.len() - 2 * 48_000 * 4;
+        let diff = 20.0 * (rms(&out[tail..]) / rms(&signal[tail..])).log10();
+        assert!(diff.abs() < 0.3, "Lautheitsunterschied {diff:.2} dB");
     }
 }
