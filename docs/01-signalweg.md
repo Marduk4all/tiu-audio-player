@@ -1,6 +1,6 @@
 # 1  Der simulierte Signalweg
 
-Dieses Kapitel beschreibt, was mit dem Signal passiert, von der Datei bis zum Ausgang. Jede Funktion lässt sich im Reiter „Feinheiten“ einzeln abschalten (Reihenfolge dort wie hier, von oben nach unten).
+Dieses Kapitel beschreibt die **Röhrenstrecke**, von der Datei bis zum Ausgang. Wenn die Platte an ist, läuft das Signal vorher durch die Plattenstrecke (Kapitel 7) und kommt dann hier an. Jede Funktion lässt sich im Reiter „Feinheiten“ einzeln abschalten (Reihenfolge dort wie hier, von oben nach unten).
 
 ## 1.1  Überblick
 

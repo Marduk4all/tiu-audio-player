@@ -2,7 +2,7 @@
 
 Ein Preset fasst alle Klangeinstellungen unter einem Namen zusammen: Vorstufe, Endstufe, Lautsprecher, Kabel, Streuung, Alter, Zufallsreihe, Pegel, Lautsprecher-Mix, Quellwiderstand, Gegenkopplung, Presence, gemeinsames Netzteil, Mikrofonie, Brummen, Rauschen und alle Schalter der Feinheiten.
 
-**Nicht enthalten:** Röhrenklang an/aus, Oversampling-Faktor, Netzfrequenz, Anzeigeeinstellungen.
+**Nicht enthalten:** Vinyl Stage und Tube Stage an/aus, Bypass, Oversampling-Faktor, Netzfrequenz, Anzeigeeinstellungen.
 
 ## 4.1  Mitgelieferte Presets
 

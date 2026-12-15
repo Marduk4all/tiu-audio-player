@@ -2,7 +2,7 @@
 
 *TIU = „Tools I Use“.*
 
-**Ein Musikplayer, der deine Musik durch das Modell eines Röhrenverstärkers schickt: Vorstufenröhren, Ausgangsübertrager, Gegenkopplung, Lautsprecher und Kabel. Jeder Teil lässt sich einzeln abschalten, und ein eingebauter Blindtest zeigt dir, ob du den Unterschied wirklich hörst.**
+**Ein Musikplayer, der deine Musik durch das Modell einer Schallplatte (Tonabnehmer, Nadel, RIAA, Knistern) und eines Röhrenverstärkers schickt: Vorstufenröhren, Ausgangsübertrager, Gegenkopplung, Lautsprecher und Kabel. Jeder Teil lässt sich einzeln abschalten, und ein eingebauter Blindtest zeigt dir, ob du den Unterschied wirklich hörst.**
 
 [![Release](https://img.shields.io/github/v/release/Marduk4all/tiu-audio-player)](https://github.com/Marduk4all/tiu-audio-player/releases/latest)
 [![CI](https://github.com/Marduk4all/tiu-audio-player/actions/workflows/ci.yml/badge.svg)](https://github.com/Marduk4all/tiu-audio-player/actions/workflows/ci.yml)
@@ -12,7 +12,7 @@
 [English](README.md) · **Deutsch** · [Website](https://marduk4all.github.io/tiu-audio-player/de/)
 
 <p align="center">
-  <img src="docs/images/gui-main-de.png" width="860" alt="TIU Audio Player: Titelliste, Klang-Panel mit Preset, Vorstufe, Endstufe und Lautsprecher, Kennlinie, Frequenzgang, Oberwellen und Wellenform">
+  <img src="docs/images/gui-main-de.png" width="860" alt="TIU Audio Player mit den Schaltern Vinyl Stage und Tube Stage, Gesamt-Preset, Titelliste, Röhren-Klang-Panel, Kennlinie, Frequenzgang, Oberwellen und Wellenform">
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 
 ## Was es tut
 
-Du wählst einen Ordner mit Musik. Der Player spielt ihn ab und schickt den Klang auf Wunsch durch einen simulierten Röhrenverstärker. Das Modell ist kein einzelner „Wärme“-Effekt. Es ist wie ein echter Verstärker aus Bauteilen aufgebaut, und die Teile lassen sich einzeln ein- und ausschalten:
+Du wählst einen Ordner mit Musik. Der Player spielt ihn ab und schickt den Klang auf Wunsch durch eine simulierte Schallplatte und einen simulierten Röhrenverstärker. Das Modell ist kein einzelner „Wärme“-Effekt. Es ist wie ein echter Verstärker aus Bauteilen aufgebaut, und die Teile lassen sich einzeln ein- und ausschalten:
 
 - **Vorstufenröhren:** Trioden 12AX7, 12AU7 und 12AT7 (Koren-Modell) mit Kathodenkondensator, Koppelkondensator, Eingangsnetzwerk und Millerkapazität.
 - **Endstufe:** Pentoden EL34 und 6L6GC als Eintakt, Gegentakt oder Klasse AB, mit Phasenumkehrstufe (Differenzstufe oder Kathodyn).
@@ -41,14 +41,14 @@ Du wählst einen Ordner mit Musik. Der Player spielt ihn ab und schickt den Klan
 
 ## Hören, dann prüfen
 
-- **Platte, Röhrenklang und Bypass:** Platte und Röhre lassen sich getrennt ein- und ausschalten, oder beide zusammen mit **Bypass**, mit abgeglichener Lautheit, damit nicht automatisch die lautere Fassung gewinnt.
+- **Vinyl Stage, Tube Stage und Bypass:** Platte und Röhre lassen sich getrennt ein- und ausschalten, oder beide zusammen mit **Bypass**, mit abgeglichener Lautheit, damit nicht automatisch die lautere Fassung gewinnt.
 - **Blindtest (ABX):** Du wählst, ob Platte, Röhre oder beide verglichen werden. A ist ohne, B mit, X ist zufällig eines von beiden. Nach deinen Durchgängen sagt der Player, ob du besser als Raten warst.
-- **Live-Grafiken:** Kennlinie, Frequenzgang und die Oberwellen H2 bis H9 mit Gesamtklirr.
+- **Live-Grafiken:** bei der Röhre Kennlinie, Frequenzgang und die Oberwellen H2 bis H9 mit Gesamtklirr; bei der Platte Frequenzgang, Abtastverzerrung über der Plattenposition und Kanaltrennung.
 - **Presets:** getrennte Presets für die Röhre (zehn) und die Platte (fünf), dazu **Gesamt-Presets**, die beide zugleich setzen (fünf). Die zehn Röhren-Presets sind mitgelieferte Klang-Presets für bekannte Bauarten (Eintakt Klasse A, Gegentakt nach Williamson-Art, Klasse-AB-Hi-Fi der 1960er, Gitarren-Combo-Art, kleines Röhrenradio, saubere Röhrenvorstufe, warm und gesättigt, gealtert, neutral) und eigene, als Textdateien gespeichert.
 
 <p align="center">
-  <img src="docs/images/gui-details-de.png" width="420" alt="Reiter Feinheiten: jede Eigenheit echter Geräte als eigener Schalter, in der Reihenfolge des Signals">
-  <img src="docs/images/gui-test-de.png" width="420" alt="Reiter Hörtest: Hörvergleich mit wählbarer Zahl an Durchgängen starten">
+  <img src="docs/images/gui-details-de.png" width="420" alt="Reiter Feinheiten der Plattenkette: jede Eigenheit der Platte als eigener Schalter, in der Reihenfolge des Signals, mit Grafiken zu Frequenzgang, Abtastverzerrung und Kanaltrennung">
+  <img src="docs/images/gui-test-de.png" width="420" alt="Reiter Hörtest: Platte, Röhre oder beide wählen und einen Hörvergleich mit wählbarer Zahl an Durchgängen starten">
 </p>
 
 ## Ehrlich gesagt, was es ist
@@ -66,7 +66,7 @@ cargo run --release -p player
 scripts/bundle_macos.sh      # macOS-App in dist/
 ```
 
-Ordner öffnen (oder ins Fenster ziehen), einen Titel anklicken und **Röhrenklang** ein- und ausschalten. Formate: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF.
+Ordner öffnen (oder ins Fenster ziehen), einen Titel anklicken und **Vinyl Stage** und **Tube Stage** ein- und ausschalten. Formate: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF.
 
 ## Dokumentation
 
@@ -75,7 +75,7 @@ Ordner öffnen (oder ins Fenster ziehen), einen Titel anklicken und **Röhrenkla
 | [Signalweg](docs/01-signalweg.md) | Jede Stufe vom Eingang bis zum Lautsprecher mit Formeln, Werten und Messungen |
 | [Forschung und Quellen](docs/02-forschung.md) | Die Studien hinter dem Modell und welcher Teil welche Aussage aufgreift |
 | [Bedienung](docs/03-bedienung.md) | Fenster, Reiter, Regler, Blindtest |
-| [Presets](docs/04-presets.md) | Mitgelieferte und eigene Klang-Presets, Dateiformat |
+| [Presets](docs/04-presets.md) | Röhren-, Platten- und Gesamt-Presets, eigene Presets, Dateiformat |
 | [Technik und Tests](docs/05-technik.md) | Architektur, Bauen, Kommandozeilenwerkzeug |
 | [Grenzen und Ausblick](docs/06-grenzen.md) | Was fehlt |
 | [Phono-Strecke](docs/07-phono.md) | Die Platte vor der Röhre: Mastering, Rille, Tonabnehmer, Störungen |
@@ -84,7 +84,7 @@ Den vollständigen Entwicklungsverlauf mit allen Messwerten enthält [PLAN.md](P
 
 ## Ausblick
 
-Noch nicht gebaut: Tonarmresonanz, MC-Übertrager, eine Phono-Vorstufe aus Bauteilen (Röhre oder Transistor) und Springen der Nadel. Die Builds für Linux und Windows sind in der CI vorbereitet, aber noch nicht getestet.
+Noch nicht gebaut: Tonarmresonanz, MC-Übertrager, eine Phono-Vorstufe aus Bauteilen (Röhre oder Transistor) und Springen der Nadel. Pakete für Linux und Windows baut ein Release-Workflow (`.github/workflows/release.yml`) und hängt sie ans Release; sie sind nicht signiert und auf diesen Systemen noch nicht getestet.
 
 ## Lizenz
 

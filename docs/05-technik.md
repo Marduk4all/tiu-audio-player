@@ -34,15 +34,33 @@ Der Workspace hat drei Crates: **`tube-dsp`** (Röhrenrechnung, ohne Ein-/Ausgab
 
 Zentrale Eigenschaft: Jede Funktion ist ein eigener `Feature`-Schalter (`Stage::set_feature`), damit sie sich einzeln abschalten lässt; neue Funktionen bekommen einen Schalter in ihrer Signalposition.
 
+## 5.2a  Aufbau von `phono-dsp`
+
+| Datei | Inhalt |
+|---|---|
+| `model.rs` | Gesamtkette der Platte (`PhonoModel`), Schalter (`PhonoFeature`), Pegel (`PhonoLevel`), Einstellungen, Latenz, Bypass |
+| `cutside.rs` | Mastering-Limiter, Bass mono, Vertikalbegrenzung, Übersprechen |
+| `groove.rs` | Rillengeschwindigkeit, Abtastverzerrung der Nadel, Plattenposition |
+| `cartridge.rs` | Tonabnehmer als LCR-Netz mit Last, Klirr, Kennwerte aus TOML |
+| `riaa.rs` | Schneidkennlinie und Entzerrung (exakte Zeitkonstanten, bilinear) |
+| `disturb.rs` | Rumpeln, Rillenrauschen, Knistern, Gleichlauf (Wow und Flutter) |
+| `biquad.rs` | Filterbausteine |
+| `presets/cartridge`, `presets/stylus` | Tonabnehmer und Nadeln als Daten (TOML) |
+
+Die Platte nutzt `tube-dsp` für Oversampler (8×), Zufallsstreuung (`tolerance`) und Hilfsfunktionen. Die Plattenstrecke läuft im Decoder-Thread **vor** der Röhre; ihre Verzögerung (135 Abtastwerte bei 48 kHz) gleicht der Bypass aus.
+
 ## 5.3  Bauen und Testen
 
 ```bash
 cargo build --release
 cargo test --release --workspace      # dauert über 100 s, Preset-Tests etwa 50 s
+cargo test --release -p phono-dsp cpu -- --ignored --nocapture   # Rechenlast der Platte (etwa 9 % eines Kerns)
 scripts/bundle_macos.sh               # dist/TIU Audio Player.app
 ```
 
-Die Tests prüfen Messwerte gegen erwartete Werte (zum Beispiel Frequenzgang gegen Spannungsteiler auf 0,25 dB, Gegenprobe mit komplexer Rechnung auf 0,15 dB, Glattheit der Kennlinien, Stabilität der Gegenkopplung mit Impuls und lauter Musik, Bitgleichheit bei ausgeschalteten Funktionen). Format-Tests mit echten Dateien brauchen `ffmpeg`. Die CI (`.github/workflows/ci.yml`) baut und testet auf macOS, Linux und Windows.
+Die Tests prüfen Messwerte gegen erwartete Werte (zum Beispiel Frequenzgang gegen Spannungsteiler auf 0,25 dB, Gegenprobe mit komplexer Rechnung auf 0,15 dB, Glattheit der Kennlinien, Stabilität der Gegenkopplung mit Impuls und lauter Musik, Bitgleichheit bei ausgeschalteten Funktionen). Format-Tests mit echten Dateien brauchen `ffmpeg`. Die CI (`.github/workflows/ci.yml`) baut und testet auf macOS, Linux und Windows. Der Workflow `.github/workflows/release.yml` baut beim Setzen eines Tags `v*` (oder von Hand) die Programme für macOS (Apple Silicon), Linux und Windows und hängt sie ans GitHub-Release; sie sind nicht signiert.
+
+Stand der Tests: 61 in `phono-dsp`, 76 und 80 in `tube-dsp` (Bibliothek und Presets), 49 in der Player-Bibliothek, 13 im Programm, 7 Formattests; ein Test der Oberfläche (`bars_keep_their_height_over_many_frames`) schlägt außerhalb eines Fensters fehl und wird übersprungen (`-- --skip bars_keep_their_height`).
 
 ## 5.4  Kommandozeilenwerkzeug
 

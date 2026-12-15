@@ -2,7 +2,7 @@
 
 *TIU = “Tools I Use”.*
 
-**A music player that sends your music through a model of a tube amplifier: preamp tubes, output transformer, feedback loop, loudspeaker and cable. Every part can be switched off individually, and a built-in blind test tells you whether you really hear the difference.**
+**A music player that sends your music through a model of a vinyl record (cartridge, stylus, RIAA, crackle) and of a tube amplifier: preamp tubes, output transformer, feedback loop, loudspeaker and cable. Every part can be switched off individually, and a built-in blind test tells you whether you really hear the difference.**
 
 [![Release](https://img.shields.io/github/v/release/Marduk4all/tiu-audio-player)](https://github.com/Marduk4all/tiu-audio-player/releases/latest)
 [![CI](https://github.com/Marduk4all/tiu-audio-player/actions/workflows/ci.yml/badge.svg)](https://github.com/Marduk4all/tiu-audio-player/actions/workflows/ci.yml)
@@ -12,7 +12,7 @@
 **English** · [Deutsch](README.de.md) · [Website](https://marduk4all.github.io/tiu-audio-player/)
 
 <p align="center">
-  <img src="docs/images/gui-main-en.png" width="860" alt="TIU Audio Player: track list, tube-sound panel with preset, preamp, output stage and speaker, transfer curve, frequency response, harmonics and waveform">
+  <img src="docs/images/gui-main-en.png" width="860" alt="TIU Audio Player with the Vinyl Stage and Tube Stage switches, overall preset, track list, tube sound panel, transfer curve, frequency response, harmonics and waveform">
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 
 ## What it does
 
-You pick a folder of music. The player plays it and, if you like, runs the sound through a simulated tube amplifier. The model is not a single “warmth” effect. It is built from parts, the way a real amplifier is, and the parts can be switched on and off one by one:
+You pick a folder of music. The player plays it and, if you like, runs the sound through a simulated record and a simulated tube amplifier. The model is not a single “warmth” effect. It is built from parts, the way a real amplifier is, and the parts can be switched on and off one by one:
 
 - **Preamp tubes:** 12AX7, 12AU7 and 12AT7 triodes (Koren model) with cathode capacitor, coupling capacitor, input network and Miller capacitance.
 - **Power stage:** EL34 and 6L6GC pentodes as single-ended, push-pull or class AB, with a phase inverter (long-tailed pair or cathodyne).
@@ -43,12 +43,12 @@ You pick a folder of music. The player plays it and, if you like, runs the sound
 
 - **Vinyl, tube sound and bypass:** vinyl and tube can be switched on and off separately, or both at once with **Bypass**, with matched loudness, so the louder version does not win by default.
 - **Blind test (ABX):** you choose to compare vinyl, tube or both. A is without, B is with, X is one of them at random. After your rounds the player tells you whether you did better than guessing.
-- **Live graphs:** transfer curve, frequency response and the harmonics H2 to H9 with total distortion.
+- **Live graphs:** for the tube side transfer curve, frequency response and the harmonics H2 to H9 with total distortion; for the vinyl side frequency response, tracing distortion over the record position and channel separation.
 - **Presets:** separate presets for the tube side (ten) and the vinyl side (five), plus **overall presets** that set both at once (five). The ten tube presets are built-in sound presets for well-known amplifier designs (single-ended Class A, Williamson-style push-pull, 1960s class AB hi-fi, guitar-combo style, small tube radio, clean tube preamp, warm and saturated, aged, neutral) and your own, saved as text files.
 
 <p align="center">
-  <img src="docs/images/gui-details-en.png" width="420" alt="The Details tab: every quirk of real devices as its own switch, in signal order">
-  <img src="docs/images/gui-test-en.png" width="420" alt="The blind test tab: start a listening comparison with a chosen number of rounds">
+  <img src="docs/images/gui-details-en.png" width="420" alt="The Details tab of the vinyl chain: every quirk of the record as its own switch, in signal order, with graphs of response, tracing distortion and channel separation">
+  <img src="docs/images/gui-test-en.png" width="420" alt="The blind test tab: choose vinyl, tube or both and start a listening comparison with a chosen number of rounds">
 </p>
 
 ## Honest about what it is
@@ -75,7 +75,7 @@ Open a folder (or drop it into the window), click a track, and switch **Vinyl St
 | [Signal path](docs/01-signalweg.md) | Every stage from input to speaker with formulas, values and measurements |
 | [Research and sources](docs/02-forschung.md) | The studies behind the model and which part answers which finding |
 | [Usage](docs/03-bedienung.md) | Window, tabs, controls, blind test |
-| [Presets](docs/04-presets.md) | Built-in and own sound presets, file format |
+| [Presets](docs/04-presets.md) | Tube, vinyl and overall presets, own presets, file format |
 | [Technology and tests](docs/05-technik.md) | Architecture, build, command-line tool |
 | [Limits and outlook](docs/06-grenzen.md) | What is missing |
 | [Vinyl chain](docs/07-phono.md) | The record in front of the tube: mastering, groove, cartridge, disturbances |
@@ -84,7 +84,7 @@ The documentation is written in German. The full development log with all measur
 
 ## Roadmap
 
-Not built yet: tonearm resonance, an MC step-up transformer, a phono preamp from parts (tube or transistor) and mistracking of the stylus. Linux and Windows builds are prepared in CI but not yet tested.
+Not built yet: tonearm resonance, an MC step-up transformer, a phono preamp from parts (tube or transistor) and mistracking of the stylus. Packages for Linux and Windows are built by a release workflow (`.github/workflows/release.yml`) and attached to the release; they are unsigned and not yet tested on those systems.
 
 ## License
 
