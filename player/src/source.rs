@@ -21,7 +21,7 @@ pub struct Source {
 
 impl Source {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let file = File::open(path).map_err(|e| format!("Datei nicht lesbar: {e}"))?;
+        let file = File::open(path).map_err(|e| crate::tf!("Datei nicht lesbar: {e}", "File cannot be read: {e}"))?;
         let mss = MediaSourceStream::new(Box::new(file), Default::default());
         let mut hint = Hint::new();
         if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
@@ -29,13 +29,13 @@ impl Source {
         }
         let format = symphonia::default::get_probe()
             .probe(&hint, mss, Default::default(), Default::default())
-            .map_err(|e| format!("Kein unterstütztes Audioformat: {e}"))?;
+            .map_err(|e| crate::tf!("Kein unterstütztes Audioformat: {e}", "No supported audio format: {e}"))?;
         let (track_id, decoder, duration_s) = {
-            let track = format.default_track(TrackType::Audio).ok_or("Keine Audiospur gefunden")?;
-            let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or("Keine Audioparameter")?;
+            let track = format.default_track(TrackType::Audio).ok_or(crate::i18n::t("Keine Audiospur gefunden", "No audio track found"))?;
+            let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or(crate::i18n::t("Keine Audioparameter", "No audio parameters"))?;
             let decoder = symphonia::default::get_codecs()
                 .make_audio_decoder(params, &AudioDecoderOptions::default())
-                .map_err(|e| format!("Decoder nicht verfügbar: {e}"))?;
+                .map_err(|e| crate::tf!("Decoder nicht verfügbar: {e}", "Decoder not available: {e}"))?;
             let duration_s = match (track.time_base, track.duration) {
                 (Some(tb), Some(d)) => tb.calc_time(symphonia::core::units::Timestamp::new(d.get() as i64)).map(|t| t.as_nanos() as f64 / 1e9),
                 _ => None,
@@ -47,11 +47,11 @@ impl Source {
 
     /// Springt auf `secs` (so genau wie das Format erlaubt, nie dahinter) und liefert die tatsächliche Stelle in Sekunden.
     pub fn seek(&mut self, secs: f64) -> Result<f64, String> {
-        let time = Time::try_from_secs_f64(secs.max(0.0)).ok_or("Ungültige Zeit")?;
+        let time = Time::try_from_secs_f64(secs.max(0.0)).ok_or(crate::i18n::t("Ungültige Zeit", "Invalid time"))?;
         let seeked = self
             .format
             .seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(self.track_id) })
-            .map_err(|e| format!("Springen nicht möglich: {e}"))?;
+            .map_err(|e| crate::tf!("Springen nicht möglich: {e}", "Seeking not possible: {e}"))?;
         self.decoder.reset();
         let actual = self
             .format

@@ -1,0 +1,88 @@
+//! Kopfzeile wie bei den anderen TIU-Programmen (Ducker, Leveler): Symbol, Name mit Version, Untertitel,
+//! rechts der Link zur Website und die Sprachumschaltung mit Flaggen.
+//! Aufbau nach `tiu-audio-ducker-gui/src/header.rs` (MIT OR Apache-2.0).
+
+use egui::{RichText, vec2};
+
+use crate::i18n::{self, Lang, t};
+use crate::theme;
+
+pub const APP_NAME: &str = "TIU Audio Player";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Projektseite (GitHub Pages); die deutsche Fassung liegt unter `de/`.
+pub const WEBSITE: &str = "https://marduk4all.github.io/tiu-audio-player/";
+
+/// Zwischengespeicherte Bilder der Kopfzeile.
+#[derive(Default)]
+pub struct Images {
+    logo: Option<egui::TextureHandle>,
+    flags: Option<[egui::TextureHandle; 2]>,
+}
+
+/// Zeichnet die Kopfzeile; gibt die neu gewählte Sprache zurück, wenn jemand eine Flagge angeklickt hat.
+pub fn header(ui: &mut egui::Ui, images: &mut Images) -> Option<Lang> {
+    let lang = i18n::get();
+    let mut chosen = None;
+    egui::Panel::top("header").show(ui, |ui| {
+        ui.horizontal(|ui| {
+            const ICON_PT: f32 = 40.0;
+            let logo = images.logo.get_or_insert_with(|| {
+                let img = match eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png")) {
+                    Ok(d) => egui::ColorImage::from_rgba_unmultiplied([d.width as usize, d.height as usize], &d.rgba),
+                    Err(_) => egui::ColorImage::new([1, 1], vec![egui::Color32::TRANSPARENT]),
+                };
+                ui.ctx().load_texture("app-icon", img, egui::TextureOptions::LINEAR)
+            });
+            ui.add(egui::Image::new(&*logo).fit_to_exact_size(vec2(ICON_PT, ICON_PT)));
+            ui.add_space(2.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.horizontal(|ui| {
+                    bold_text(ui, APP_NAME, 22.0, theme::ACCENT);
+                    ui.label(RichText::new(format!("v{VERSION}")).small().weak())
+                        .on_hover_text(t("Programmversion", "Program version"));
+                });
+                // Der Untertitel bleibt in beiden Sprachen englisch, wie bei den anderen TIU-Programmen.
+                ui.label(RichText::new("Modular analog hi-fi chain simulation").size(13.0).strong().color(theme::TEAL))
+                    .on_hover_text(t(
+                        "Simulation einer analogen Hi-Fi-Kette: Röhrenvorstufe und -endstufe, Ausgangsübertrager, Gegenkopplung, Netzteil, Kabel und Lautsprecher (später auch Phono). Jeder Teil lässt sich einzeln abschalten.",
+                        "A simulation of an analog hi-fi chain: tube preamp and output stage, output transformer, feedback, power supply, cable and speaker (phono to follow). Every part can be switched off individually.",
+                    ));
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let flags = images.flags.get_or_insert_with(|| {
+                    let opts = egui::TextureOptions::LINEAR;
+                    [
+                        ui.ctx().load_texture("flag-de", crate::flags::image(Lang::De, 36), opts),
+                        ui.ctx().load_texture("flag-en", crate::flags::image(Lang::En, 36), opts),
+                    ]
+                });
+                for (lg, label, tip, tex) in [(Lang::De, "DE", "Deutsch", &flags[0]), (Lang::En, "EN", "English", &flags[1])] {
+                    let h = 12.0;
+                    let img = egui::Image::new(&*tex).fit_to_exact_size(vec2(h * crate::flags::aspect(lg), h)).corner_radius(2.0);
+                    if ui.add(egui::Button::selectable(lang == lg, (img, label))).on_hover_text(tip).clicked() {
+                        chosen = Some(lg);
+                    }
+                }
+                ui.separator();
+                let url = if lang == Lang::De { format!("{WEBSITE}de/") } else { WEBSITE.to_string() };
+                ui.hyperlink_to(RichText::new("Website").color(theme::ACCENT), &url).on_hover_text(&url);
+            });
+        });
+    });
+    chosen
+}
+
+/// Fetter Text. Die eingebaute egui-Schrift gibt es nur als „Ubuntu Light“; statt eine weitere Schrift
+/// einzubetten, wird der Text mit kleinem waagerechtem Versatz mehrfach gezeichnet (künstliches Fett).
+fn bold_text(ui: &mut egui::Ui, text: &str, size: f32, color: egui::Color32) {
+    let galley = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), color);
+    let extra = size * 0.06;
+    let (rect, resp) = ui.allocate_exact_size(galley.size() + vec2(extra, 0.0), egui::Sense::hover());
+    let steps = 4;
+    for k in 0..=steps {
+        let dx = extra * k as f32 / steps as f32;
+        ui.painter().galley(rect.min + vec2(dx, 0.0), galley.clone(), color);
+    }
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+}

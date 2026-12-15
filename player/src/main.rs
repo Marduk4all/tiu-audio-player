@@ -7,6 +7,8 @@ use std::time::Duration;
 use player::abx::{self, Abx, Is, Listen};
 use player::curves::{self, WindowMeter};
 use player::engine::{Engine, Event};
+use player::i18n::{self, t};
+use player::tf;
 use tube_dsp::{Catalog, Feature, Slot, Tolerance};
 use player::library::{is_audio_file, scan_folder, Track};
 use player::presets::{self, Preset};
@@ -73,6 +75,8 @@ struct App {
     graph_h: f32,
     show_graphs: bool,
     show_help: bool,
+    /// Bilder der Kopfzeile (Symbol, Flaggen).
+    header_images: player::header::Images,
     /// Wünsche der Oberfläche, die am Bildende umgesetzt werden (Schaltung neu bauen).
     pending_circuit: bool,
     pending_preamp: bool,
@@ -137,7 +141,7 @@ impl App {
         // Eigene Röhren und Schaltungen: Ordner in der Umgebungsvariablen TUBE_PRESETS.
         if let Some(dir) = std::env::var_os("TUBE_PRESETS") {
             if let Err(e) = catalog.add_dir(std::path::Path::new(&dir)) {
-                status = format!("Eigene Presets: {e}");
+                status = crate::tf!("Eigene Presets: {e}", "Own presets: {e}");
             }
         }
         let first = |slot| catalog.sections(slot).first().map(|s| s.name.clone()).unwrap_or_default();
@@ -194,6 +198,7 @@ impl App {
             graph_h: 150.0,
             show_graphs: true,
             show_help: true,
+            header_images: Default::default(),
             pending_circuit: false,
             pending_preamp: false,
         };
@@ -225,15 +230,15 @@ impl App {
         match scan_folder(&folder) {
             Ok(tracks) => {
                 self.status = if tracks.is_empty() {
-                    "Keine Audiodateien im Ordner (MP3, M4A, FLAC, Ogg, WAV, AIFF)".into()
+                    t("Keine Audiodateien im Ordner (MP3, M4A, FLAC, Ogg, WAV, AIFF)", "No audio files in the folder (MP3, M4A, FLAC, Ogg, WAV, AIFF)").into()
                 } else {
-                    format!("{} Titel", tracks.len())
+                    tf!("{} Titel", "{} tracks", tracks.len())
                 };
                 self.tracks = tracks;
             }
             Err(e) => {
                 self.tracks.clear();
-                self.status = format!("Ordner nicht lesbar: {e}");
+                self.status = tf!("Ordner nicht lesbar: {e}", "Folder cannot be read: {e}");
             }
         }
         self.folder = Some(folder);
@@ -301,7 +306,7 @@ impl App {
             }
             None => {
                 self.current = None;
-                self.status = "Ende der Titelliste".into();
+                self.status = t("Ende der Titelliste", "End of the track list").into();
             }
         }
     }
@@ -311,21 +316,21 @@ impl App {
         let (Ok(engine), Some(run)) = (&self.engine, self.abx.as_mut()) else { return };
         let mut close = false;
         let mut open = true;
-        egui::Window::new("Hörvergleich (ABX)").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+        egui::Window::new(t("Hörvergleich (ABX)", "Listening comparison (ABX)")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             if run.session.finished() {
                 let (k, n, p) = (run.session.correct(), run.session.done(), run.session.p_value());
-                ui.heading(format!("{k} von {n} richtig"));
-                ui.label(format!("Wahrscheinlichkeit, so viele Treffer durch Raten zu erreichen: {:.1} %", p * 100.0));
+                ui.heading(tf!("{k} von {n} richtig", "{k} of {n} correct"));
+                ui.label(tf!("Wahrscheinlichkeit, so viele Treffer durch Raten zu erreichen: {:.1} %", "Probability of getting this many hits by guessing: {:.1} %", p * 100.0));
                 ui.label(abx::verdict(p));
                 ui.weak(run.session.history().iter().map(|&h| if h { "✓" } else { "✗" }).collect::<Vec<_>>().join(" "));
-                if ui.button("Schließen").clicked() {
+                if ui.button(t("Schließen", "Close")).clicked() {
                     close = true;
                 }
                 // Nach dem Test wieder offen hören: ohne Verstellung der Zuordnung.
                 return;
             }
-            ui.label(format!("Durchgang {} von {}", run.session.done() + 1, run.session.trials()));
-            ui.label("A ist ohne, B mit Röhrenmodell. X ist eines von beiden. Wechsle beliebig und rate dann, was X ist.");
+            ui.label(tf!("Durchgang {} von {}", "Round {} of {}", run.session.done() + 1, run.session.trials()));
+            ui.label(t("A ist ohne, B mit Röhrenmodell. X ist eines von beiden. Wechsle beliebig und rate dann, was X ist.", "A is without, B with the tube model. X is one of the two. Switch as you like, then guess which X is."));
             ui.horizontal(|ui| {
                 for (label, l) in [("A", Listen::A), ("B", Listen::B), ("X", Listen::X)] {
                     if ui.add_sized([60.0, 30.0], egui::Button::new(label).selected(run.listen == l)).clicked() {
@@ -334,15 +339,15 @@ impl App {
                 }
             });
             ui.horizontal(|ui| {
-                if ui.button("X ist A").clicked() {
+                if ui.button(t("X ist A", "X is A")).clicked() {
                     run.session.answer(Is::A);
                 }
-                if ui.button("X ist B").clicked() {
+                if ui.button(t("X ist B", "X is B")).clicked() {
                     run.session.answer(Is::B);
                 }
             });
-            ui.weak("Das Ergebnis siehst du erst am Ende. Tipp: Gleiche Lautstärke, kurze Abschnitte wiederholen.");
-            if ui.button("Abbrechen").clicked() {
+            ui.weak(t("Das Ergebnis siehst du erst am Ende. Tipp: Gleiche Lautstärke, kurze Abschnitte wiederholen.", "You only see the result at the end. Tip: equal loudness, repeat short passages."));
+            if ui.button(t("Abbrechen", "Cancel")).clicked() {
                 close = true;
             }
         });
@@ -411,7 +416,7 @@ fn grip(ui: &mut egui::Ui, value: &mut f32, min: f32, max: f32) {
     let color = if active { ui.visuals().strong_text_color() } else { ui.visuals().weak_text_color() };
     let bar = egui::Rect::from_center_size(rect.center(), egui::vec2(48.0, 3.0));
     ui.painter().rect_filled(bar, 1.5, color);
-    response.on_hover_text("Ziehen, um die Höhe zu ändern");
+    response.on_hover_text(t("Ziehen, um die Höhe zu ändern", "Drag to change the height"));
 }
 
 /// Diagramm links, erklärender Text rechts daneben (am Rand abgeschnitten, wenn die Zeile zu niedrig ist).
@@ -448,7 +453,7 @@ impl App {
                 self.start_track(i);
             }
         } else {
-            self.status = format!("{}: Format wird nicht unterstützt", path.display());
+            self.status = tf!("{}: Format wird nicht unterstützt", "{}: format not supported", path.display());
         }
     }
 
@@ -562,7 +567,7 @@ impl App {
         // Schaltung mit den geladenen Namen neu bauen; Pegel danach, weil sie auf die Vorstufe bezogen sind.
         let tolerance = Tolerance::new(self.tolerance, self.seed).with_age(self.age);
         self.status = match engine.set_circuit(&self.preamp, &self.output, &self.speaker, tolerance) {
-            Ok(()) => format!("{} + {} an {}", self.preamp, self.output, self.speaker),
+            Ok(()) => tf!("{} + {} an {}", "{} + {} on {}", i18n::name(&self.preamp), i18n::name(&self.output), i18n::name(&self.speaker)),
             Err(e) => e,
         };
         self.pending_circuit = false;
@@ -636,7 +641,7 @@ impl App {
         let v = Values::parse(&p.text);
         self.apply_sound(&v);
         self.preset_current = Some(p.name.clone());
-        self.preset_note = format!("Preset „{}“ geladen", p.name);
+        self.preset_note = tf!("Preset „{}“ geladen", "Preset “{}” loaded", i18n::name(&p.name));
     }
 
     /// Speichert die aktuellen Klangeinstellungen als eigenes Preset.
@@ -644,20 +649,20 @@ impl App {
         let Ok(engine) = &self.engine else { return };
         let name = self.preset_name.trim().to_string();
         if self.presets_factory.iter().any(|p| p.name == name) {
-            self.preset_note = "Der Name gehört zu einem mitgelieferten Preset; bitte einen anderen wählen".into();
+            self.preset_note = t("Der Name gehört zu einem mitgelieferten Preset; bitte einen anderen wählen", "This name belongs to a built-in preset; please choose another").into();
             return;
         }
         let pairs = self.sound_pairs(engine);
         let description = self.preset_desc.clone();
         let result = match presets::user_dir() {
             Some(dir) => presets::save_user_to(&dir, &name, &description, &pairs),
-            None => Err("Kein Ordner für Einstellungen gefunden".into()),
+            None => Err(t("Kein Ordner für Einstellungen gefunden", "No folder for settings found").into()),
         };
         match result {
             Ok(_) => {
                 self.presets_user = presets::load_user();
                 self.preset_current = Some(name.clone());
-                self.preset_note = format!("Preset „{name}“ gespeichert");
+                self.preset_note = tf!("Preset „{name}“ gespeichert", "Preset “{name}” saved");
                 self.preset_saving = false;
             }
             Err(e) => self.preset_note = e,
@@ -667,7 +672,7 @@ impl App {
     fn delete_preset(&mut self, name: &str) {
         let result = match presets::user_dir() {
             Some(dir) => presets::delete_user_from(&dir, name),
-            None => Err("Kein Ordner für Einstellungen gefunden".into()),
+            None => Err(t("Kein Ordner für Einstellungen gefunden", "No folder for settings found").into()),
         };
         self.preset_note = match result {
             Ok(()) => {
@@ -675,7 +680,7 @@ impl App {
                 if self.preset_current.as_deref() == Some(name) {
                     self.preset_current = None;
                 }
-                format!("Preset „{name}“ gelöscht")
+                tf!("Preset „{name}“ gelöscht", "Preset “{name}” deleted")
             }
             Err(e) => e,
         };
@@ -688,6 +693,7 @@ impl App {
         let bypass = self.abx.as_ref().map_or_else(|| engine.tube_bypass(), |a| a.restore_bypass);
         let tab = match self.tab { Tab::Sound => "sound", Tab::Details => "details", Tab::Test => "test" };
         let mut pairs = self.sound_pairs(engine);
+        pairs.push(("lang", i18n::key(i18n::get()).to_string()));
         pairs.extend([
             ("oversampling", engine.oversampling().to_string()),
             ("mains_hz", self.mains_hz.to_string()),
@@ -725,7 +731,7 @@ impl App {
         if self.pending_circuit {
             let tolerance = Tolerance::new(self.tolerance, self.seed).with_age(self.age);
             self.status = match engine.set_circuit(&self.preamp, &self.output, &self.speaker, tolerance) {
-                Ok(()) => format!("{} + {} an {}", self.preamp, self.output, self.speaker),
+                Ok(()) => tf!("{} + {} an {}", "{} + {} on {}", i18n::name(&self.preamp), i18n::name(&self.output), i18n::name(&self.speaker)),
                 Err(e) => e,
             };
         }
@@ -763,12 +769,12 @@ impl App {
             ui.columns(3, |cols| {
                 // Links
                 cols[0].horizontal(|ui| {
-                    if ui.button("Ordner öffnen …").on_hover_text("Einen Ordner mit Musik laden (oder einfach ins Fenster ziehen)").clicked() {
+                    if ui.button(t("Ordner öffnen …", "Open folder …")).on_hover_text(t("Einen Ordner mit Musik laden (oder einfach ins Fenster ziehen)", "Load a folder of music (or just drop it onto the window)")).clicked() {
                         if let Some(folder) = rfd::FileDialog::new().pick_folder() {
                             self.load_folder(folder);
                         }
                     }
-                    if ui.button("Datei öffnen …").on_hover_text("Eine einzelne Datei abspielen").clicked() {
+                    if ui.button(t("Datei öffnen …", "Open file …")).on_hover_text(t("Eine einzelne Datei abspielen", "Play a single file")).clicked() {
                         if let Some(file) = rfd::FileDialog::new().add_filter("Audio", player::library::EXTENSIONS).pick_file() {
                             self.open_path(&file);
                         }
@@ -781,15 +787,15 @@ impl App {
                         let blind = self.abx.is_some();
                         let on = !engine.tube_bypass();
                         ui.add_enabled_ui(!blind, |ui| {
-                            let text = egui::RichText::new(if on { "Röhrenklang: an" } else { "Röhrenklang: aus" }).strong().size(15.0);
-                            let tip = "Ein (gedrückt): Das Signal läuft durch das Röhrenmodell. Aus: unverändert (Bypass), zum Vergleichen. Während eines Blindtests gesperrt.";
+                            let text = egui::RichText::new(if on { t("Röhrenklang: an", "Tube sound: on") } else { t("Röhrenklang: aus", "Tube sound: off") }).strong().size(15.0);
+                            let tip = t("Ein (gedrückt): Das Signal läuft durch das Röhrenmodell. Aus: unverändert (Bypass), zum Vergleichen. Während eines Blindtests gesperrt.", "On (pressed): the signal runs through the tube model. Off: unchanged (bypass), for comparing. Locked during a blind test.");
                             if ui.add_sized([170.0, 26.0], egui::Button::new(text).selected(on)).on_hover_text(tip).clicked() {
                                 engine.set_tube_bypass(on);
                             }
                         });
                     }
                     let help = ui.add_sized([26.0, 24.0], egui::Button::new(egui::RichText::new("?").strong()).selected(self.show_help));
-                    if help.on_hover_text("Hilfe- und Beschreibungstexte ein- oder ausblenden").clicked() {
+                    if help.on_hover_text(t("Hilfe- und Beschreibungstexte ein- oder ausblenden", "Show or hide help and description texts")).clicked() {
                         self.show_help = !self.show_help;
                     }
                     if let Ok(engine) = &self.engine {
@@ -800,18 +806,23 @@ impl App {
                         let color = if load >= 80.0 { player::theme::ERROR } else if load >= 50.0 { player::theme::WARN } else { ui.visuals().weak_text_color() };
                         ui.add_sized([70.0, 24.0], egui::Label::new(egui::RichText::new(text).color(color).monospace()))
                             .on_hover_text(
-                                "Rechenlast des Röhrenklangs\n\
+                                t("Rechenlast des Röhrenklangs\n\
                                  Gemessen wird, wie viel Zeit das Röhrenmodell braucht, um die Musik zu berechnen, im Verhältnis zur Dauer der Musik. Bezogen auf einen einzelnen Prozessorkern: 33 % heißt, ein Drittel der verfügbaren Zeit ist belegt.\n\
                                  Wichtig ist nur: Über 100 % kommt die Berechnung nicht mehr hinterher, dann knackt oder stockt der Ton. Bis etwa 80 % ist alles sicher (grau, ab 50 % orange, ab 80 % rot).\n\
                                  Die Aktivitätsanzeige des Computers nennt andere Zahlen: Sie zeigt den ganzen Player samt Oberfläche, und die Gesamtauslastung ist ein Mittel über alle Kerne.\n\
-                                 Mehr Last verursachen: Gegentakt-Endstufe, starke Gegenkopplung, zwei Vorstufen und das 8-fache Oversampling (Feinheiten, Rechengenauigkeit). „CPU – %“: gerade keine Wiedergabe."
+                                 Mehr Last verursachen: Gegentakt-Endstufe, starke Gegenkopplung, zwei Vorstufen und das 8-fache Oversampling (Feinheiten, Rechengenauigkeit). „CPU – %“: gerade keine Wiedergabe.",
+                                 "Computing load of the tube sound\n\
+                                 This measures how much time the tube model needs to compute the music, relative to the length of the music. Relative to a single processor core: 33 % means a third of the available time is used.\n\
+                                 All that matters: above 100 % the computation can no longer keep up and the sound crackles or stutters. Up to about 80 % everything is safe (grey, orange from 50 %, red from 80 %).\n\
+                                 The computer's activity monitor shows other numbers: it shows the whole player including its window, and the total load is an average over all cores.\n\
+                                 More load comes from: push-pull output stage, strong feedback, two preamp stages and 8× oversampling (Details, Calculation accuracy). “CPU – %”: nothing playing right now.")
                             );
                     }
                 }); }
                 // Rechts
                 { let w = cols[2].available_width(); cols[2].allocate_ui_with_layout(egui::vec2(w, 26.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let label = if self.show_side { "Klang-Panel ausblenden" } else { "Klang-Panel einblenden" };
-                    if ui.selectable_label(self.show_side, label).on_hover_text("Röhren, Regler und Hörtest").clicked() {
+                    let label = if self.show_side { t("Klang-Panel ausblenden", "Hide sound panel") } else { t("Klang-Panel einblenden", "Show sound panel") };
+                    if ui.selectable_label(self.show_side, label).on_hover_text(t("Röhren, Regler und Hörtest", "Tubes, controls and listening test")).clicked() {
                         self.show_side = !self.show_side;
                     }
                 }); }
@@ -838,16 +849,16 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 let has_tracks = !self.tracks.is_empty();
                 ui.add_enabled_ui(has_tracks, |ui| {
-                    if ui.add_sized([70.0, 28.0], egui::Button::new("Zurück")).on_hover_text("Vorheriger Titel").clicked() {
+                    if ui.add_sized([70.0, 28.0], egui::Button::new(t("Zurück", "Back"))).on_hover_text(t("Vorheriger Titel", "Previous track")).clicked() {
                         self.prev();
                     }
                     let paused = self.engine.as_ref().is_ok_and(|e| e.is_paused());
                     let playing = self.current.is_some() && !paused;
                     let label = if playing { "Pause" } else { "Play" };
-                    if ui.add_sized([80.0, 28.0], egui::Button::new(egui::RichText::new(label).strong())).on_hover_text("Leertaste").clicked() {
+                    if ui.add_sized([80.0, 28.0], egui::Button::new(egui::RichText::new(label).strong())).on_hover_text(t("Leertaste", "Space bar")).clicked() {
                         self.play_pause();
                     }
-                    if ui.add_sized([70.0, 28.0], egui::Button::new("Weiter")).on_hover_text("Nächster Titel").clicked() {
+                    if ui.add_sized([70.0, 28.0], egui::Button::new(t("Weiter", "Next"))).on_hover_text(t("Nächster Titel", "Next track")).clicked() {
                         self.next();
                     }
                 });
@@ -855,7 +866,7 @@ impl App {
                 ui.monospace(format!("{} / {}", waveform::format_time(shown), if duration > 0.0 { waveform::format_time(duration) } else { "--:--".into() }));
                 ui.separator();
                 if self.abx.is_some() {
-                    ui.weak("Blindtest läuft");
+                    ui.weak(t("Blindtest läuft", "Blind test running"));
                 }
                 match self.current {
                     Some(i) => {
@@ -867,14 +878,14 @@ impl App {
                         ui.add(egui::Label::new(egui::RichText::new(text).strong()).truncate());
                     }
                     None => {
-                        ui.weak("Kein Titel läuft");
+                        ui.weak(t("Kein Titel läuft", "Nothing playing"));
                     }
                 }
             });
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let label = if self.show_graphs { "Grafiken ausblenden" } else { "Grafiken einblenden" };
-                    if ui.selectable_label(self.show_graphs, label).on_hover_text("Kennlinie, Frequenzgang und Oberwellen").clicked() {
+                    let label = if self.show_graphs { t("Grafiken ausblenden", "Hide graphs") } else { t("Grafiken einblenden", "Show graphs") };
+                    if ui.selectable_label(self.show_graphs, label).on_hover_text(t("Kennlinie, Frequenzgang und Oberwellen", "Transfer curve, frequency response and harmonics")).clicked() {
                         self.show_graphs = !self.show_graphs;
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -899,9 +910,9 @@ impl App {
             Some(avg) => {
                 let level = avg.clamp(-60.0, 0.0).round();
                 self.harmonics_level = Some(level);
-                (level, format!("Fenster {:.0} ms", self.integration_s * 1000.0))
+                (level, tf!("Fenster {:.0} ms", "Window {:.0} ms", self.integration_s * 1000.0))
             }
-            None => (-12.0, "Testton".to_string()),
+            None => (-12.0, t("Testton", "Test tone").to_string()),
         };
         let key = format!("{level}|{}|{}|{}|{}|{}", engine.tube_drive_db(), engine.tube_stage_db(), self.preamp, self.output, label);
         if self.harmonics.as_ref().is_none_or(|(k, _, _)| *k != key) {
@@ -912,24 +923,24 @@ impl App {
         egui::Panel::bottom("graphs").show(ui, |ui| {
             grip(ui, &mut self.graph_h, 40.0, limit.max(80.0));
             let height = self.graph_h;
-            let level_text = self.meter.level_db().map_or(String::new(), |avg| format!(" Spitzenpegel {avg:.1} dBFS."));
+            let level_text = self.meter.level_db().map_or(String::new(), |avg| tf!(" Spitzenpegel {avg:.1} dBFS.", " Peak level {avg:.1} dBFS."));
             ui.columns(3, |cols| {
                 let (transfer, response) = (engine.transfer_curve(0, 257), engine.frequency_response());
                 let right = engine.transfer_curve(1, 257);
                 beside(
                     &mut cols[0],
                     height,
-                    "Wie die Schaltung den Pegel verformt: je weiter die Kurve von der gestrichelten Diagonale (ohne Röhre) abweicht, desto mehr Verzerrung.\nIndigo = links, türkis = rechts. Gold = Pegelspitzen am Eingang.",
+                    t("Wie die Schaltung den Pegel verformt: je weiter die Kurve von der gestrichelten Diagonale (ohne Röhre) abweicht, desto mehr Verzerrung.\nIndigo = links, türkis = rechts. Gold = Pegelspitzen am Eingang.", "How the circuit shapes the level: the further the curve departs from the dashed diagonal (no tube), the more distortion.\nIndigo = left, teal = right. Gold = level peaks at the input."),
                     |ui, size| curves::transfer_plot(ui, size, &transfer, &right, peaks, active),
                 );
                 beside(
                     &mut cols[1],
                     height,
-                    "Welche Töne betont oder gedämpft werden, bezogen auf 1 kHz. Hier wirken Endstufe, Lautsprecher und Lautsprecher-Mix.",
+                    t("Welche Töne betont oder gedämpft werden, bezogen auf 1 kHz. Hier wirken Endstufe, Lautsprecher und Lautsprecher-Mix.", "Which tones are boosted or attenuated, relative to 1 kHz. Output stage, speaker and speaker mix act here."),
                     |ui, size| curves::response_plot(ui, size, &response, active),
                 );
                 if let Some((_, h, thd)) = &self.harmonics {
-                    let text = format!("Zusätzliche Töne (H2 bis H9) im Verhältnis zur Grundwelle, berechnet für den Spitzenpegel des Messfensters. Klirr = Summe daraus.{level_text}");
+                    let text = tf!("Zusätzliche Töne (H2 bis H9) im Verhältnis zur Grundwelle, berechnet für den Spitzenpegel des Messfensters. Klirr = Summe daraus.{level_text}", "Added tones (H2 to H9) relative to the fundamental, computed for the peak level of the measuring window. Distortion = their sum.{level_text}");
                     beside(&mut cols[2], height, &text, |ui, size| curves::harmonics_plot(ui, size, h, *thd, &format!("{level:+.0} dBFS ({label})"), active));
                 }
             });
@@ -944,26 +955,26 @@ impl App {
                     ui.add_space((ui.available_height() * 0.18).min(80.0));
                     ui.heading("TIU Audio Player");
                     ui.add_space(6.0);
-                    ui.label("Musik hören und dabei den Klang einer Röhrenschaltung formen.");
+                    ui.label(t("Musik hören und dabei den Klang einer Röhrenschaltung formen.", "Listen to music and shape the sound of a tube circuit."));
                     ui.add_space(16.0);
-                    if ui.add_sized([240.0, 36.0], egui::Button::new(egui::RichText::new("Ordner mit Musik öffnen …").strong())).clicked() {
+                    if ui.add_sized([240.0, 36.0], egui::Button::new(egui::RichText::new(t("Ordner mit Musik öffnen …", "Open a music folder …")).strong())).clicked() {
                         if let Some(folder) = rfd::FileDialog::new().pick_folder() {
                             self.load_folder(folder);
                         }
                     }
                     ui.add_space(4.0);
-                    hint(ui, "oder einen Ordner bzw. eine Datei ins Fenster ziehen");
+                    hint(ui, t("oder einen Ordner bzw. eine Datei ins Fenster ziehen", "or drop a folder or a file onto the window"));
                     ui.add_space(16.0);
                     ui.group(|ui| {
                         ui.set_max_width(420.0);
-                        player::theme::heading(ui, "So geht's");
-                        ui.label("1.  Ordner öffnen und einen Titel anklicken (oder Play).");
-                        ui.label("2.  Oben „Röhrenklang“ an- und ausschalten und vergleichen.");
-                        ui.label("3.  Rechts im Klang-Panel Röhren wählen und Pegel verändern.");
-                        ui.label("4.  Im Reiter „Hörtest“ prüfen, ob du den Unterschied wirklich hörst.");
+                        player::theme::heading(ui, t("So geht's", "How it works"));
+                        ui.label(t("1.  Ordner öffnen und einen Titel anklicken (oder Play).", "1.  Open a folder and click a track (or Play)."));
+                        ui.label(t("2.  Oben „Röhrenklang“ an- und ausschalten und vergleichen.", "2.  Switch “Tube sound” on and off at the top and compare."));
+                        ui.label(t("3.  Rechts im Klang-Panel Röhren wählen und Pegel verändern.", "3.  In the sound panel on the right, choose tubes and change levels."));
+                        ui.label(t("4.  Im Reiter „Hörtest“ prüfen, ob du den Unterschied wirklich hörst.", "4.  In the “Listening test” tab, check whether you really hear the difference."));
                     });
                     ui.add_space(8.0);
-                    hint(ui, "Formate: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF");
+                    hint(ui, t("Formate: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF", "Formats: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF"));
                 });
                 return;
             }
@@ -972,21 +983,21 @@ impl App {
             let mut start = None;
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 egui::Grid::new("tracks").striped(true).min_col_width(24.0).show(ui, |ui| {
-                    ui.strong("Nr.");
-                    ui.strong("Titel");
+                    ui.strong(t("Nr.", "No."));
+                    ui.strong(t("Titel", "Title"));
                     if mid {
-                        ui.strong("Interpret");
+                        ui.strong(t("Interpret", "Artist"));
                     }
                     if wide {
                         ui.strong("Album");
                     }
-                    ui.strong("Dauer");
+                    ui.strong(t("Dauer", "Length"));
                     ui.end_row();
                     for (i, t) in self.tracks.iter().enumerate() {
                         let broken = self.failed.contains(&i);
                         let current = self.current == Some(i) || (self.current.is_none() && self.last_track == Some(i));
                         ui.label(t.track.map(|n| n.to_string()).unwrap_or_default());
-                        let title = if broken { format!("[defekt] {}", t.display_title()) } else { t.display_title().to_string() };
+                        let title = if broken { tf!("[defekt] {}", "[broken] {}", t.display_title()) } else { t.display_title().to_string() };
                         let row = ui.selectable_label(current, title);
                         if self.scroll_to_last && self.last_track == Some(i) {
                             row.scroll_to_me(Some(egui::Align::Center));
@@ -1022,7 +1033,7 @@ impl App {
         egui::Panel::right("sound").default_size(default).size_range(240.0..=(total * 0.6).max(260.0)).show(ui, |ui| {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                for (tab, label) in [(Tab::Sound, "Klang"), (Tab::Details, "Feinheiten"), (Tab::Test, "Hörtest")] {
+                for (tab, label) in [(Tab::Sound, t("Klang", "Sound")), (Tab::Details, t("Feinheiten", "Details")), (Tab::Test, t("Hörtest", "Listening test"))] {
                     if ui.selectable_label(self.tab == tab, label).clicked() {
                         self.tab = tab;
                     }
@@ -1042,28 +1053,28 @@ impl App {
         if self.engine.is_err() {
             return;
         }
-        player::theme::heading(ui, "Klang-Preset");
-        hint(ui, "Fasst alle Klangeinstellungen unter einem Namen zusammen: Bausteine, Pegel, Schalter, Streuung, Alter, Kabel, Störungen. Die mitgelieferten sind Annäherungen an bekannte Bauarten, keine Nachbildungen bestimmter Geräte.");
+        player::theme::heading(ui, t("Klang-Preset", "Sound preset"));
+        hint(ui, t("Fasst alle Klangeinstellungen unter einem Namen zusammen: Bausteine, Pegel, Schalter, Streuung, Alter, Kabel, Störungen. Die mitgelieferten sind Annäherungen an bekannte Bauarten, keine Nachbildungen bestimmter Geräte.", "Combines all sound settings under one name: components, levels, switches, tolerance, age, cable, interference. The built-in ones approximate well-known design types, they are not copies of specific devices."));
         let mut load: Option<String> = None;
         let mut delete: Option<String> = None;
         let current = self.preset_current.clone();
         let changed = current.as_ref().is_some_and(|c| self.preset_changed(c));
         let selected = match &current {
-            Some(c) if changed => format!("{c} (geändert)"),
-            Some(c) => c.clone(),
-            None => "(eigene Einstellung)".to_string(),
+            Some(c) if changed => tf!("{} (geändert)", "{} (changed)", i18n::name(c)),
+            Some(c) => i18n::name(c),
+            None => t("(eigene Einstellung)", "(own setting)").to_string(),
         };
         egui::ComboBox::from_id_salt("preset").selected_text(selected).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
             for p in &self.presets_factory {
-                let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), &p.name);
+                let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), i18n::name(&p.name));
                 if r.clicked() {
                     load = Some(p.name.clone());
                 }
-                r.on_hover_text(&p.description);
+                r.on_hover_text(i18n::text(&p.name, &p.description));
             }
             if !self.presets_user.is_empty() {
                 ui.separator();
-                ui.weak("Eigene");
+                ui.weak(t("Eigene", "Own"));
                 for p in &self.presets_user {
                     let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), &p.name);
                     if r.clicked() {
@@ -1077,13 +1088,14 @@ impl App {
         });
         if let Some(cur) = &current {
             if let Some(p) = self.presets_factory.iter().chain(self.presets_user.iter()).find(|p| &p.name == cur) {
-                if !p.description.is_empty() {
-                    hint(ui, &p.description);
+                let d = i18n::text(&p.name, &p.description);
+                if !d.is_empty() {
+                    hint(ui, &d);
                 }
             }
         }
         ui.horizontal(|ui| {
-            if ui.button("Speichern unter …").on_hover_text("Die aktuellen Klangeinstellungen als eigenes Preset ablegen").clicked() {
+            if ui.button(t("Speichern unter …", "Save as …")).on_hover_text(t("Die aktuellen Klangeinstellungen als eigenes Preset ablegen", "Store the current sound settings as your own preset")).clicked() {
                 self.preset_saving = !self.preset_saving;
                 if self.preset_saving && self.preset_name.is_empty() {
                     self.preset_name = current.clone().filter(|c| self.presets_user.iter().any(|p| &p.name == c)).unwrap_or_default();
@@ -1091,7 +1103,7 @@ impl App {
             }
             let own = current.as_ref().is_some_and(|c| self.presets_user.iter().any(|p| &p.name == c));
             ui.add_enabled_ui(own, |ui| {
-                if ui.button("Löschen").on_hover_text("Das gewählte eigene Preset löschen (mitgelieferte lassen sich nicht löschen)").clicked() {
+                if ui.button(t("Löschen", "Delete")).on_hover_text(t("Das gewählte eigene Preset löschen (mitgelieferte lassen sich nicht löschen)", "Delete the selected own preset (built-in ones cannot be deleted)")).clicked() {
                     delete = current.clone();
                 }
             });
@@ -1100,15 +1112,15 @@ impl App {
         if self.preset_saving {
             ui.horizontal(|ui| {
                 ui.label("Name");
-                let r = ui.add(egui::TextEdit::singleline(&mut self.preset_name).desired_width(ui.available_width() - 8.0).hint_text("z. B. Abendklang"));
+                let r = ui.add(egui::TextEdit::singleline(&mut self.preset_name).desired_width(ui.available_width() - 8.0).hint_text(t("z. B. Abendklang", "e.g. Evening sound")));
                 save = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             });
-            ui.add(egui::TextEdit::singleline(&mut self.preset_desc).desired_width(ui.available_width() - 8.0).hint_text("Beschreibung (freiwillig)"));
+            ui.add(egui::TextEdit::singleline(&mut self.preset_desc).desired_width(ui.available_width() - 8.0).hint_text(t("Beschreibung (freiwillig)", "Description (optional)")));
             ui.horizontal(|ui| {
-                if ui.button("Speichern").clicked() {
+                if ui.button(t("Speichern", "Save")).clicked() {
                     save = true;
                 }
-                if ui.button("Abbrechen").clicked() {
+                if ui.button(t("Abbrechen", "Cancel")).clicked() {
                     self.preset_saving = false;
                 }
             });
@@ -1134,11 +1146,11 @@ impl App {
         let Ok(engine) = &self.engine else { return };
         let mut speaker_mix_changed = None;
         if engine.tube_bypass() {
-            ui.colored_label(ui.visuals().warn_fg_color, "Röhrenklang ist aus. Oben einschalten, um etwas zu hören.");
+            ui.colored_label(ui.visuals().warn_fg_color, t("Röhrenklang ist aus. Oben einschalten, um etwas zu hören.", "Tube sound is off. Switch it on at the top to hear something."));
             ui.add_space(4.0);
         }
-        hint(ui, "Der Weg des Signals: Vorstufe, Endstufe, Lautsprecher.");
-        for (label, slot) in [("Vorstufe", Slot::Preamp), ("Endstufe", Slot::Output), ("Lautsprecher", Slot::Speaker)] {
+        hint(ui, t("Der Weg des Signals: Vorstufe, Endstufe, Lautsprecher.", "The signal path: preamp, output stage, speaker."));
+        for (label, slot) in [(t("Vorstufe", "Preamp"), Slot::Preamp), (t("Endstufe", "Output stage"), Slot::Output), (t("Lautsprecher", "Speaker"), Slot::Speaker)] {
             ui.add_space(6.0);
             ui.strong(label);
             let selected = match slot {
@@ -1146,31 +1158,31 @@ impl App {
                 Slot::Output => &mut self.output,
                 Slot::Speaker => &mut self.speaker,
             };
-            egui::ComboBox::from_id_salt(label).selected_text(selected.as_str()).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt(label).selected_text(i18n::name(selected.as_str())).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
                 for section in engine.catalog().sections(slot) {
-                    let r = ui.selectable_value(selected, section.name.clone(), &section.name);
+                    let r = ui.selectable_value(selected, section.name.clone(), i18n::name(&section.name));
                     if r.changed() {
                         self.pending_circuit = true;
                         if slot == Slot::Preamp {
                             self.pending_preamp = true;
                         }
                     }
-                    let mut tip = section.description.clone();
+                    let mut tip = i18n::text(&section.name, &section.description);
                     if slot == Slot::Output {
-                        tip.push_str(&format!("\nAusgangswiderstand: {} Ω", section.output_resistance));
+                        tip.push_str(&tf!("\nAusgangswiderstand: {} Ω", "\nOutput resistance: {} Ω", section.output_resistance));
                     }
                     r.on_hover_text(tip);
                 }
             });
             if let Some(sec) = engine.catalog().section(slot, selected) {
-                hint(ui, &sec.description);
+                hint(ui, &i18n::text(&sec.name, &sec.description));
             }
             if slot == Slot::Speaker {
                 ui.add_space(4.0);
-                ui.label("Lautsprecher-Mix");
+                ui.label(t("Lautsprecher-Mix", "Speaker mix"));
                 let mut mix = engine.speaker_mix() * 100.0;
                 let slider = egui::Slider::new(&mut mix, 0.0..=100.0).custom_formatter(|v, _| format!("{v:.0} %"));
-                let r = wide_slider(ui, slider).on_hover_text("0 % = Signal ohne Lautsprecherkurve, 100 % = voller Lautsprecher (Standard). Dazwischen wird übergeblendet, so hörst du, was der Lautsprecher zum Klang beiträgt");
+                let r = wide_slider(ui, slider).on_hover_text(t("0 % = Signal ohne Lautsprecherkurve, 100 % = voller Lautsprecher (Standard). Dazwischen wird übergeblendet, so hörst du, was der Lautsprecher zum Klang beiträgt", "0 % = signal without the speaker curve, 100 % = full speaker (default). In between it is cross-faded, so you hear what the speaker contributes to the sound"));
                 if r.changed() {
                     speaker_mix_changed = Some(mix / 100.0);
                 }
@@ -1181,24 +1193,24 @@ impl App {
         }
         ui.add_space(10.0);
         ui.separator();
-        player::theme::heading(ui, "Pegel");
-        hint(ui, "Mehr Pegel = mehr Sättigung = mehr Röhrenklang (und Klirr). 0 dB ist sauber.");
+        player::theme::heading(ui, t("Pegel", "Level"));
+        hint(ui, t("Mehr Pegel = mehr Sättigung = mehr Röhrenklang (und Klirr). 0 dB ist sauber.", "More level = more saturation = more tube sound (and distortion). 0 dB is clean."));
         ui.add_enabled_ui(!engine.tube_bypass(), |ui| {
             // Relativ zum Standard der gewählten Vorstufe (0 dB = etwa 0,5 % Klirr bei -6 dBFS).
             let default = engine.catalog().section(Slot::Preamp, &self.preamp).map_or(0.0, |p| p.default_drive_db) as f32;
-            ui.label("Vorstufe");
+            ui.label(t("Vorstufe", "Preamp"));
             let mut rel = engine.tube_drive_db() - default;
             let r = wide_slider(ui, egui::Slider::new(&mut rel, -30.0..=30.0).suffix(" dB"));
-            if r.on_hover_text("Eingangspegel der Vorstufe relativ zum Standard. Mehr Pegel, mehr Sättigung der Vorstufenröhren").changed() {
+            if r.on_hover_text(t("Eingangspegel der Vorstufe relativ zum Standard. Mehr Pegel, mehr Sättigung der Vorstufenröhren", "Input level of the preamp relative to the default. More level, more saturation of the preamp tubes")).changed() {
                 engine.set_tube_drive_db(rel + default);
             }
-            ui.label("Endstufe");
+            ui.label(t("Endstufe", "Output stage"));
             let mut stage = engine.tube_stage_db();
             let r = wide_slider(ui, egui::Slider::new(&mut stage, -30.0..=30.0).suffix(" dB"));
-            if r.on_hover_text("Ansteuerung der Endstufe: mehr Pegel, mehr Sättigung der Endröhren").changed() {
+            if r.on_hover_text(t("Ansteuerung der Endstufe: mehr Pegel, mehr Sättigung der Endröhren", "Drive of the output stage: more level, more saturation of the output tubes")).changed() {
                 engine.set_tube_stage_db(stage);
             }
-            if ui.button("Pegel zurücksetzen").clicked() {
+            if ui.button(t("Pegel zurücksetzen", "Reset levels")).clicked() {
                 engine.set_tube_drive_db(default);
                 engine.set_tube_stage_db(0.0);
             }
@@ -1218,40 +1230,40 @@ impl App {
     /// jede einzeln abschaltbar. Die Bauteilstreuung gilt für alle Teile.
     fn tab_details(&mut self, ui: &mut egui::Ui) {
         let Ok(engine) = &self.engine else { return };
-        hint(ui, "Eigenheiten echter Geräte, in der Reihenfolge des Signals. Jede lässt sich einzeln ausschalten; die Grundeinstellung klingt sauber.");
+        hint(ui, t("Eigenheiten echter Geräte, in der Reihenfolge des Signals. Jede lässt sich einzeln ausschalten; die Grundeinstellung klingt sauber.", "Quirks of real devices, in signal order. Each can be switched off individually; the default setting sounds clean."));
         ui.add_space(6.0);
 
-        player::theme::heading(ui, "Rechengenauigkeit");
+        player::theme::heading(ui, t("Rechengenauigkeit", "Calculation accuracy"));
         let mut eight = engine.oversampling() == 8;
         if ui
-            .checkbox(&mut eight, "8-faches Oversampling (statt 4-fach)")
-            .on_hover_text("Rechnet die Röhrenstufen mit 384 statt 192 kHz bei 48 kHz Wiedergabe. Weniger Aliasing bei harter Übersteuerung, etwa der Gegentakt-Endstufe nahe Vollaussteuerung. Doppelter Rechenaufwand; die Verzögerung bleibt gleich. Die Schaltung wird dafür neu gebaut.")
+            .checkbox(&mut eight, t("8-faches Oversampling (statt 4-fach)", "8× oversampling (instead of 4×)"))
+            .on_hover_text(t("Rechnet die Röhrenstufen mit 384 statt 192 kHz bei 48 kHz Wiedergabe. Weniger Aliasing bei harter Übersteuerung, etwa der Gegentakt-Endstufe nahe Vollaussteuerung. Doppelter Rechenaufwand; die Verzögerung bleibt gleich. Die Schaltung wird dafür neu gebaut.", "Computes the tube stages at 384 instead of 192 kHz for 48 kHz playback. Less aliasing at hard overdrive, for example the push-pull output stage near full scale. Twice the computing effort; the delay stays the same. The circuit is rebuilt for this."))
             .changed()
         {
             engine.set_oversampling(if eight { 8 } else { 4 });
             self.pending_circuit = true;
         }
-        hint(ui, "Bei normalen Pegeln kein hörbarer Unterschied; nur bei lauter Übersteuerung mit hohen Tönen kommen weniger Störlinien.");
+        hint(ui, t("Bei normalen Pegeln kein hörbarer Unterschied; nur bei lauter Übersteuerung mit hohen Tönen kommen weniger Störlinien.", "No audible difference at normal levels; only with loud overdrive and high tones are there fewer spurious lines."));
         ui.add_space(4.0);
 
-        player::theme::heading(ui, "Bauteilstreuung (alle Teile)");
-        hint(ui, "Jeder Kanal bekommt leicht andere Röhren und Bauteilwerte (Röhren, Widerstände, Kondensatoren, Übertrager), wie bei echten Geräten. 0 % = alle Teile genau gleich.");
+        player::theme::heading(ui, t("Bauteilstreuung (alle Teile)", "Component tolerance (all parts)"));
+        hint(ui, t("Jeder Kanal bekommt leicht andere Röhren und Bauteilwerte (Röhren, Widerstände, Kondensatoren, Übertrager), wie bei echten Geräten. 0 % = alle Teile genau gleich.", "Each channel gets slightly different tubes and component values (tubes, resistors, capacitors, transformer), as in real devices. 0 % = all parts exactly equal."));
         let slider = wide_slider(ui, egui::Slider::new(&mut self.tolerance, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0)));
-        slider.clone().on_hover_text("Streuung der Bauteile");
+        slider.clone().on_hover_text(t("Streuung der Bauteile", "Spread of the components"));
         // Neu bauen erst beim Loslassen, damit das Ziehen nicht ständig Kennlinien rechnet.
         if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
             self.pending_circuit = true;
         }
-        if ui.button("Würfeln").on_hover_text("Anderer Satz Röhren und Bauteile").clicked() {
+        if ui.button(t("Würfeln", "Re-roll")).on_hover_text(t("Anderer Satz Röhren und Bauteile", "A different set of tubes and components")).clicked() {
             self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             self.pending_circuit = true;
         }
 
         ui.add_space(4.0);
-        player::theme::heading(ui, "Röhrenzustand");
-        hint(ui, "Alter: Emission und Steilheit der Röhren lassen nach (weniger Verstärkung und Strom, jede Röhre anders, bis zu 6 dB mehr Rauschen). Gilt wie die Streuung nach dem Loslassen. 0 % = alle Röhren neu.");
+        player::theme::heading(ui, t("Röhrenzustand", "Tube condition"));
+        hint(ui, t("Alter: Emission und Steilheit der Röhren lassen nach (weniger Verstärkung und Strom, jede Röhre anders, bis zu 6 dB mehr Rauschen). Gilt wie die Streuung nach dem Loslassen. 0 % = alle Röhren neu.", "Age: emission and transconductance of the tubes decline (less gain and current, each tube different, up to 6 dB more noise). Applies after letting go, like the tolerance. 0 % = all tubes new."));
         let age = wide_slider(ui, egui::Slider::new(&mut self.age, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0)));
-        age.clone().on_hover_text("Röhrenalter: 0 % neu, 100 % am Ende der Lebensdauer");
+        age.clone().on_hover_text(t("Röhrenalter: 0 % neu, 100 % am Ende der Lebensdauer", "Tube age: 0 % new, 100 % at the end of life"));
         if age.drag_stopped() || (age.changed() && !age.dragged()) {
             self.pending_circuit = true;
         }
@@ -1259,175 +1271,175 @@ impl App {
             ui,
             engine,
             Feature::WarmUp,
-            "Aufwärmphase nach dem Start",
-            "Nach dem Start steigen Pegel und Verstärkung langsam an (etwa 25 Sekunden), wie bei Röhren, die erst warm werden müssen. Aus: sofort betriebsbereit",
-            "Der Ton beginnt leise und kommt dann herauf. Zählt ab dem Start des Players oder ab „Neu aufwärmen“.",
+            t("Aufwärmphase nach dem Start", "Warm-up after start"),
+            t("Nach dem Start steigen Pegel und Verstärkung langsam an (etwa 25 Sekunden), wie bei Röhren, die erst warm werden müssen. Aus: sofort betriebsbereit", "After the start, level and gain rise slowly (about 25 seconds), as with tubes that first have to warm up. Off: ready at once"),
+            t("Der Ton beginnt leise und kommt dann herauf. Zählt ab dem Start des Players oder ab „Neu aufwärmen“.", "The sound starts quietly and then comes up. Counts from the start of the player or from “Warm up again”."),
         );
         ui.add_enabled_ui(engine.feature(Feature::WarmUp), |ui| {
-            if ui.button("Neu aufwärmen").on_hover_text("Röhren wieder kalt: Die Aufwärmphase beginnt von vorn").clicked() {
+            if ui.button(t("Neu aufwärmen", "Warm up again")).on_hover_text(t("Röhren wieder kalt: Die Aufwärmphase beginnt von vorn", "Tubes cold again: the warm-up starts over")).clicked() {
                 engine.restart_warmup();
             }
         });
 
         ui.separator();
-        player::theme::heading(ui, "1  Quelle und Eingang");
+        player::theme::heading(ui, t("1  Quelle und Eingang", "1  Source and input"));
         Self::feature_box(
             ui,
             engine,
             Feature::InputNetwork,
-            "Eingangsnetzwerk (Röhrenkapazität)",
-            "Quellwiderstand gegen Eingangs- und Millerkapazität der Röhre: ein Tiefpass vor jeder Röhrenstufe",
-            "Je höher der Quellwiderstand und die Verstärkung der Stufe, desto früher fallen die Höhen ab.",
+            t("Eingangsnetzwerk (Röhrenkapazität)", "Input network (tube capacitance)"),
+            t("Quellwiderstand gegen Eingangs- und Millerkapazität der Röhre: ein Tiefpass vor jeder Röhrenstufe", "Source resistance against the input and Miller capacitance of the tube: a low-pass before each tube stage"),
+            t("Je höher der Quellwiderstand und die Verstärkung der Stufe, desto früher fallen die Höhen ab.", "The higher the source resistance and the gain of the stage, the earlier the treble rolls off."),
         );
         ui.add_enabled_ui(engine.feature(Feature::InputNetwork), |ui| {
-            ui.label("Quellwiderstand");
+            ui.label(t("Quellwiderstand", "Source resistance"));
             let mut ohm = engine.source_ohm().max(100.0);
             let r = wide_slider(ui, egui::Slider::new(&mut ohm, 100.0..=1.0e6).logarithmic(true).custom_formatter(|v, _| {
                 if v >= 1000.0 { format!("{:.0} kΩ", v / 1000.0) } else { format!("{v:.0} Ω") }
             }));
-            if r.on_hover_text("Widerstand vor der ersten Röhre, zum Beispiel ein Lautstärkesteller. Niedrig: Höhen bleiben. Sehr hoch (hunderte kΩ): Höhen fallen hörbar ab, am stärksten bei der ECC83.").changed() {
+            if r.on_hover_text(t("Widerstand vor der ersten Röhre, zum Beispiel ein Lautstärkesteller. Niedrig: Höhen bleiben. Sehr hoch (hunderte kΩ): Höhen fallen hörbar ab, am stärksten bei der ECC83.", "Resistance in front of the first tube, for example a volume control. Low: the treble stays. Very high (hundreds of kΩ): the treble audibly rolls off, most strongly with the ECC83.")).changed() {
                 engine.set_source_ohm(ohm);
             }
         });
 
         ui.separator();
-        player::theme::heading(ui, "2  Vorstufe");
+        player::theme::heading(ui, t("2  Vorstufe", "2  Preamp"));
         Self::feature_box(
             ui,
             engine,
             Feature::CathodeCap,
-            "Kathodenkondensator (wandernder Arbeitspunkt)",
-            "Der Arbeitspunkt wandert mit dem mittleren Pegel und fängt sich nach Pegelsprüngen mit einigen 10 ms wieder",
-            "Die Röhren reagieren leicht auf den Pegelverlauf der Musik.",
+            t("Kathodenkondensator (wandernder Arbeitspunkt)", "Cathode capacitor (moving operating point)"),
+            t("Der Arbeitspunkt wandert mit dem mittleren Pegel und fängt sich nach Pegelsprüngen mit einigen 10 ms wieder", "The operating point moves with the mean level and settles again within some 10 ms after level jumps"),
+            t("Die Röhren reagieren leicht auf den Pegelverlauf der Musik.", "The tubes react slightly to the level progression of the music."),
         );
         Self::feature_box(
             ui,
             engine,
             Feature::HeaterHum,
-            "Heizungsbrummen der Eingangsröhre",
-            "Die Wechselstromheizung koppelt etwas Netzbrummen (Netzfrequenz selbst, nicht die doppelte) auf das Gitter der ersten Röhre",
-            "Sehr leises Brummen mit 50 oder 60 Hz, besonders mit hochverstärkenden Röhren (ECC83).",
+            t("Heizungsbrummen der Eingangsröhre", "Heater hum of the input tube"),
+            t("Die Wechselstromheizung koppelt etwas Netzbrummen (Netzfrequenz selbst, nicht die doppelte) auf das Gitter der ersten Röhre", "The AC heater couples some mains hum (the mains frequency itself, not double) onto the grid of the first tube"),
+            t("Sehr leises Brummen mit 50 oder 60 Hz, besonders mit hochverstärkenden Röhren (ECC83).", "Very quiet hum at 50 or 60 Hz, especially with high-gain tubes (ECC83)."),
         );
         Self::feature_box(
             ui,
             engine,
             Feature::Microphonics,
-            "Mikrofonie der Eingangsröhre",
-            "Der Schall der Box lässt die Röhre bei etwa 600 Hz mitschwingen; das Signal gelangt als kleine Spannung an das Gitter zurück",
-            "Töne um 600 Hz klingen etwas nach, bei hoher Stärke wird ein Klingeln hörbar. Die Schleife bleibt stabil.",
+            t("Mikrofonie der Eingangsröhre", "Microphonics of the input tube"),
+            t("Der Schall der Box lässt die Röhre bei etwa 600 Hz mitschwingen; das Signal gelangt als kleine Spannung an das Gitter zurück", "The sound of the speaker makes the tube vibrate at about 600 Hz; the signal returns to the grid as a small voltage"),
+            t("Töne um 600 Hz klingen etwas nach, bei hoher Stärke wird ein Klingeln hörbar. Die Schleife bleibt stabil.", "Tones around 600 Hz ring on a little; at high strength a ringing becomes audible. The loop stays stable."),
         );
         ui.add_enabled_ui(engine.feature(Feature::Microphonics), |ui| {
-            ui.label("Stärke der Mikrofonie");
+            ui.label(t("Stärke der Mikrofonie", "Microphonics strength"));
             let mut micro = engine.microphonics();
             let r = wide_slider(ui, egui::Slider::new(&mut micro, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0)));
-            if r.on_hover_text("Kopplung vom Schall zurück zum Gitter. 100 % klingelt hörbar nach lauten Tönen um 600 Hz.").changed() {
+            if r.on_hover_text(t("Kopplung vom Schall zurück zum Gitter. 100 % klingelt hörbar nach lauten Tönen um 600 Hz.", "Coupling from the sound back to the grid. At 100 % it audibly rings after loud tones around 600 Hz.")).changed() {
                 engine.set_microphonics(micro);
             }
         });
 
         ui.separator();
-        player::theme::heading(ui, "3  Phasenumkehr");
+        player::theme::heading(ui, t("3  Phasenumkehr", "3  Phase inverter"));
         Self::feature_box(
             ui,
             engine,
             Feature::PhaseInverter,
-            "Phasenumkehrstufe (Röhre und Widerstände)",
-            "Teilt das Signal für die Gegentakt-Endröhren in zwei Phasen: Differenzstufe oder Kathodynstufe, je nach Endstufe. Aus: ideale gegenphasige Ansteuerung",
-            "Eigene Verzerrung und leicht ungleiche Phasen (Widerstände und Röhren streuen mit der Bauteilstreuung). Wirkt nur bei Gegentakt-Endstufen mit Phasenumkehr.",
+            t("Phasenumkehrstufe (Röhre und Widerstände)", "Phase inverter stage (tube and resistors)"),
+            t("Teilt das Signal für die Gegentakt-Endröhren in zwei Phasen: Differenzstufe oder Kathodynstufe, je nach Endstufe. Aus: ideale gegenphasige Ansteuerung", "Splits the signal into two phases for the push-pull output tubes: long-tailed pair or cathodyne, depending on the output stage. Off: ideal anti-phase drive"),
+            t("Eigene Verzerrung und leicht ungleiche Phasen (Widerstände und Röhren streuen mit der Bauteilstreuung). Wirkt nur bei Gegentakt-Endstufen mit Phasenumkehr.", "Its own distortion and slightly unequal phases (resistors and tubes vary with the component tolerance). Only acts on push-pull output stages with a phase inverter."),
         );
 
         ui.separator();
-        player::theme::heading(ui, "4  Endstufe und Netzteil");
+        player::theme::heading(ui, t("4  Endstufe und Netzteil", "4  Output stage and power supply"));
         Self::feature_box(
             ui,
             engine,
             Feature::Sag,
-            "Netzteil-Einbruch (Sag)",
-            "Starker Strom lässt die Betriebsspannung der Endstufe absinken, danach erholt sie sich in einigen 10 ms",
-            "Laute Spitzen werden etwas weicher. Wirkt bei Endstufen mit Netzteil-Widerstand (Eintakt, Klasse AB).",
+            t("Netzteil-Einbruch (Sag)", "Supply sag"),
+            t("Starker Strom lässt die Betriebsspannung der Endstufe absinken, danach erholt sie sich in einigen 10 ms", "Heavy current makes the operating voltage of the output stage drop, then it recovers within some 10 ms"),
+            t("Laute Spitzen werden etwas weicher. Wirkt bei Endstufen mit Netzteil-Widerstand (Eintakt, Klasse AB).", "Loud peaks get a little softer. Acts on output stages with a supply resistance (single-ended, class AB)."),
         );
         Self::feature_box(
             ui,
             engine,
             Feature::SupplyRipple,
-            "Brummen aus dem Netzteil (Restwelligkeit)",
-            "Hinter Ladekondensator und Siebglied bleibt eine Restwelligkeit mit der doppelten Netzfrequenz auf der Betriebsspannung; sie erscheint als leises Brummen am Ausgang",
-            "Eintakt brummt deutlich mehr als Gegentakt (dort heben sich die Anteile auf). Unabhängig vom Regler Brummen unter Störungen, der Einstreuung von außen.",
+            t("Brummen aus dem Netzteil (Restwelligkeit)", "Hum from the power supply (ripple)"),
+            t("Hinter Ladekondensator und Siebglied bleibt eine Restwelligkeit mit der doppelten Netzfrequenz auf der Betriebsspannung; sie erscheint als leises Brummen am Ausgang", "After the reservoir capacitor and filter a ripple at twice the mains frequency remains on the operating voltage; it appears as a quiet hum at the output"),
+            t("Eintakt brummt deutlich mehr als Gegentakt (dort heben sich die Anteile auf). Unabhängig vom Regler Brummen unter Störungen, der Einstreuung von außen.", "Single-ended hums clearly more than push-pull (where the parts cancel). Independent of the Hum control under Interference, which is pickup from outside."),
         );
         ui.add_enabled_ui(engine.feature(Feature::Sag), |ui| {
             let mut shared = engine.shared_supply();
-            if ui.checkbox(&mut shared, "Gemeinsames Netzteil für beide Kanäle").on_hover_text("Ein lauter Kanal zieht die Betriebsspannung auch für den anderen herunter, wie bei einem Stereoverstärker mit einem Netzteil. Aus: jeder Kanal hat sein eigenes.").changed() {
+            if ui.checkbox(&mut shared, t("Gemeinsames Netzteil für beide Kanäle", "Shared power supply for both channels")).on_hover_text(t("Ein lauter Kanal zieht die Betriebsspannung auch für den anderen herunter, wie bei einem Stereoverstärker mit einem Netzteil. Aus: jeder Kanal hat sein eigenes.", "A loud channel also pulls down the operating voltage for the other, as in a stereo amplifier with one power supply. Off: each channel has its own.")).changed() {
                 engine.set_shared_supply(shared);
             }
-            hint(ui, "Vor allem bei lauten Bässen hörbar.");
+            hint(ui, t("Vor allem bei lauten Bässen hörbar.", "Mainly audible with loud bass."));
         });
 
         ui.separator();
-        player::theme::heading(ui, "5  Ausgangsübertrager");
+        player::theme::heading(ui, t("5  Ausgangsübertrager", "5  Output transformer"));
         Self::feature_box(
             ui,
             engine,
             Feature::CoreSaturation,
-            "Kernsättigung und Vormagnetisierung",
-            "Bei tiefen Tönen und großer Aussteuerung sättigt der Eisenkern; beim Eintakt magnetisiert der Anodenstrom ihn vor",
-            "Mehr Klirr im Bass bei hohem Endstufenpegel, beim Eintakt vor allem zweite Oberwelle.",
+            t("Kernsättigung und Vormagnetisierung", "Core saturation and DC magnetisation"),
+            t("Bei tiefen Tönen und großer Aussteuerung sättigt der Eisenkern; beim Eintakt magnetisiert der Anodenstrom ihn vor", "With low tones and large drive the iron core saturates; in single-ended stages the plate current premagnetises it"),
+            t("Mehr Klirr im Bass bei hohem Endstufenpegel, beim Eintakt vor allem zweite Oberwelle.", "More distortion in the bass at a high output-stage level, mostly second harmonic in single-ended stages."),
         );
         Self::feature_box(
             ui,
             engine,
             Feature::Resonance,
-            "Höhenresonanz (Streuinduktivität, Wicklungskapazität)",
-            "Eine leichte Überhöhung vor dem Höhenabfall des Übertragers; aus: glatter Abfall",
-            "Sehr fein; am deutlichsten beim kleinen Übertrager.",
+            t("Höhenresonanz (Streuinduktivität, Wicklungskapazität)", "Treble resonance (leakage inductance, winding capacitance)"),
+            t("Eine leichte Überhöhung vor dem Höhenabfall des Übertragers; aus: glatter Abfall", "A slight peak before the treble roll-off of the transformer; off: smooth roll-off"),
+            t("Sehr fein; am deutlichsten beim kleinen Übertrager.", "Very subtle; most noticeable with the small transformer."),
         );
 
         ui.separator();
-        player::theme::heading(ui, "6  Gegenkopplung");
+        player::theme::heading(ui, t("6  Gegenkopplung", "6  Negative feedback"));
         Self::feature_box(
             ui,
             engine,
             Feature::Feedback,
-            "Gegenkopplung (vom Ausgang zurück zur Endstufe)",
-            "Ein Teil der Ausgangsspannung wird gegenphasig an den Eingang der Endstufe zurückgeführt. Aus: offene Endstufe",
-            "Weniger Verzerrung, flacherer Frequenzgang, niedriger Ausgangswiderstand (der Lautsprecher klingt straffer, die Impedanzspitzen färben weniger). Der Pegel bleibt gleich.",
+            t("Gegenkopplung (vom Ausgang zurück zur Endstufe)", "Negative feedback (from the output back to the output stage)"),
+            t("Ein Teil der Ausgangsspannung wird gegenphasig an den Eingang der Endstufe zurückgeführt. Aus: offene Endstufe", "Part of the output voltage is fed back in anti-phase to the input of the output stage. Off: open-loop output stage"),
+            t("Weniger Verzerrung, flacherer Frequenzgang, niedriger Ausgangswiderstand (der Lautsprecher klingt straffer, die Impedanzspitzen färben weniger). Der Pegel bleibt gleich.", "Less distortion, flatter frequency response, lower output resistance (the speaker sounds tighter, impedance peaks colour less). The level stays the same."),
         );
         ui.add_enabled_ui(engine.feature(Feature::Feedback), |ui| {
-            ui.label("Stärke");
+            ui.label(t("Stärke", "Strength"));
             let mut db = engine.feedback_db();
             let r = wide_slider(ui, egui::Slider::new(&mut db, 0.0..=24.0).suffix(" dB").fixed_decimals(0));
-            if r.on_hover_text("Stärke der Gegenkopplung. 0 dB: keine. Röhrenverstärker mit wenig (3 bis 8 dB) klingen weicher und gefärbter, mit viel (15 bis 20 dB) sauberer und kontrollierter. Bei Eintaktverstärkern über 10 dB kann der Bass überschwingen.").changed() {
+            if r.on_hover_text(t("Stärke der Gegenkopplung. 0 dB: keine. Röhrenverstärker mit wenig (3 bis 8 dB) klingen weicher und gefärbter, mit viel (15 bis 20 dB) sauberer und kontrollierter. Bei Eintaktverstärkern über 10 dB kann der Bass überschwingen.", "Strength of the feedback. 0 dB: none. Tube amplifiers with little (3 to 8 dB) sound softer and more coloured, with a lot (15 to 20 dB) cleaner and more controlled. With single-ended amplifiers above 10 dB the bass can overshoot.")).changed() {
                 engine.set_feedback_db(Some(db));
             }
-            ui.label("Presence");
+            ui.label(t("Presence", "Presence"));
             let mut presence = engine.presence();
-            let r = wide_slider(ui, egui::Slider::new(&mut presence, 0.0..=1.0).custom_formatter(|v, _| if v < 0.005 { "aus".to_string() } else { format!("{:.0} %", v * 100.0) }));
-            if r.on_hover_text("Schwächt die Gegenkopplung oberhalb von etwa 4 kHz ab: Die Höhen kommen kräftiger und lebendiger, mit etwas mehr Verzerrung. Bei 100 % bleibt im Hochton ein Fünftel der Gegenkopplung. Wirkt nur bei eingeschalteter Gegenkopplung.").changed() {
+            let r = wide_slider(ui, egui::Slider::new(&mut presence, 0.0..=1.0).custom_formatter(|v, _| if v < 0.005 { t("aus", "off").to_string() } else { format!("{:.0} %", v * 100.0) }));
+            if r.on_hover_text(t("Schwächt die Gegenkopplung oberhalb von etwa 4 kHz ab: Die Höhen kommen kräftiger und lebendiger, mit etwas mehr Verzerrung. Bei 100 % bleibt im Hochton ein Fünftel der Gegenkopplung. Wirkt nur bei eingeschalteter Gegenkopplung.", "Weakens the feedback above about 4 kHz: the treble comes through stronger and livelier, with a little more distortion. At 100 % one fifth of the feedback remains in the treble. Only acts when feedback is switched on.")).changed() {
                 engine.set_presence(presence);
             }
             ui.add_enabled_ui(!engine.feedback_is_preset(), |ui| {
-                if ui.button("Wert der Endstufe").on_hover_text("Zurück auf die Gegenkopplung, mit der die gewählte Endstufe gebaut ist").clicked() {
+                if ui.button(t("Wert der Endstufe", "Output stage value")).on_hover_text(t("Zurück auf die Gegenkopplung, mit der die gewählte Endstufe gebaut ist", "Back to the feedback the chosen output stage is built with")).clicked() {
                     engine.set_feedback_db(None);
                 }
             });
         });
 
         ui.separator();
-        player::theme::heading(ui, "7  Lautsprecher");
-        hint(ui, "Die Lautsprecherkurve ist im Reiter „Klang“ über den Lautsprecher-Mix einstellbar (0 % = aus). Die Zweiwege-Box hat eine Frequenzweiche; beide Kanäle sind nie ganz gleich (Bauteilstreuung).");
+        player::theme::heading(ui, t("7  Lautsprecher", "7  Speaker"));
+        hint(ui, t("Die Lautsprecherkurve ist im Reiter „Klang“ über den Lautsprecher-Mix einstellbar (0 % = aus). Die Zweiwege-Box hat eine Frequenzweiche; beide Kanäle sind nie ganz gleich (Bauteilstreuung).", "The speaker curve can be set in the “Sound” tab via the speaker mix (0 % = off). The two-way speaker has a crossover; the two channels are never quite equal (component tolerance)."));
         Self::feature_box(
             ui,
             engine,
             Feature::SpeakerCable,
-            "Lautsprecherkabel",
-            "Das Kabel liegt in Reihe zur Box: Sein Widerstand bildet mit der Impedanz der Box einen weiteren Spannungsteiler, seine Induktivität und Kapazität wirken im Hochton",
-            "Bei dickem, kurzem Kabel kaum zu hören; dünn oder lang verändert es Bass und Höhen. Das Netzwerk wird gerechnet, nicht der Klang des Kupfers.",
+            t("Lautsprecherkabel", "Speaker cable"),
+            t("Das Kabel liegt in Reihe zur Box: Sein Widerstand bildet mit der Impedanz der Box einen weiteren Spannungsteiler, seine Induktivität und Kapazität wirken im Hochton", "The cable is in series with the speaker: its resistance forms another voltage divider with the impedance of the speaker, its inductance and capacitance act in the treble"),
+            t("Bei dickem, kurzem Kabel kaum zu hören; dünn oder lang verändert es Bass und Höhen. Das Netzwerk wird gerechnet, nicht der Klang des Kupfers.", "With a thick, short cable hardly audible; thin or long it changes bass and treble. The network is calculated, not the sound of the copper."),
         );
         ui.add_enabled_ui(engine.feature(Feature::SpeakerCable), |ui| {
             let list = &tube_dsp::speaker::CABLES;
             let mut sel = engine.cable();
-            egui::ComboBox::from_id_salt("cable").selected_text(list[sel].0).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("cable").selected_text(i18n::name(list[sel].0)).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
                 for (i, (name, _)) in list.iter().enumerate() {
-                    ui.selectable_value(&mut sel, i, *name);
+                    ui.selectable_value(&mut sel, i, i18n::name(name));
                 }
             });
             if sel != engine.cable() {
@@ -1436,18 +1448,18 @@ impl App {
         });
 
         ui.separator();
-        player::theme::heading(ui, "8  Störungen");
-        hint(ui, "Brummen und Rauschen gibt es nur mit Röhrenklang. Ganz links = aus.");
+        player::theme::heading(ui, t("8  Störungen", "8  Interference"));
+        hint(ui, t("Brummen und Rauschen gibt es nur mit Röhrenklang. Ganz links = aus.", "Hum and noise only exist with tube sound. Far left = off."));
         let mut changed = false;
         let off = player::engine::OFF_DB;
         for (label, value, tip) in [
-            ("Brummen", &mut self.hum_db, "Netzbrummen (doppelte Netzfrequenz dominiert), beide Kanäle fast gleich"),
-            ("Rauschen", &mut self.noise_db, "Röhrenrauschen aus weißem und rosa Anteil, je Kanal unabhängig"),
+            (t("Brummen", "Hum"), &mut self.hum_db, t("Netzbrummen (doppelte Netzfrequenz dominiert), beide Kanäle fast gleich", "Mains hum (twice the mains frequency dominates), both channels almost equal")),
+            (t("Rauschen", "Noise"), &mut self.noise_db, t("Röhrenrauschen aus weißem und rosa Anteil, je Kanal unabhängig", "Tube noise from a white and a pink part, independent per channel")),
         ] {
             ui.label(label);
             let mut v = *value;
             let slider = egui::Slider::new(&mut v, off..=-40.0)
-                .custom_formatter(move |x, _| if x as f32 <= off + 0.5 { "aus".to_string() } else { format!("{x:.0} dBFS") })
+                .custom_formatter(move |x, _| if x as f32 <= off + 0.5 { t("aus", "off").to_string() } else { format!("{x:.0} dBFS") })
                 .custom_parser(|t| t.trim().trim_end_matches("dBFS").trim().parse::<f64>().ok());
             if wide_slider(ui, slider).on_hover_text(tip).changed() {
                 *value = v;
@@ -1455,7 +1467,7 @@ impl App {
             }
         }
         ui.horizontal(|ui| {
-            ui.label("Netzfrequenz");
+            ui.label(t("Netzfrequenz", "Mains frequency"));
             for hz in [50.0f32, 60.0] {
                 if ui.selectable_label(self.mains_hz == hz, format!("{hz:.0} Hz")).clicked() {
                     self.mains_hz = hz;
@@ -1468,39 +1480,39 @@ impl App {
         }
 
         ui.separator();
-        player::theme::heading(ui, "Anzeige");
-        hint(ui, "Am schmalen Griff über den Grafiken und über der Wellenform lässt sich die Höhe ziehen.");
+        player::theme::heading(ui, t("Anzeige", "Display"));
+        hint(ui, t("Am schmalen Griff über den Grafiken und über der Wellenform lässt sich die Höhe ziehen.", "Drag the narrow handle above the graphs and above the waveform to change the height."));
         ui.horizontal(|ui| {
-            ui.label("Messfenster");
+            ui.label(t("Messfenster", "Measuring window"));
             ui.add(egui::DragValue::new(&mut self.integration_s).range(0.1..=1.0).speed(0.01).fixed_decimals(2).suffix(" s"))
-                .on_hover_text("Länge des Messfensters: Pegelmarken, Spitzenpegel und Klirranzeige werden einmal je Fenster aktualisiert und gelten für die größte Spitze darin");
+                .on_hover_text(t("Länge des Messfensters: Pegelmarken, Spitzenpegel und Klirranzeige werden einmal je Fenster aktualisiert und gelten für die größte Spitze darin", "Length of the measuring window: level marks, peak level and distortion display are updated once per window and apply to the largest peak in it"));
         });
         if let Some(avg) = self.meter.level_db() {
-            hint(ui, &format!("Spitzenpegel {avg:.1} dBFS"));
+            hint(ui, &tf!("Spitzenpegel {avg:.1} dBFS", "Peak level {avg:.1} dBFS"));
         }
     }
 
     fn tab_test(&mut self, ui: &mut egui::Ui) {
         let Ok(engine) = &self.engine else { return };
-        player::theme::heading(ui, "Hörst du den Unterschied?");
-        hint(ui, "Blindtest: Du hörst abwechselnd ohne (A) und mit (B) Röhrenmodell. X ist zufällig eines von beiden; sag, welches. Nach mehreren Durchgängen zeigt der Test, ob du besser als Raten warst.");
+        player::theme::heading(ui, t("Hörst du den Unterschied?", "Do you hear the difference?"));
+        hint(ui, t("Blindtest: Du hörst abwechselnd ohne (A) und mit (B) Röhrenmodell. X ist zufällig eines von beiden; sag, welches. Nach mehreren Durchgängen zeigt der Test, ob du besser als Raten warst.", "Blind test: you listen alternately without (A) and with (B) the tube model. X is one of the two at random; say which. After several rounds the test shows whether you did better than guessing."));
         ui.add_space(8.0);
         if self.abx.is_some() {
-            ui.label("Der Test läuft; sein Fenster ist offen.");
+            ui.label(t("Der Test läuft; sein Fenster ist offen.", "The test is running; its window is open."));
             return;
         }
         if self.current.is_none() {
-            ui.colored_label(ui.visuals().warn_fg_color, "Starte zuerst einen Titel, den du gut kennst.");
+            ui.colored_label(ui.visuals().warn_fg_color, t("Starte zuerst einen Titel, den du gut kennst.", "First start a track you know well."));
         }
         ui.horizontal(|ui| {
-            ui.label("Durchgänge");
-            ui.add(egui::DragValue::new(&mut self.abx_trials).range(4..=40)).on_hover_text("Mehr Durchgänge machen das Ergebnis aussagekräftiger: 12 von 16 reichen für p unter 5 %");
+            ui.label(t("Durchgänge", "Rounds"));
+            ui.add(egui::DragValue::new(&mut self.abx_trials).range(4..=40)).on_hover_text(t("Mehr Durchgänge machen das Ergebnis aussagekräftiger: 12 von 16 reichen für p unter 5 %", "More rounds make the result more meaningful: 12 of 16 are enough for p below 5 %"));
         });
-        if ui.add_sized([ui.available_width() - 8.0, 32.0], egui::Button::new(egui::RichText::new("Hörvergleich starten").strong())).clicked() {
+        if ui.add_sized([ui.available_width() - 8.0, 32.0], egui::Button::new(egui::RichText::new(t("Hörvergleich starten", "Start listening comparison")).strong())).clicked() {
             self.abx = Some(AbxRun { session: Abx::new(self.abx_trials, abx_seed()), listen: Listen::A, restore_bypass: engine.tube_bypass() });
         }
         ui.add_space(8.0);
-        hint(ui, "Tipp: Erhöhe vorher im Reiter „Klang“ die Pegel, bis du einen Unterschied zu hören glaubst, und prüfe dann, ob der Test das bestätigt.");
+        hint(ui, t("Tipp: Erhöhe vorher im Reiter „Klang“ die Pegel, bis du einen Unterschied zu hören glaubst, und prüfe dann, ob der Test das bestätigt.", "Tip: first raise the levels in the “Sound” tab until you think you hear a difference, then check whether the test confirms it."));
     }
 }
 
@@ -1545,6 +1557,9 @@ impl eframe::App for App {
         // Ohne Hilfe auch keine Hinweise beim Überfahren.
         let delay = if self.show_help { 0.5 } else { 1.0e9 };
         ui.ctx().global_style_mut(|st| st.interaction.tooltip_delay = delay);
+        if let Some(lang) = player::header::header(ui, &mut self.header_images) {
+            i18n::set(lang);
+        }
         self.top_bar(ui);
         self.transport_bar(ui);
         self.graph_panel(ui);
@@ -1592,6 +1607,8 @@ fn main() -> eframe::Result {
         "TIU Audio Player",
         eframe::NativeOptions { viewport, ..Default::default() },
         Box::new(move |cc| {
+            // Sprache: gemerkte Wahl, sonst die Systemsprache (Deutsch, wenn das System deutsch ist, sonst Englisch)
+            i18n::set(saved.text("lang").and_then(i18n::from_key).unwrap_or_else(i18n::detect));
             // Helle Oberfläche im Stil der TIU-Audioprogramme, unabhängig vom Erscheinungsbild des Systems
             cc.egui_ctx.set_theme(egui::ThemePreference::Light);
             cc.egui_ctx.set_visuals_of(egui::Theme::Light, player::theme::visuals());

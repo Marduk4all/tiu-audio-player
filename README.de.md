@@ -9,10 +9,10 @@
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#lizenz)
 ![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)
 
-[English](README.md) · **Deutsch**
+[English](README.md) · **Deutsch** · [Website](https://marduk4all.github.io/tiu-audio-player/de/)
 
 <p align="center">
-  <img src="docs/images/gui-main.png" width="860" alt="TIU Audio Player: Titelliste, Klang-Panel mit Preset, Vorstufe, Endstufe und Lautsprecher, Kennlinie, Frequenzgang, Oberwellen und Wellenform">
+  <img src="docs/images/gui-main-de.png" width="860" alt="TIU Audio Player: Titelliste, Klang-Panel mit Preset, Vorstufe, Endstufe und Lautsprecher, Kennlinie, Frequenzgang, Oberwellen und Wellenform">
 </p>
 
 <p align="center">
@@ -46,8 +46,8 @@ Du wählst einen Ordner mit Musik. Der Player spielt ihn ab und schickt den Klan
 - **Presets:** zehn mitgelieferte Klang-Presets für bekannte Bauarten (Eintakt Klasse A, Gegentakt nach Williamson-Art, Klasse-AB-Hi-Fi der 1960er, Gitarren-Combo-Art, kleines Röhrenradio, saubere Röhrenvorstufe, warm und gesättigt, gealtert, neutral) und eigene, als Textdateien gespeichert.
 
 <p align="center">
-  <img src="docs/images/gui-details.png" width="420" alt="Reiter Feinheiten: jede Eigenheit echter Geräte als eigener Schalter, in der Reihenfolge des Signals">
-  <img src="docs/images/gui-blindtest.png" width="420" alt="Reiter Hörtest: Hörvergleich mit wählbarer Zahl an Durchgängen starten">
+  <img src="docs/images/gui-details-de.png" width="420" alt="Reiter Feinheiten: jede Eigenheit echter Geräte als eigener Schalter, in der Reihenfolge des Signals">
+  <img src="docs/images/gui-test-de.png" width="420" alt="Reiter Hörtest: Hörvergleich mit wählbarer Zahl an Durchgängen starten">
 </p>
 
 ## Ehrlich gesagt, was es ist

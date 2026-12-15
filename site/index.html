@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+  (function () {
+    var q = /[?&]lang=(en|de)/.exec(location.search), saved = q && q[1];
+    try { if (saved) localStorage.setItem('lang', saved); else saved = localStorage.getItem('lang'); } catch (e) {}
+    var first = (navigator.languages && navigator.languages[0]) || navigator.language || 'en';
+    if ((saved || first).slice(0, 2).toLowerCase() === 'de') location.replace('de/' + location.hash);
+  })();
+  </script>
+  <title>TIU Audio Player – play music through a tube amplifier model, free and offline</title>
+  <meta name="description" content="Free, open-source music player that sends your music through a simulation of a tube hi-fi chain: preamp, output stage, transformer, feedback, power supply, cable and speaker. Every part can be switched off. macOS, Windows, Linux.">
+  <meta name="keywords" content="tube amplifier simulation, tube sound, valve amp emulation, hi-fi simulation, music player, blind test, ABX, Rust">
+  <link rel="canonical" href="https://marduk4all.github.io/tiu-audio-player/">
+  <link rel="alternate" hreflang="en" href="https://marduk4all.github.io/tiu-audio-player/">
+  <link rel="alternate" hreflang="de" href="https://marduk4all.github.io/tiu-audio-player/de/">
+  <link rel="alternate" hreflang="x-default" href="https://marduk4all.github.io/tiu-audio-player/">
+  <link rel="icon" type="image/png" href="images/icon-256.png">
+  <link rel="apple-touch-icon" href="images/icon-256.png">
+  <meta name="theme-color" content="#4c3bcf">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="TIU Audio Player">
+  <meta property="og:title" content="TIU Audio Player – play music through a tube amplifier model, free and offline">
+  <meta property="og:description" content="Free, open-source music player that sends your music through a simulation of a tube hi-fi chain: preamp, output stage, transformer, feedback, power supply, cable and speaker. Every part can be switched off. macOS, Windows, Linux.">
+  <meta property="og:url" content="https://marduk4all.github.io/tiu-audio-player/">
+  <meta property="og:image" content="https://marduk4all.github.io/tiu-audio-player/images/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="style.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"TIU Audio Player","alternateName":["tiu-audio-player"],"description":"Free, open-source music player that sends your music through a simulation of a tube hi-fi chain: preamp, output stage, transformer, feedback, power supply, cable and speaker. Every part can be switched off. macOS, Windows, Linux.","applicationCategory":"MultimediaApplication","applicationSubCategory":"Music player","operatingSystem":"macOS, Windows, Linux","softwareVersion":"0.1.2","license":"https://github.com/Marduk4all/tiu-audio-player#license","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://marduk4all.github.io/tiu-audio-player/","downloadUrl":"https://github.com/Marduk4all/tiu-audio-player/releases/latest","codeRepository":"https://github.com/Marduk4all/tiu-audio-player","image":"https://marduk4all.github.io/tiu-audio-player/images/icon-256.png","screenshot":"https://marduk4all.github.io/tiu-audio-player/images/gui-main-en.png","inLanguage":["en","de"]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="images/icon-256.png" alt="" width="72" height="72"><span>TIU Audio Player <small><span class="dash">– </span>Modular analog hi-fi chain simulation</small></span></a>
+    <nav aria-label="Main">
+      <a href="#chain">The signal path</a><a href="#app">The app</a><a href="#presets">Presets</a><a href="#start">Download</a><a href="#faq">FAQ</a>
+      <details class="more">
+        <summary>More projects</summary>
+        <ul>
+          <li><span aria-current="page"><img src="images/icon-256.png" alt="" width="36" height="36" loading="lazy"><span><strong>TIU Audio Player</strong><small>this page</small></span></span></li>
+          <li><a href="https://marduk4all.github.io/tiu-audio-ducker/"><img src="https://marduk4all.github.io/tiu-audio-ducker/images/icon-256.png" alt="" width="36" height="36" loading="lazy"><span><strong>TIU Audio Ducker</strong><small>Neural voice ducking</small></span></a></li>
+          <li><a href="https://marduk4all.github.io/tiu-audio-leveler/"><img src="https://marduk4all.github.io/tiu-audio-leveler/images/icon-256.png" alt="" width="36" height="36" loading="lazy"><span><strong>TIU Audio Leveler</strong><small>Even out speakers, hit your loudness target</small></span></a></li>
+          <li><a href="https://github.com/Marduk4all?tab=repositories">All projects on GitHub →</a></li>
+        </ul>
+      </details>
+      <a href="https://github.com/Marduk4all/tiu-audio-player">GitHub</a>
+      <a href="de/?lang=de" hreflang="de" lang="de">Deutsch</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<section class="intro" aria-labelledby="h1">
+  <div class="claim">
+    <h1 id="h1"><span class="from">A tube hi-fi chain in</span><span class="to">8 stages</span></h1>
+    <p class="fine">every part switchable, one by one</p>
+    <p class="say">This is not a single “warmth” knob. The music runs through a model built from parts, the way a real amplifier is.</p>
+    <p>Preamp tubes, phase inverter, output tubes, transformer, feedback, power supply, cable and speaker. Switch each one off and hear what it adds. Then check in a blind test whether you really hear it.</p>
+    <p class="go"><a class="btn" href="https://github.com/Marduk4all/tiu-audio-player/releases/latest">Download for free</a><a class="plain" href="https://github.com/Marduk4all/tiu-audio-player">View source code</a></p>
+    <p class="fine">macOS · Windows · Linux · MIT or Apache-2.0</p>
+  </div>
+  <div class="bench">
+    <img class="hero" src="images/gui-main-en.png" alt="TIU Audio Player: track list, sound panel with preamp, output stage and speaker, transfer curve, frequency response, harmonics and waveform" width="1100" height="832">
+  </div>
+</section>
+
+<section class="layersec" id="chain" aria-labelledby="h-chain">
+  <div class="row">
+    <div class="head"><h2 id="h-chain">From file to speaker</h2><p>What the program calculates, in signal order. Each step is a switch in the Details tab.</p><p>Component tolerance and tube age are one slider each: no two channels are alike, as in real devices.</p></div>
+    <div class="body"><ol class="legend"><li><strong>Oversampling<em>4× or 8×</em></strong>The tube stages run at 192 kHz (optionally 384 kHz) so that the harmonics they create do not fold back as aliasing.</li><li><strong>Preamp<em>triode, Koren model</em></strong>One or two triode stages with input network, cathode capacitor, heater hum and microphonics.</li><li><strong>Phase inverter<em>push-pull only</em></strong>Long-tailed pair or cathodyne with slightly unequal phases, as with real resistors.</li><li><strong>Output stage and power supply<em>single-ended or push-pull</em></strong>Pentodes in class A or AB. Rectifier, filter, supply sag and ripple hum change with the load.</li><li><strong>Output transformer<em>core and treble resonance</em></strong>Core saturation in the bass, premagnetisation in single-ended stages, leakage inductance in the treble.</li><li><strong>Negative feedback<em>0 to 24 dB, presence</em></strong>Lowers distortion and output resistance. Without it the amplifier sounds softer and more coloured.</li><li><strong>Cable and speaker<em>crossover, mix</em></strong>Cable network and speaker impedance with a crossover. The speaker mix fades the cabinet in and out.</li><li><strong>Interference<em>hum and noise</em></strong>Mains hum and tube noise, independent per channel, at a level you choose.</li></ol></div>
+  </div>
+</section>
+
+<section class="row" id="app" aria-labelledby="h-app">
+  <div class="head"><h2 id="h-app">The app</h2><p>Choose a folder, press play, switch the tube sound on and off. Curves and harmonics show what the circuit does to the signal right now.</p><ul class="facts"><li>Formats: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF</li><li>Gapless playback, waveform, transfer curve, frequency response and harmonics live</li><li>Blind test (ABX) with a statistical verdict</li><li>English and German interface, chosen from the system language</li><li>Offline: no account, no upload, no telemetry</li></ul></div>
+  <div class="body">
+    <div class="shots">
+      <img src="images/gui-details-en.png" alt="Details tab: every quirk of the circuit as a switch, with a short explanation" loading="lazy" width="1100" height="832">
+      <img src="images/gui-test-en.png" alt="Listening test: ABX with a statistical verdict" loading="lazy" width="1100" height="832">
+    </div>
+  </div>
+</section>
+
+<section class="row" id="presets" aria-labelledby="h-pre">
+  <div class="head"><h2 id="h-pre">Presets</h2><p>Approximations of well-known designs, not copies of specific devices. Every value can be changed.</p></div>
+  <div class="body scroll"><table class="ledger"><tbody><tr><th scope="row">Single-ended hi-fi (class A)</th><td>Soft preamp, one EL34, little feedback. Much second harmonic.</td></tr><tr><th scope="row">Push-pull hi-fi (Williamson style)</th><td>Clean and calm, strong feedback, good two-way speaker.</td></tr><tr><th scope="row">Push-pull class AB (1960s hi-fi)</th><td>Tight and dynamic, 10 dB feedback, noticeable supply sag.</td></tr><tr><th scope="row">Guitar combo style</th><td>High-gain preamp, no feedback, strong saturation.</td></tr><tr><th scope="row">Small tube radio</th><td>Narrow band 80 Hz to 12 kHz, small speaker, audible hum.</td></tr><tr><th scope="row">Tube preamp, clean</th><td>Only the preamp tubes in front of a neutral output stage.</td></tr><tr><th scope="row">Warm and saturated</th><td>Single-ended, driven hard, much second and third harmonic.</td></tr><tr><th scope="row">Aged hi-fi amplifier</th><td>Tired tubes, large tolerance, hum, noise and microphonics.</td></tr><tr><th scope="row">Neutral</th><td>Almost unchanged signal. A reference for comparing.</td></tr></tbody></table></div>
+</section>
+
+<section class="download" id="start" aria-labelledby="h-start">
+  <div class="row">
+    <div class="head"><h2 id="h-start">Download</h2><p>The Mac app is built from the public source. On Windows and Linux, build it yourself in a few minutes. <a href="#macos">Allow it once on a Mac.</a></p></div>
+    <ul class="body files" id="files"><li data-os="mac"><a href="https://github.com/Marduk4all/tiu-audio-player/releases/latest"><span>Mac, Apple Silicon (M1 and newer)</span><code>-macos-arm64.zip</code></a></li><li data-os="dev"><a href="https://github.com/Marduk4all/tiu-audio-player#quick-start"><span>Windows and Linux: build from source</span><code>cargo run --release -p player</code></a></li></ul>
+  </div>
+</section>
+
+<section class="row" id="faq" aria-labelledby="h-faq">
+  <div class="head"><h2 id="h-faq">Questions</h2></div>
+  <div class="body faq">
+    <details><summary>Is this a real amplifier?</summary><p>No. It is a calculation of how a tube circuit behaves: tube curves, transformer, feedback and power supply. It does not copy a specific device, and it does not claim that tube sound is better.</p></details><details><summary>Why a blind test?</summary><p>Because expectations change how we hear. The ABX test plays version A (without) and B (with the model) and asks you which one X is. The result tells you whether you did better than guessing.</p></details><details><summary>Does my music leave my computer?</summary><p>No. Everything runs offline. There is no account, no upload and no telemetry.</p></details><details><summary>Which formats are supported?</summary><p>MP3, M4A (AAC and ALAC), FLAC, Ogg Vorbis, WAV and AIFF.</p></details><details><summary>Is it free?</summary><p>Yes. It is open source under MIT or Apache-2.0, for personal and commercial use.</p></details><details><summary>Where is the phono stage?</summary><p>Planned. The chain is modular, so a turntable stage with RIAA equalisation can be added as another module later.</p></details>
+    <details id="macos"><summary>macOS says the app can&#x27;t be opened. How do I allow it?</summary>
+      <p>TIU Audio Player is free and has no paid Apple developer signature, so macOS blocks it the first time. In <em>System Settings → Privacy &amp; Security</em> click <em>Open Anyway</em>, or Control-click the app and choose <em>Open</em>. In Terminal:</p>
+      <pre><code>xattr -dr com.apple.quarantine "/Applications/TIU Audio Player.app"</code></pre>
+    </details>
+  </div>
+</section>
+</main>
+<footer>
+  <div class="row">
+    <div class="head"><p><strong>Sister projects</strong></p></div>
+    <div class="body"><p><a href="https://marduk4all.github.io/tiu-audio-ducker/">TIU Audio Ducker</a> · <a href="https://marduk4all.github.io/tiu-audio-leveler/">TIU Audio Leveler</a></p><p>TIU stands for “Tools I Use”. TIU Audio Player is free software, dual-licensed under MIT or Apache-2.0. <a href="https://github.com/Marduk4all/tiu-audio-player">Source code</a> · <a href="https://github.com/Marduk4all/tiu-audio-player/tree/main/docs">Documentation (German)</a> · <a href="https://github.com/Marduk4all/tiu-audio-player/issues">Report a bug</a></p></div>
+  </div>
+</footer>
+</body>
+</html>

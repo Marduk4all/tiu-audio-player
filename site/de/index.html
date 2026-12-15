@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+  (function () {
+    var q = /[?&]lang=(en|de)/.exec(location.search);
+    try { if (q) localStorage.setItem('lang', q[1]); } catch (e) {}
+    if (q && q[1] === 'en') location.replace('../' + location.hash);
+  })();
+  </script>
+  <title>TIU Audio Player – Musik über ein Röhrenverstärker-Modell hören, kostenlos und offline</title>
+  <meta name="description" content="Kostenloser Open-Source-Musikplayer, der deine Musik durch die Simulation einer Röhren-Hi-Fi-Kette schickt: Vorstufe, Endstufe, Übertrager, Gegenkopplung, Netzteil, Kabel und Lautsprecher. Jeder Teil lässt sich abschalten. macOS, Windows, Linux.">
+  <meta name="keywords" content="Röhrenverstärker Simulation, Röhrenklang, Röhrenverstärker Emulation, Hi-Fi Simulation, Musikplayer, Blindtest, ABX, Rust">
+  <link rel="canonical" href="https://marduk4all.github.io/tiu-audio-player/de/">
+  <link rel="alternate" hreflang="en" href="https://marduk4all.github.io/tiu-audio-player/">
+  <link rel="alternate" hreflang="de" href="https://marduk4all.github.io/tiu-audio-player/de/">
+  <link rel="alternate" hreflang="x-default" href="https://marduk4all.github.io/tiu-audio-player/">
+  <link rel="icon" type="image/png" href="../images/icon-256.png">
+  <link rel="apple-touch-icon" href="../images/icon-256.png">
+  <meta name="theme-color" content="#4c3bcf">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="TIU Audio Player">
+  <meta property="og:title" content="TIU Audio Player – Musik über ein Röhrenverstärker-Modell hören, kostenlos und offline">
+  <meta property="og:description" content="Kostenloser Open-Source-Musikplayer, der deine Musik durch die Simulation einer Röhren-Hi-Fi-Kette schickt: Vorstufe, Endstufe, Übertrager, Gegenkopplung, Netzteil, Kabel und Lautsprecher. Jeder Teil lässt sich abschalten. macOS, Windows, Linux.">
+  <meta property="og:url" content="https://marduk4all.github.io/tiu-audio-player/de/">
+  <meta property="og:image" content="https://marduk4all.github.io/tiu-audio-player/images/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:locale" content="de_DE">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../style.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"TIU Audio Player","alternateName":["tiu-audio-player"],"description":"Free, open-source music player that sends your music through a simulation of a tube hi-fi chain: preamp, output stage, transformer, feedback, power supply, cable and speaker. Every part can be switched off. macOS, Windows, Linux.","applicationCategory":"MultimediaApplication","applicationSubCategory":"Music player","operatingSystem":"macOS, Windows, Linux","softwareVersion":"0.1.2","license":"https://github.com/Marduk4all/tiu-audio-player#license","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://marduk4all.github.io/tiu-audio-player/","downloadUrl":"https://github.com/Marduk4all/tiu-audio-player/releases/latest","codeRepository":"https://github.com/Marduk4all/tiu-audio-player","image":"https://marduk4all.github.io/tiu-audio-player/images/icon-256.png","screenshot":"https://marduk4all.github.io/tiu-audio-player/images/gui-main-en.png","inLanguage":["en","de"]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Zum Inhalt springen</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="../images/icon-256.png" alt="" width="72" height="72"><span>TIU Audio Player <small><span class="dash">– </span>Modular analog hi-fi chain simulation</small></span></a>
+    <nav aria-label="Main">
+      <a href="#chain">Der Signalweg</a><a href="#app">Die App</a><a href="#presets">Presets</a><a href="#start">Download</a><a href="#faq">FAQ</a>
+      <details class="more">
+        <summary>Weitere Projekte</summary>
+        <ul>
+          <li><span aria-current="page"><img src="../images/icon-256.png" alt="" width="36" height="36" loading="lazy"><span><strong>TIU Audio Player</strong><small>diese Seite</small></span></span></li>
+          <li><a href="https://marduk4all.github.io/tiu-audio-ducker/"><img src="https://marduk4all.github.io/tiu-audio-ducker/images/icon-256.png" alt="" width="36" height="36" loading="lazy"><span><strong>TIU Audio Ducker</strong><small>Neuronales Voice-Ducking</small></span></a></li>
+          <li><a href="https://marduk4all.github.io/tiu-audio-leveler/"><img src="https://marduk4all.github.io/tiu-audio-leveler/images/icon-256.png" alt="" width="36" height="36" loading="lazy"><span><strong>TIU Audio Leveler</strong><small>Sprecher angleichen, Lautheitsziel treffen</small></span></a></li>
+          <li><a href="https://github.com/Marduk4all?tab=repositories">All projects on GitHub →</a></li>
+        </ul>
+      </details>
+      <a href="https://github.com/Marduk4all/tiu-audio-player">GitHub</a>
+      <a href="../?lang=en" hreflang="en" lang="en">English</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<section class="intro" aria-labelledby="h1">
+  <div class="claim">
+    <h1 id="h1"><span class="from">Eine Röhren-Hi-Fi-Kette in</span><span class="to">8 Stufen</span></h1>
+    <p class="fine">jedes Teil einzeln schaltbar</p>
+    <p class="say">Das ist kein einzelner „Wärme“-Regler. Die Musik läuft durch ein Modell, das aus Bauteilen zusammengesetzt ist, wie ein echter Verstärker.</p>
+    <p>Vorstufenröhren, Phasenumkehr, Endröhren, Übertrager, Gegenkopplung, Netzteil, Kabel und Lautsprecher. Schalte jedes Teil ab und höre, was es beiträgt. Und prüfe im Blindtest, ob du es wirklich hörst.</p>
+    <p class="go"><a class="btn" href="https://github.com/Marduk4all/tiu-audio-player/releases/latest">Kostenlos herunterladen</a><a class="plain" href="https://github.com/Marduk4all/tiu-audio-player">Quellcode ansehen</a></p>
+    <p class="fine">macOS · Windows · Linux · MIT oder Apache-2.0</p>
+  </div>
+  <div class="bench">
+    <img class="hero" src="../images/gui-main-de.png" alt="TIU Audio Player: Titelliste, Klang-Panel mit Vorstufe, Endstufe und Lautsprecher, Kennlinie, Frequenzgang, Oberwellen und Wellenform" width="1100" height="832">
+  </div>
+</section>
+
+<section class="layersec" id="chain" aria-labelledby="h-chain">
+  <div class="row">
+    <div class="head"><h2 id="h-chain">Von der Datei bis zum Lautsprecher</h2><p>Was das Programm rechnet, in der Reihenfolge des Signals. Jeder Schritt ist ein Schalter im Reiter Feinheiten.</p><p>Bauteilstreuung und Röhrenalter sind je ein Regler: Keine zwei Kanäle sind gleich, wie bei echten Geräten.</p></div>
+    <div class="body"><ol class="legend"><li><strong>Oversampling<em>4-fach oder 8-fach</em></strong>Die Röhrenstufen laufen mit 192 kHz (wahlweise 384 kHz), damit ihre Oberwellen nicht als Aliasing zurückfallen.</li><li><strong>Vorstufe<em>Triode, Koren-Modell</em></strong>Eine oder zwei Triodenstufen mit Eingangsnetzwerk, Kathodenkondensator, Heizungsbrummen und Mikrofonie.</li><li><strong>Phasenumkehr<em>nur Gegentakt</em></strong>Differenzstufe oder Kathodynstufe mit leicht ungleichen Phasen, wie bei echten Widerständen.</li><li><strong>Endstufe und Netzteil<em>Eintakt oder Gegentakt</em></strong>Pentoden in Klasse A oder AB. Gleichrichter, Siebkette, Netzeinbruch und Brummen ändern sich mit der Last.</li><li><strong>Ausgangsübertrager<em>Kern und Höhenresonanz</em></strong>Kernsättigung im Bass, Vormagnetisierung beim Eintakt, Streuinduktivität im Hochton.</li><li><strong>Gegenkopplung<em>0 bis 24 dB, Presence</em></strong>Senkt Verzerrung und Ausgangswiderstand. Ohne sie klingt der Verstärker weicher und gefärbter.</li><li><strong>Kabel und Lautsprecher<em>Weiche, Mix</em></strong>Kabelnetzwerk und Lautsprecherimpedanz mit Weiche. Der Lautsprecher-Mix blendet das Gehäuse ein und aus.</li><li><strong>Störungen<em>Brummen und Rauschen</em></strong>Netzbrummen und Röhrenrauschen, je Kanal unabhängig, in einer Stärke, die du wählst.</li></ol></div>
+  </div>
+</section>
+
+<section class="row" id="app" aria-labelledby="h-app">
+  <div class="head"><h2 id="h-app">Die App</h2><p>Ordner wählen, Play drücken, den Röhrenklang an- und ausschalten. Kurven und Oberwellen zeigen, was die Schaltung gerade mit dem Signal macht.</p><ul class="facts"><li>Formate: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF</li><li>Lückenlose Wiedergabe, Wellenform, Kennlinie, Frequenzgang und Oberwellen live</li><li>Blindtest (ABX) mit statistischem Urteil</li><li>Oberfläche auf Deutsch und Englisch, gewählt nach der Systemsprache</li><li>Offline: kein Konto, kein Upload, keine Telemetrie</li></ul></div>
+  <div class="body">
+    <div class="shots">
+      <img src="../images/gui-details-de.png" alt="Reiter Feinheiten: jede Eigenheit der Schaltung als Schalter mit kurzer Erklärung" loading="lazy" width="1100" height="832">
+      <img src="../images/gui-test-de.png" alt="Hörtest: ABX mit statistischem Urteil" loading="lazy" width="1100" height="832">
+    </div>
+  </div>
+</section>
+
+<section class="row" id="presets" aria-labelledby="h-pre">
+  <div class="head"><h2 id="h-pre">Presets</h2><p>Annäherungen an bekannte Bauarten, keine Nachbildungen bestimmter Geräte. Jeder Wert lässt sich ändern.</p></div>
+  <div class="body scroll"><table class="ledger"><tbody><tr><th scope="row">Eintakt-Hi-Fi (Klasse A)</th><td>Weiche Vorstufe, eine EL34, wenig Gegenkopplung. Viel zweite Oberwelle.</td></tr><tr><th scope="row">Gegentakt-Hi-Fi (Williamson-Art)</th><td>Sauber und ruhig, kräftige Gegenkopplung, gute Zweiwegebox.</td></tr><tr><th scope="row">Gegentakt Klasse AB (Hi-Fi der 1960er)</th><td>Straff und dynamisch, 10 dB Gegenkopplung, merklicher Netzeinbruch.</td></tr><tr><th scope="row">Gitarren-Combo-Art</th><td>Hochverstärkende Vorstufe, keine Gegenkopplung, kräftige Sättigung.</td></tr><tr><th scope="row">Kleines Röhrenradio</th><td>Schmaler Bereich 80 Hz bis 12 kHz, kleiner Lautsprecher, hörbares Brummen.</td></tr><tr><th scope="row">Röhrenvorstufe, sauber</th><td>Nur die Vorstufenröhren vor einer neutralen Endstufe.</td></tr><tr><th scope="row">Warm und gesättigt</th><td>Eintakt, stark angefahren, viel zweite und dritte Oberwelle.</td></tr><tr><th scope="row">Gealterter Hi-Fi-Verstärker</th><td>Müde Röhren, große Streuung, Brummen, Rauschen und Mikrofonie.</td></tr><tr><th scope="row">Neutral</th><td>Fast unverändertes Signal. Ein Bezug zum Vergleichen.</td></tr></tbody></table></div>
+</section>
+
+<section class="download" id="start" aria-labelledby="h-start">
+  <div class="row">
+    <div class="head"><h2 id="h-start">Download</h2><p>Die Mac-App wird aus dem öffentlichen Quellcode gebaut. Unter Windows und Linux baust du sie in wenigen Minuten selbst. <a href="#macos">Auf dem Mac einmal erlauben.</a></p></div>
+    <ul class="body files" id="files"><li data-os="mac"><a href="https://github.com/Marduk4all/tiu-audio-player/releases/latest"><span>Mac, Apple Silicon (M1 und neuer)</span><code>-macos-arm64.zip</code></a></li><li data-os="dev"><a href="https://github.com/Marduk4all/tiu-audio-player#quick-start"><span>Windows und Linux: aus dem Quellcode bauen</span><code>cargo run --release -p player</code></a></li></ul>
+  </div>
+</section>
+
+<section class="row" id="faq" aria-labelledby="h-faq">
+  <div class="head"><h2 id="h-faq">Fragen</h2></div>
+  <div class="body faq">
+    <details><summary>Ist das ein echter Verstärker?</summary><p>Nein. Es ist eine Rechnung, wie sich eine Röhrenschaltung verhält: Röhrenkennlinien, Übertrager, Gegenkopplung und Netzteil. Es kopiert kein bestimmtes Gerät und behauptet nicht, Röhrenklang sei besser.</p></details><details><summary>Warum ein Blindtest?</summary><p>Weil Erwartungen verändern, wie wir hören. Der ABX-Test spielt Version A (ohne) und B (mit Modell) und fragt, welche davon X ist. Das Ergebnis zeigt, ob du besser als Raten warst.</p></details><details><summary>Verlässt meine Musik den Rechner?</summary><p>Nein. Alles läuft offline. Es gibt kein Konto, keinen Upload und keine Telemetrie.</p></details><details><summary>Welche Formate werden unterstützt?</summary><p>MP3, M4A (AAC und ALAC), FLAC, Ogg Vorbis, WAV und AIFF.</p></details><details><summary>Ist es kostenlos?</summary><p>Ja. Es ist Open Source unter MIT oder Apache-2.0, für private und kommerzielle Nutzung.</p></details><details><summary>Wo bleibt die Phono-Strecke?</summary><p>Geplant. Die Kette ist modular, eine Plattenspieler-Stufe mit RIAA-Entzerrung kann später als weiteres Modul dazukommen.</p></details>
+    <details id="macos"><summary>macOS sagt, die App kann nicht geöffnet werden. Wie erlaube ich sie?</summary>
+      <p>TIU Audio Player ist kostenlos und hat keine kostenpflichtige Apple-Entwicklersignatur, deshalb blockiert macOS sie beim ersten Mal. Unter <em>Systemeinstellungen → Datenschutz &amp; Sicherheit</em> auf <em>Trotzdem öffnen</em> klicken, oder die App bei gedrückter Control-Taste anklicken und <em>Öffnen</em> wählen. Im Terminal:</p>
+      <pre><code>xattr -dr com.apple.quarantine "/Applications/TIU Audio Player.app"</code></pre>
+    </details>
+  </div>
+</section>
+</main>
+<footer>
+  <div class="row">
+    <div class="head"><p><strong>Schwesterprojekte</strong></p></div>
+    <div class="body"><p><a href="https://marduk4all.github.io/tiu-audio-ducker/">TIU Audio Ducker</a> · <a href="https://marduk4all.github.io/tiu-audio-leveler/">TIU Audio Leveler</a></p><p>TIU steht für „Tools I Use“. TIU Audio Player ist freie Software unter MIT oder Apache-2.0. <a href="https://github.com/Marduk4all/tiu-audio-player">Quellcode</a> · <a href="https://github.com/Marduk4all/tiu-audio-player/tree/main/docs">Dokumentation</a> · <a href="https://github.com/Marduk4all/tiu-audio-player/issues">Fehler melden</a></p></div>
+  </div>
+</footer>
+</body>
+</html>

@@ -134,7 +134,7 @@ fn frame(ui: &mut Ui, size: Vec2, title: &str, c: &Colors) -> (Rect, egui::Paint
 /// Röhre. `right` ist die Kennlinie des rechten Kanals (türkis), `curve` die des linken. `peaks` (positiv, negativ als Betrag) zeigen, wo sich das Signal gerade bewegt.
 pub fn transfer_plot(ui: &mut Ui, size: Vec2, curve: &[[f64; 2]], right: &[[f64; 2]], peaks: PeakHold, active: bool) {
     let c = colors(ui, active);
-    let (rect, painter) = frame(ui, size, "Kennlinie (Eingang → Ausgang)", &c);
+    let (rect, painter) = frame(ui, size, crate::i18n::t("Kennlinie (Eingang → Ausgang)", "Transfer curve (input → output)"), &c);
     let plot = Plot { rect, x: Axis::linear(-1.0, 1.0), y: Axis::linear(-1.0, 1.0) };
     let font = FontId::monospace(10.0);
 
@@ -178,14 +178,14 @@ pub fn transfer_plot(ui: &mut Ui, size: Vec2, curve: &[[f64; 2]], right: &[[f64;
     painter.text(rect.left_bottom() + Vec2::new(4.0, -3.0), Align2::LEFT_BOTTOM, "-1", font.clone(), c.text);
     painter.text(rect.right_bottom() + Vec2::new(-4.0, -3.0), Align2::RIGHT_BOTTOM, "+1", font.clone(), c.text);
     if !active {
-        painter.text(rect.center_top() + Vec2::new(0.0, 6.0), Align2::CENTER_TOP, "Röhrenmodell aus", font, c.text);
+        painter.text(rect.center_top() + Vec2::new(0.0, 6.0), Align2::CENTER_TOP, crate::i18n::t("Röhrenmodell aus", "Tube model off"), font, c.text);
     }
 }
 
 /// Frequenzgang: Pegel in dB über der Frequenz (logarithmisch, 20 Hz bis 20 kHz).
 pub fn response_plot(ui: &mut Ui, size: Vec2, response: &[[f64; 2]], active: bool) {
     let c = colors(ui, active);
-    let (rect, painter) = frame(ui, size, "Frequenzgang (bei 1 kHz = 0 dB)", &c);
+    let (rect, painter) = frame(ui, size, crate::i18n::t("Frequenzgang (bei 1 kHz = 0 dB)", "Frequency response (at 1 kHz = 0 dB)"), &c);
     let plot = Plot { rect, x: Axis::log(20.0, 20_000.0), y: Axis::linear(-24.0, 6.0) };
     let font = FontId::monospace(10.0);
 
@@ -213,7 +213,7 @@ pub fn peak_to_dbfs(peak: f32) -> Option<f64> {
 pub fn harmonics_plot(ui: &mut Ui, size: Vec2, harmonics: &[f64; 8], thd: f64, label: &str, active: bool) {
     const FLOOR: f64 = -100.0;
     let c = colors(ui, active);
-    let (rect, painter) = frame(ui, size, "Oberwellen (zugefügt)", &c);
+    let (rect, painter) = frame(ui, size, crate::i18n::t("Oberwellen (zugefügt)", "Harmonics (added)"), &c);
     let plot = Plot { rect, x: Axis::linear(0.0, 8.0), y: Axis::linear(FLOOR, 0.0) };
     let font = FontId::monospace(10.0);
 
@@ -228,7 +228,7 @@ pub fn harmonics_plot(ui: &mut Ui, size: Vec2, harmonics: &[f64; 8], thd: f64, l
         painter.rect_filled(Rect::from_two_pos(top, bottom), 1.0, c.curve);
         painter.text(plot.point(i as f64 + 0.5, FLOOR) + Vec2::new(0.0, -2.0), Align2::CENTER_BOTTOM, format!("H{}", i + 2), font.clone(), c.text);
     }
-    let thd_text = format!("Klirr {:.2} % bei {label}", thd * 100.0);
+    let thd_text = crate::tf!("Klirr {:.2} % bei {label}", "Distortion {:.2} % at {label}", thd * 100.0);
     painter.text(rect.left_top() + Vec2::new(5.0, 4.0), Align2::LEFT_TOP, thd_text, font, c.text);
 }
 

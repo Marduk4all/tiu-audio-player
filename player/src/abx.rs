@@ -125,13 +125,13 @@ pub fn p_value(k: usize, n: usize) -> f64 {
 /// Einordnung für die Anzeige.
 pub fn verdict(p: f64) -> &'static str {
     if p < 0.01 {
-        "Sehr deutlich: Du hörst den Unterschied (p unter 1 %)."
+        crate::i18n::t("Sehr deutlich: Du hörst den Unterschied (p unter 1 %).", "Very clear: you hear the difference (p below 1 %).")
     } else if p < 0.05 {
-        "Wahrscheinlich hörbar (p unter 5 %)."
+        crate::i18n::t("Wahrscheinlich hörbar (p unter 5 %).", "Probably audible (p below 5 %).")
     } else if p < 0.2 {
-        "Unklar: Das Ergebnis liegt nahe am Raten. Mehr Durchgänge würden helfen."
+        crate::i18n::t("Unklar: Das Ergebnis liegt nahe am Raten. Mehr Durchgänge würden helfen.", "Unclear: the result is close to guessing. More rounds would help.")
     } else {
-        "Kein hörbarer Unterschied nachgewiesen: Das Ergebnis ist von Raten nicht zu unterscheiden."
+        crate::i18n::t("Kein hörbarer Unterschied nachgewiesen: Das Ergebnis ist von Raten nicht zu unterscheiden.", "No audible difference shown: the result cannot be told from guessing.")
     }
 }
 
@@ -210,9 +210,13 @@ mod tests {
 
     #[test]
     fn verdict_thresholds() {
+        crate::i18n::set(crate::i18n::Lang::De);
         assert!(verdict(0.001).contains("Sehr deutlich"));
         assert!(verdict(0.03).contains("Wahrscheinlich"));
         assert!(verdict(0.1).contains("Unklar"));
         assert!(verdict(0.5).contains("Kein hörbarer"));
+        crate::i18n::set(crate::i18n::Lang::En);
+        assert!(verdict(0.001).contains("Very clear"));
+        assert!(verdict(0.5).contains("No audible"));
     }
 }

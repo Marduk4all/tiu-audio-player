@@ -1,0 +1,45 @@
+name: Website
+
+# Baut die Projektseite aus site/ (plus Bilder aus docs/images und player/assets)
+# und veröffentlicht sie auf GitHub Pages:
+# https://marduk4all.github.io/tiu-audio-player/
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "docs/images/**", "player/assets/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Seite zusammenstellen
+        run: |
+          mkdir -p _site/images
+          cp -r site/. _site/
+          cp docs/images/gui-main-en.png docs/images/gui-main-de.png docs/images/gui-details-en.png docs/images/gui-details-de.png docs/images/gui-test-en.png docs/images/gui-test-de.png docs/images/social-preview.png _site/images/
+          cp player/assets/icon-256.png _site/images/
+          touch _site/.nojekyll
+          # Stylesheet mit Version verlinken, damit Browser nach Änderungen nicht die alte Fassung nutzen.
+          v=${GITHUB_SHA::7}
+          sed -i "s#href=\"style.css\"#href=\"style.css?v=$v\"#; s#href=\"../style.css\"#href=\"../style.css?v=$v\"#" _site/index.html _site/de/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

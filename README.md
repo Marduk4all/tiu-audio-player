@@ -9,10 +9,10 @@
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 ![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)
 
-**English** · [Deutsch](README.de.md)
+**English** · [Deutsch](README.de.md) · [Website](https://marduk4all.github.io/tiu-audio-player/)
 
 <p align="center">
-  <img src="docs/images/gui-main.png" width="860" alt="TIU Audio Player: track list, tube-sound panel with preset, preamp, output stage and speaker, transfer curve, frequency response, harmonics and waveform">
+  <img src="docs/images/gui-main-en.png" width="860" alt="TIU Audio Player: track list, tube-sound panel with preset, preamp, output stage and speaker, transfer curve, frequency response, harmonics and waveform">
 </p>
 
 <p align="center">
@@ -46,8 +46,8 @@ You pick a folder of music. The player plays it and, if you like, runs the sound
 - **Presets:** ten built-in sound presets for well-known amplifier designs (single-ended Class A, Williamson-style push-pull, 1960s class AB hi-fi, guitar-combo style, small tube radio, clean tube preamp, warm and saturated, aged, neutral) and your own, saved as text files.
 
 <p align="center">
-  <img src="docs/images/gui-details.png" width="420" alt="The Details tab: every quirk of real devices as its own switch, in signal order">
-  <img src="docs/images/gui-blindtest.png" width="420" alt="The blind test tab: start a listening comparison with a chosen number of rounds">
+  <img src="docs/images/gui-details-en.png" width="420" alt="The Details tab: every quirk of real devices as its own switch, in signal order">
+  <img src="docs/images/gui-test-en.png" width="420" alt="The blind test tab: start a listening comparison with a chosen number of rounds">
 </p>
 
 ## Honest about what it is
@@ -65,7 +65,7 @@ cargo run --release -p player
 scripts/bundle_macos.sh      # macOS app in dist/
 ```
 
-Open a folder (or drop it into the window), click a track, and switch **Röhrenklang** on and off. Formats: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF. The interface is in German for now.
+Open a folder (or drop it into the window), click a track, and switch **Tube sound** on and off. Formats: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF. The interface is in English or German, chosen from the system language and switchable with the flags at the top.
 
 ## Documentation
 

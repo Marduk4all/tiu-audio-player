@@ -29,7 +29,7 @@ pub fn analyze(path: &Path, cancel: &AtomicBool) -> Result<Waveform, String> {
     let mut decoded_any = false;
     loop {
         if cancel.load(Ordering::Relaxed) {
-            return Err("abgebrochen".into());
+            return Err(crate::i18n::t("abgebrochen", "cancelled").into());
         }
         let packet = match src.format.next_packet() {
             Ok(Some(p)) => p,
@@ -38,7 +38,7 @@ pub fn analyze(path: &Path, cancel: &AtomicBool) -> Result<Waveform, String> {
                 if decoded_any {
                     break;
                 }
-                return Err(format!("Lesefehler: {e}"));
+                return Err(crate::tf!("Lesefehler: {e}", "Read error: {e}"));
             }
         };
         if packet.track_id != src.track_id {
@@ -48,7 +48,7 @@ pub fn analyze(path: &Path, cancel: &AtomicBool) -> Result<Waveform, String> {
             Ok(a) => a,
             Err(SymError::DecodeError(_)) => continue,
             Err(_) if decoded_any => break,
-            Err(e) => return Err(format!("Dekodierfehler: {e}")),
+            Err(e) => return Err(crate::tf!("Dekodierfehler: {e}", "Decoding error: {e}")),
         };
         decoded_any = true;
         let channels = audio.spec().channels().count().max(1);
@@ -74,7 +74,7 @@ pub fn analyze(path: &Path, cancel: &AtomicBool) -> Result<Waveform, String> {
         chunks.push((peak, sum));
     }
     if !decoded_any || rate == 0 || chunks.is_empty() {
-        return Err("Keine Audiodaten dekodiert".into());
+        return Err(crate::i18n::t("Keine Audiodaten dekodiert", "No audio data decoded").into());
     }
     // Auf BINS Säulen verdichten; bei kurzen Dateien bleiben es weniger.
     let bins_n = chunks.len().min(BINS);
@@ -140,7 +140,7 @@ pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, du
         }
         _ => {
             painter.line_segment([egui::pos2(rect.left(), mid), egui::pos2(rect.right(), mid)], egui::Stroke::new(1.0, idle_dim));
-            painter.text(rect.center(), egui::Align2::CENTER_CENTER, if duration_s > 0.0 { "Wellenform wird berechnet …" } else { "" }, egui::FontId::proportional(13.0), visuals.weak_text_color());
+            painter.text(rect.center(), egui::Align2::CENTER_CENTER, if duration_s > 0.0 { crate::i18n::t("Wellenform wird berechnet …", "Computing waveform …") } else { "" }, egui::FontId::proportional(13.0), visuals.weak_text_color());
         }
     }
     if duration_s > 0.0 {

@@ -1,6 +1,9 @@
 pub mod abx;
 pub mod curves;
 pub mod engine;
+pub mod flags;
+pub mod header;
+pub mod i18n;
 pub mod library;
 pub mod presets;
 pub mod settings;

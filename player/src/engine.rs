@@ -486,10 +486,10 @@ impl Engine {
         let host = cpal::default_host();
         let device = host
             .default_output_device()
-            .ok_or("Kein Audio-Ausgabegerät gefunden")?;
+            .ok_or(crate::i18n::t("Kein Audio-Ausgabegerät gefunden", "No audio output device found"))?;
         let supported = device
             .default_output_config()
-            .map_err(|e| format!("Ausgabeformat nicht lesbar: {e}"))?;
+            .map_err(|e| crate::tf!("Ausgabeformat nicht lesbar: {e}", "Output format unreadable: {e}"))?;
         let format = supported.sample_format();
         let config: StreamConfig = supported.into();
         let out_rate = config.sample_rate;
@@ -532,16 +532,16 @@ impl Engine {
             SampleFormat::I32 => build_stream::<i32>(&device, config, consumer, shared.clone()),
             SampleFormat::U16 => build_stream::<u16>(&device, config, consumer, shared.clone()),
             SampleFormat::F64 => build_stream::<f64>(&device, config, consumer, shared.clone()),
-            other => return Err(format!("Nicht unterstütztes Ausgabeformat: {other}")),
+            other => return Err(crate::tf!("Nicht unterstütztes Ausgabeformat: {other}", "Unsupported output format: {other}")),
         }?;
         stream
             .play()
-            .map_err(|e| format!("Audioausgabe startet nicht: {e}"))?;
+            .map_err(|e| crate::tf!("Audioausgabe startet nicht: {e}", "Audio output does not start: {e}"))?;
 
         let mut cache = TableCache::default();
         let first = |slot| catalog.sections(slot).first().map(|s| s.name.clone());
         let (Some(preamp), Some(output)) = (first(Slot::Preamp), first(Slot::Output)) else {
-            return Err("Der Katalog enthält keine Vorstufe oder keine Endstufe".into());
+            return Err(crate::i18n::t("Der Katalog enthält keine Vorstufe oder keine Endstufe", "The catalog contains no preamp or no output stage").into());
         };
         let speaker = first(Slot::Speaker);
         let default_drive = catalog.section(Slot::Preamp, &preamp).map_or(0.0, |p| p.default_drive_db) as f32;
@@ -563,7 +563,7 @@ impl Engine {
                     let dsp = Dsp::new(out_rate, shared.clone(), model, model_rx);
                     decoder_thread(cmd_rx, event_tx, producer, shared, dsp)
                 })
-                .map_err(|e| format!("Decoder-Thread startet nicht: {e}"))?
+                .map_err(|e| crate::tf!("Decoder-Thread startet nicht: {e}", "Decoder thread does not start: {e}"))?
         };
 
         Ok(Self {
@@ -605,7 +605,7 @@ impl Engine {
         curve.set_presence(f32::from_bits(self.shared.presence.load(Ordering::Relaxed)) as f64);
         *self.response.borrow_mut() = measure_response(&mut curve);
         *self.curve_model.borrow_mut() = curve;
-        self.model_tx.send(Box::new(model)).map_err(|_| "Decoder-Thread läuft nicht mehr".to_string())
+        self.model_tx.send(Box::new(model)).map_err(|_| crate::i18n::t("Decoder-Thread läuft nicht mehr", "Decoder thread is no longer running").to_string())
     }
 
     /// Kennlinie eines Kanals (0 = links, 1 = rechts) des gewählten Aufbaus: Punkte (Eingang, Ausgang) für Eingänge von -1 bis +1,
@@ -931,7 +931,7 @@ where
             |err| eprintln!("Audio-Fehler: {err}"),
             None,
         )
-        .map_err(|e| format!("Audioausgabe nicht verfügbar: {e}"))
+        .map_err(|e| crate::tf!("Audioausgabe nicht verfügbar: {e}", "Audio output not available: {e}"))
 }
 
 // ---------------------------------------------------------------- Decoder-Thread
@@ -1151,7 +1151,7 @@ fn decode_file(
                 if decoded_any {
                     break; // Dateiende oder abgeschnittener Datenstrom
                 }
-                return Err(format!("Lesefehler: {e}"));
+                return Err(crate::tf!("Lesefehler: {e}", "Read error: {e}"));
             }
         };
         if packet.track_id != track_id {
@@ -1164,7 +1164,7 @@ fn decode_file(
                 if decoded_any {
                     break;
                 }
-                return Err(format!("Dekodierfehler: {e}"));
+                return Err(crate::tf!("Dekodierfehler: {e}", "Decoding error: {e}"));
             }
         };
         decoded_any = true;
@@ -1210,7 +1210,7 @@ fn decode_file(
         }
     }
     if !decoded_any {
-        return Err("Keine Audiodaten dekodiert".into());
+        return Err(crate::i18n::t("Keine Audiodaten dekodiert", "No audio data decoded").into());
     }
     Ok(match interrupted {
         Some(cmd) => Outcome::Interrupted(cmd),

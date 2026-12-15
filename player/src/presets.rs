@@ -78,9 +78,9 @@ pub fn load_user() -> Vec<Preset> {
 pub fn save_user_to(dir: &std::path::Path, name: &str, description: &str, pairs: &[(&str, String)]) -> Result<PathBuf, String> {
     let stem = file_stem(name);
     if stem.is_empty() {
-        return Err("Bitte einen Namen eingeben".into());
+        return Err(crate::i18n::t("Bitte einen Namen eingeben", "Please enter a name").into());
     }
-    std::fs::create_dir_all(dir).map_err(|e| format!("Ordner für Presets nicht anlegbar: {e}"))?;
+    std::fs::create_dir_all(dir).map_err(|e| crate::tf!("Ordner für Presets nicht anlegbar: {e}", "Preset folder cannot be created: {e}"))?;
     let mut all: Vec<(&str, String)> = vec![("name", name.trim().to_string()), ("description", description.trim().to_string())];
     all.extend(pairs.iter().map(|(k, v)| (*k, v.clone())));
     let mut text = String::from("# TIU Audio Player: Klang-Preset\n");
@@ -89,8 +89,8 @@ pub fn save_user_to(dir: &std::path::Path, name: &str, description: &str, pairs:
     }
     let path = dir.join(format!("{stem}.txt"));
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text).map_err(|e| format!("Preset nicht speicherbar: {e}"))?;
-    std::fs::rename(&tmp, &path).map_err(|e| format!("Preset nicht speicherbar: {e}"))?;
+    std::fs::write(&tmp, text).map_err(|e| crate::tf!("Preset nicht speicherbar: {e}", "Preset cannot be saved: {e}"))?;
+    std::fs::rename(&tmp, &path).map_err(|e| crate::tf!("Preset nicht speicherbar: {e}", "Preset cannot be saved: {e}"))?;
     Ok(path)
 }
 
@@ -98,9 +98,9 @@ pub fn delete_user_from(dir: &std::path::Path, name: &str) -> Result<(), String>
     // Datei über den Namen im Inhalt finden, falls der Dateiname abweicht
     let path = dir.join(format!("{}.txt", file_stem(name)));
     if path.exists() {
-        return std::fs::remove_file(&path).map_err(|e| format!("Preset nicht löschbar: {e}"));
+        return std::fs::remove_file(&path).map_err(|e| crate::tf!("Preset nicht löschbar: {e}", "Preset cannot be deleted: {e}"));
     }
-    Err("Preset nicht gefunden".into())
+    Err(crate::i18n::t("Preset nicht gefunden", "Preset not found").into())
 }
 
 #[cfg(test)]

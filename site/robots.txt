@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://marduk4all.github.io/tiu-audio-player/sitemap.xml
