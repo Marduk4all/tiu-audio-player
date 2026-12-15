@@ -14,3 +14,7 @@ scripts/bundle_macos.sh    # macOS app in dist/
 ## Status
 
 Prototype. The Mac app is ad-hoc signed only (first start: right-click, Open). Linux and Windows builds are prepared in CI but not yet tested. A phono stage is planned.
+
+## License
+
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
