@@ -226,7 +226,10 @@ pub fn harmonics_plot(ui: &mut Ui, size: Vec2, harmonics: &[f64; 8], thd: f64, l
         let top = plot.point(x0, h.max(FLOOR));
         let bottom = plot.point(x1, FLOOR);
         painter.rect_filled(Rect::from_two_pos(top, bottom), 1.0, c.curve);
-        painter.text(plot.point(i as f64 + 0.5, FLOOR) + Vec2::new(0.0, -2.0), Align2::CENTER_BOTTOM, format!("H{}", i + 2), font.clone(), c.text);
+        // Auf dem Balken weiß (Kontrast), darunter in der normalen Textfarbe; Balkenhöhe in Pixeln entscheidet.
+        let on_bar = (bottom.y - top.y) >= font.size + 4.0;
+        let color = if on_bar { Color32::WHITE } else { c.text };
+        painter.text(plot.point(i as f64 + 0.5, FLOOR) + Vec2::new(0.0, -2.0), Align2::CENTER_BOTTOM, format!("H{}", i + 2), font.clone(), color);
     }
     let thd_text = crate::tf!("Klirr {:.2} % bei {label}", "Distortion {:.2} % at {label}", thd * 100.0);
     painter.text(rect.left_top() + Vec2::new(5.0, 4.0), Align2::LEFT_TOP, thd_text, font, c.text);
