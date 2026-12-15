@@ -144,6 +144,9 @@ pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, du
         Some(wf) if !wf.bins.is_empty() => {
             let n = wf.bins.len();
             let columns = w.floor() as usize;
+            // Auf den größten Effektivwert des ganzen Titels normiert: die lauteste Stelle füllt die volle Höhe.
+            let norm = wf.bins.iter().fold(0.0f32, |m, b| m.max(b[1]));
+            let norm = if norm > 1e-6 { 1.0 / norm } else { 1.0 };
             for c in 0..columns {
                 let x = rect.left() + c as f32 + 0.5;
                 let (lo, hi) = (c * n / columns, ((c + 1) * n / columns).max(c * n / columns + 1).min(n));
@@ -155,7 +158,7 @@ pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, du
                 let played = x <= play_x;
                 let color = if played { accent } else { idle };
                 // Mindestens 1 Pixel, damit auch leise Stellen eine Linie zeigen.
-                let hp = (p * half).max(1.0);
+                let hp = (p * norm * half).clamp(1.0, half.max(1.0));
                 painter.line_segment([egui::pos2(x, mid - hp), egui::pos2(x, mid + hp)], egui::Stroke::new(1.0, color));
             }
         }
