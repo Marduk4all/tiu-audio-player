@@ -1078,64 +1078,67 @@ impl App {
         };
         // Rechtsbündig: von rechts nach links Speichern, Auswahl, Name; ganz links eine Meldung
         // Feste Höhe: ein Layout über die ganze verbleibende Höhe ließe die Leiste mit jedem Bild wachsen.
-        let row = egui::vec2(ui.available_width(), 24.0);
-        ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.menu_button(t("Speichern …", "Save …"), |ui| {
-                ui.set_min_width(240.0);
-                ui.label(t("Aktuelle Platte und Röhre als Gesamt-Preset speichern", "Save the current record and tube as an overall preset"));
-                ui.add(egui::TextEdit::singleline(&mut self.banks[2].name).desired_width(230.0).hint_text(t("Name, z. B. Abendklang", "Name, e.g. Evening sound")));
-                ui.add(egui::TextEdit::singleline(&mut self.banks[2].desc).desired_width(230.0).hint_text(t("Beschreibung (freiwillig)", "Description (optional)")));
-                if ui.button(t("Speichern", "Save")).clicked() {
-                    save = true;
-                    ui.close();
+        // Nicht breiter als das Fenster: available_width() war hier größer als der sichtbare Bereich, die rechte
+        // Gruppe (Speichern, Auswahl) rutschte aus dem Fenster.
+        let room = ui.ctx().content_rect().right() - ui.cursor().left() - 8.0;
+        let row = egui::vec2(ui.available_width().min(room).max(200.0), 24.0);
+        ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            if ui.button(t("Ordner öffnen …", "Open folder …")).on_hover_text(t("Einen Ordner mit Musik laden (oder einfach ins Fenster ziehen)", "Load a folder of music (or just drop it onto the window)")).clicked() {
+                if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                    self.load_folder(folder);
                 }
-                let own = current.as_ref().is_some_and(|c| self.banks[2].user.iter().any(|p| &p.name == c));
-                ui.add_enabled_ui(own, |ui| {
-                    if ui.button(t("Gewähltes eigenes Preset löschen", "Delete selected own preset")).clicked() {
-                        delete = current.clone();
+            }
+            if ui.button(t("Datei öffnen …", "Open file …")).on_hover_text(t("Eine einzelne Datei abspielen", "Play a single file")).clicked() {
+                if let Some(file) = rfd::FileDialog::new().add_filter("Audio", player::library::EXTENSIONS).pick_file() {
+                    self.open_path(&file);
+                }
+            }
+            if !self.banks[2].note.is_empty() {
+                ui.weak(self.banks[2].note.clone());
+            }
+            // Rechts davon, von rechts nach links: Speichern, Auswahl, Name
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.menu_button(t("Speichern …", "Save …"), |ui| {
+                    ui.set_min_width(240.0);
+                    ui.label(t("Aktuelle Platte und Röhre als Gesamt-Preset speichern", "Save the current record and tube as an overall preset"));
+                    ui.add(egui::TextEdit::singleline(&mut self.banks[2].name).desired_width(230.0).hint_text(t("Name, z. B. Abendklang", "Name, e.g. Evening sound")));
+                    ui.add(egui::TextEdit::singleline(&mut self.banks[2].desc).desired_width(230.0).hint_text(t("Beschreibung (freiwillig)", "Description (optional)")));
+                    if ui.button(t("Speichern", "Save")).clicked() {
+                        save = true;
                         ui.close();
                     }
+                    let own = current.as_ref().is_some_and(|c| self.banks[2].user.iter().any(|p| &p.name == c));
+                    ui.add_enabled_ui(own, |ui| {
+                        if ui.button(t("Gewähltes eigenes Preset löschen", "Delete selected own preset")).clicked() {
+                            delete = current.clone();
+                            ui.close();
+                        }
+                    });
                 });
-            });
-            let width = (ui.available_width() - 150.0).clamp(160.0, 380.0);
-            egui::ComboBox::from_id_salt("total_preset").selected_text(selected).width(width).show_ui(ui, |ui| {
-                for p in &self.banks[2].factory {
-                    let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), i18n::name(&p.name));
-                    if r.clicked() {
-                        load = Some(p.name.clone());
-                    }
-                    r.on_hover_text(i18n::text(&p.name, &p.description));
-                }
-                if !self.banks[2].user.is_empty() {
-                    ui.separator();
-                    ui.weak(t("Eigene", "Own"));
-                    for p in &self.banks[2].user {
-                        let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), &p.name);
+                let width = (ui.available_width() - 150.0).clamp(160.0, 380.0);
+                egui::ComboBox::from_id_salt("total_preset").selected_text(selected).width(width).show_ui(ui, |ui| {
+                    for p in &self.banks[2].factory {
+                        let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), i18n::name(&p.name));
                         if r.clicked() {
                             load = Some(p.name.clone());
                         }
-                        if !p.description.is_empty() {
-                            r.on_hover_text(&p.description);
+                        r.on_hover_text(i18n::text(&p.name, &p.description));
+                    }
+                    if !self.banks[2].user.is_empty() {
+                        ui.separator();
+                        ui.weak(t("Eigene", "Own"));
+                        for p in &self.banks[2].user {
+                            let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), &p.name);
+                            if r.clicked() {
+                                load = Some(p.name.clone());
+                            }
+                            if !p.description.is_empty() {
+                                r.on_hover_text(&p.description);
+                            }
                         }
                     }
-                }
-            });
-            ui.label(t("Gesamt-Preset", "Overall preset")).on_hover_text(t("Eine Kombination aus Platte und Röhre. Die Einzelpresets stehen im Reiter Klang der jeweiligen Strecke.", "A combination of record and tube. The individual presets are in the Sound tab of each chain."));
-            // Links: Öffnen-Knöpfe und eine Meldung zum Preset
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                if ui.button(t("Ordner öffnen …", "Open folder …")).on_hover_text(t("Einen Ordner mit Musik laden (oder einfach ins Fenster ziehen)", "Load a folder of music (or just drop it onto the window)")).clicked() {
-                    if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-                        self.load_folder(folder);
-                    }
-                }
-                if ui.button(t("Datei öffnen …", "Open file …")).on_hover_text(t("Eine einzelne Datei abspielen", "Play a single file")).clicked() {
-                    if let Some(file) = rfd::FileDialog::new().add_filter("Audio", player::library::EXTENSIONS).pick_file() {
-                        self.open_path(&file);
-                    }
-                }
-                if !self.banks[2].note.is_empty() {
-                    ui.weak(self.banks[2].note.clone());
-                }
+                });
+                ui.label(t("Gesamt-Preset", "Overall preset")).on_hover_text(t("Eine Kombination aus Platte und Röhre. Die Einzelpresets stehen im Reiter Klang der jeweiligen Strecke.", "A combination of record and tube. The individual presets are in the Sound tab of each chain."));
             });
         });
         if let Some(n) = load {

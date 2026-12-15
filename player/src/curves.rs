@@ -210,7 +210,7 @@ pub fn phono_response_plot(ui: &mut Ui, size: Vec2, left: &[[f64; 2]], right: &[
     const LO: f64 = -18.0;
     const HI: f64 = 12.0;
     let c = colors(ui, active);
-    let (rect, painter) = frame(ui, size, crate::i18n::t("Frequenzgang der Platte (bei 1 kHz = 0 dB)", "Frequency response of the record (at 1 kHz = 0 dB)"), &c);
+    let (rect, painter) = frame(ui, size, crate::i18n::t("Frequenzgang Platte (1 kHz = 0 dB)", "Record response (1 kHz = 0 dB)"), &c);
     let plot = Plot { rect, x: Axis::log(20.0, 20_000.0), y: Axis::linear(LO, HI) };
     let font = FontId::monospace(10.0);
     for f in [100.0, 1000.0, 10_000.0] {
@@ -237,7 +237,7 @@ pub fn tracing_plot(ui: &mut Ui, size: Vec2, series: &[(String, Vec<[f64; 2]>)],
     const LO: f64 = 0.01;
     const HI: f64 = 100.0;
     let c = colors(ui, active);
-    let (rect, painter) = frame(ui, size, crate::i18n::t("Abtastverzerrung (H2) über der Plattenposition", "Tracing distortion (H2) over record position"), &c);
+    let (rect, painter) = frame(ui, size, crate::i18n::t("Abtastverzerrung (H2), Position", "Tracing distortion (H2), position"), &c);
     let plot = Plot { rect, x: Axis::linear(0.0, 1.0), y: Axis::log(LO, HI) };
     let font = FontId::monospace(10.0);
     for d in [0.1, 1.0, 10.0] {
