@@ -1,19 +1,88 @@
 # TIU Audio Player
 
-A music player with a tube-amplifier model (Rust, macOS / Linux / Windows). Plays MP3, M4A, FLAC, Ogg Vorbis, WAV and AIFF through a physically modelled signal chain: preamp tubes, output transformer with feedback loop, loudspeaker and cable, with component tolerances, ageing, warm-up and more. Every feature can be switched off individually.
+*TIU = “Tools I Use”.*
 
-Ein Musikplayer mit Röhrenverstärker-Modell (Rust, macOS / Linux / Windows). Alle Eigenheiten lassen sich einzeln abschalten. Dokumentation (Schwerpunkt Signalweg, mit Quellen): [docs/](docs/README.md). Entwicklungsverlauf mit allen Messwerten: [PLAN.md](PLAN.md).
+**A music player that sends your music through a model of a tube amplifier: preamp tubes, output transformer, feedback loop, loudspeaker and cable. Every part can be switched off individually, and a built-in blind test tells you whether you really hear the difference.**
 
-## Build / Start
+[![Release](https://img.shields.io/github/v/release/Marduk4all/tiu-audio-player)](https://github.com/Marduk4all/tiu-audio-player/releases/latest)
+[![CI](https://github.com/Marduk4all/tiu-audio-player/actions/workflows/ci.yml/badge.svg)](https://github.com/Marduk4all/tiu-audio-player/actions/workflows/ci.yml)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)
+
+**English** · [Deutsch](README.de.md)
+
+<p align="center">
+  <img src="docs/images/gui-main.png" width="860" alt="TIU Audio Player: track list, tube-sound panel with preset, preamp, output stage and speaker, transfer curve, frequency response, harmonics and waveform">
+</p>
+
+<p align="center">
+  <a href="https://github.com/Marduk4all/tiu-audio-player/releases/latest"><b>⬇ Download the latest release</b></a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="docs/01-signalweg.md">Signal path</a> ·
+  <a href="docs/02-forschung.md">Research and sources</a> ·
+  <a href="#quick-start">Quick start</a>
+</p>
+
+---
+
+## What it does
+
+You pick a folder of music. The player plays it and, if you like, runs the sound through a simulated tube amplifier. The model is not a single “warmth” effect. It is built from parts, the way a real amplifier is, and the parts can be switched on and off one by one:
+
+- **Preamp tubes:** 12AX7, 12AU7 and 12AT7 triodes (Koren model) with cathode capacitor, coupling capacitor, input network and Miller capacitance.
+- **Power stage:** EL34 and 6L6GC pentodes as single-ended, push-pull or class AB, with a phase inverter (long-tailed pair or cathodyne).
+- **Output transformer:** core saturation, DC magnetisation and high-frequency resonance.
+- **Negative feedback:** solved sample by sample without delay, 0 to 24 dB, with a presence control.
+- **Power supply:** rectifier, reservoir capacitor and filter built from parts. Sag, hum from the supply and an optional shared supply for both channels.
+- **Cable, crossover and speaker:** the amplifier sees a real load network, so the frequency response follows the speaker impedance.
+- **Imperfections:** component tolerance (each channel gets slightly different parts), tube ageing, warm-up, heater hum, microphonics, hum and noise.
+- **8× oversampling** as an option, for less aliasing at hard overdrive.
+
+## Hear it, then check it
+
+- **Tube sound on/off** with matched loudness, so the louder version does not win by default.
+- **Blind test (ABX):** A is without, B is with the tube model, X is one of them at random. After your rounds the player tells you whether you did better than guessing.
+- **Live graphs:** transfer curve, frequency response and the harmonics H2 to H9 with total distortion.
+- **Presets:** ten built-in sound presets for well-known amplifier designs (single-ended Class A, Williamson-style push-pull, 1960s class AB hi-fi, guitar-combo style, small tube radio, clean tube preamp, warm and saturated, aged, neutral) and your own, saved as text files.
+
+<p align="center">
+  <img src="docs/images/gui-details.png" width="420" alt="The Details tab: every quirk of real devices as its own switch, in signal order">
+  <img src="docs/images/gui-blindtest.png" width="420" alt="The blind test tab: start a listening comparison with a chosen number of rounds">
+</p>
+
+## Honest about what it is
+
+This is a **prototype**. The model follows its equations and is tested against them, but most component values are estimates from typical data sheets, and nothing has been measured against a real amplifier. The presets approximate *design types*, not specific devices. The literature does not show that tubes sound warmer for one clear reason; it names three mechanisms (overload behaviour, high output impedance, low-order distortion), and the player models them separately so you can hear each one. See [Research and sources](docs/02-forschung.md) and [Limits](docs/06-grenzen.md).
+
+## Quick start
+
+**macOS (Apple Silicon):** download `TIU-Audio-Player-macos-arm64.zip` from the [latest release](https://github.com/Marduk4all/tiu-audio-player/releases/latest), unzip, and open the app. It is only ad-hoc signed: on the first start use right-click, then *Open*.
+
+**From source (macOS, Linux, Windows):**
 
 ```bash
 cargo run --release -p player
-scripts/bundle_macos.sh    # macOS app in dist/
+scripts/bundle_macos.sh      # macOS app in dist/
 ```
 
-## Status
+Open a folder (or drop it into the window), click a track, and switch **Röhrenklang** on and off. Formats: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF. The interface is in German for now.
 
-Prototype. The Mac app is ad-hoc signed only (first start: right-click, Open). Linux and Windows builds are prepared in CI but not yet tested. A phono stage is planned.
+## Documentation
+
+| | |
+|---|---|
+| [Signal path](docs/01-signalweg.md) | Every stage from input to speaker with formulas, values and measurements |
+| [Research and sources](docs/02-forschung.md) | The studies behind the model and which part answers which finding |
+| [Usage](docs/03-bedienung.md) | Window, tabs, controls, blind test |
+| [Presets](docs/04-presets.md) | Built-in and own sound presets, file format |
+| [Technology and tests](docs/05-technik.md) | Architecture, build, command-line tool |
+| [Limits and outlook](docs/06-grenzen.md) | What is missing, planned phono stage |
+
+The documentation is written in German. The full development log with all measurements is in [PLAN.md](PLAN.md).
+
+## Roadmap
+
+A simulated **phono stage** (cartridge, RIAA equalisation, phono preamp) in front of the tube preamp is planned. Linux and Windows builds are prepared in CI but not yet tested.
 
 ## License
 

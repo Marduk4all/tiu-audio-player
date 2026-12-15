@@ -919,7 +919,7 @@ impl App {
                 beside(
                     &mut cols[0],
                     height,
-                    "Wie die Schaltung den Pegel verformt: je weiter die Kurve von der gestrichelten Diagonale (ohne Röhre) abweicht, desto mehr Verzerrung.\nOrange = links, violett = rechts. Blau = Pegelspitzen am Eingang.",
+                    "Wie die Schaltung den Pegel verformt: je weiter die Kurve von der gestrichelten Diagonale (ohne Röhre) abweicht, desto mehr Verzerrung.\nIndigo = links, türkis = rechts. Gold = Pegelspitzen am Eingang.",
                     |ui, size| curves::transfer_plot(ui, size, &transfer, &right, peaks, active),
                 );
                 beside(

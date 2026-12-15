@@ -1,0 +1,89 @@
+# TIU Audio Player
+
+*TIU = „Tools I Use“.*
+
+**Ein Musikplayer, der deine Musik durch das Modell eines Röhrenverstärkers schickt: Vorstufenröhren, Ausgangsübertrager, Gegenkopplung, Lautsprecher und Kabel. Jeder Teil lässt sich einzeln abschalten, und ein eingebauter Blindtest zeigt dir, ob du den Unterschied wirklich hörst.**
+
+[![Release](https://img.shields.io/github/v/release/Marduk4all/tiu-audio-player)](https://github.com/Marduk4all/tiu-audio-player/releases/latest)
+[![CI](https://github.com/Marduk4all/tiu-audio-player/actions/workflows/ci.yml/badge.svg)](https://github.com/Marduk4all/tiu-audio-player/actions/workflows/ci.yml)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#lizenz)
+![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)
+
+[English](README.md) · **Deutsch**
+
+<p align="center">
+  <img src="docs/images/gui-main.png" width="860" alt="TIU Audio Player: Titelliste, Klang-Panel mit Preset, Vorstufe, Endstufe und Lautsprecher, Kennlinie, Frequenzgang, Oberwellen und Wellenform">
+</p>
+
+<p align="center">
+  <a href="https://github.com/Marduk4all/tiu-audio-player/releases/latest"><b>⬇ Neueste Version laden</b></a> ·
+  <a href="docs/README.md">Dokumentation</a> ·
+  <a href="docs/01-signalweg.md">Signalweg</a> ·
+  <a href="docs/02-forschung.md">Forschung und Quellen</a> ·
+  <a href="#schnellstart">Schnellstart</a>
+</p>
+
+---
+
+## Was es tut
+
+Du wählst einen Ordner mit Musik. Der Player spielt ihn ab und schickt den Klang auf Wunsch durch einen simulierten Röhrenverstärker. Das Modell ist kein einzelner „Wärme“-Effekt. Es ist wie ein echter Verstärker aus Bauteilen aufgebaut, und die Teile lassen sich einzeln ein- und ausschalten:
+
+- **Vorstufenröhren:** Trioden 12AX7, 12AU7 und 12AT7 (Koren-Modell) mit Kathodenkondensator, Koppelkondensator, Eingangsnetzwerk und Millerkapazität.
+- **Endstufe:** Pentoden EL34 und 6L6GC als Eintakt, Gegentakt oder Klasse AB, mit Phasenumkehrstufe (Differenzstufe oder Kathodyn).
+- **Ausgangsübertrager:** Kernsättigung, Vormagnetisierung und Höhenresonanz.
+- **Gegenkopplung:** je Abtastwert ohne Verzögerung gelöst, 0 bis 24 dB, mit Presence-Regler.
+- **Netzteil:** Gleichrichter, Ladekondensator und Siebkette aus Bauteilen. Einbruch bei Last, Brummen aus dem Netzteil und auf Wunsch ein gemeinsames Netzteil für beide Kanäle.
+- **Kabel, Weiche und Lautsprecher:** Der Verstärker sieht ein echtes Lastnetzwerk, der Frequenzgang folgt also der Impedanz des Lautsprechers.
+- **Eigenheiten echter Geräte:** Bauteilstreuung (jeder Kanal bekommt etwas andere Teile), Röhrenalter, Aufwärmphase, Heizungsbrummen, Mikrofonie, Brummen und Rauschen.
+- **8-faches Oversampling** als Option, für weniger Aliasing bei harter Übersteuerung.
+
+## Hören, dann prüfen
+
+- **Röhrenklang an/aus** mit abgeglichener Lautheit, damit nicht automatisch die lautere Fassung gewinnt.
+- **Blindtest (ABX):** A ist ohne, B mit Röhrenmodell, X ist zufällig eines von beiden. Nach deinen Durchgängen sagt der Player, ob du besser als Raten warst.
+- **Live-Grafiken:** Kennlinie, Frequenzgang und die Oberwellen H2 bis H9 mit Gesamtklirr.
+- **Presets:** zehn mitgelieferte Klang-Presets für bekannte Bauarten (Eintakt Klasse A, Gegentakt nach Williamson-Art, Klasse-AB-Hi-Fi der 1960er, Gitarren-Combo-Art, kleines Röhrenradio, saubere Röhrenvorstufe, warm und gesättigt, gealtert, neutral) und eigene, als Textdateien gespeichert.
+
+<p align="center">
+  <img src="docs/images/gui-details.png" width="420" alt="Reiter Feinheiten: jede Eigenheit echter Geräte als eigener Schalter, in der Reihenfolge des Signals">
+  <img src="docs/images/gui-blindtest.png" width="420" alt="Reiter Hörtest: Hörvergleich mit wählbarer Zahl an Durchgängen starten">
+</p>
+
+## Ehrlich gesagt, was es ist
+
+Das ist ein **Prototyp**. Das Modell folgt seinen Formeln und ist dagegen getestet, aber die meisten Bauteilwerte sind Schätzungen nach typischen Datenblättern, und nichts wurde gegen einen echten Verstärker gemessen. Die Presets nähern **Bauarten** an, keine bestimmten Geräte. Die Literatur belegt nicht, dass Röhren aus einem klaren Grund wärmer klingen; sie nennt drei Mechanismen (Übersteuerungsverhalten, hoher Ausgangswiderstand, Verzerrungen niedriger Ordnung), und der Player bildet sie getrennt nach, damit du jeden einzeln hören kannst. Siehe [Forschung und Quellen](docs/02-forschung.md) und [Grenzen](docs/06-grenzen.md).
+
+## Schnellstart
+
+**macOS (Apple Silicon):** `TIU-Audio-Player-macos-arm64.zip` aus der [neuesten Version](https://github.com/Marduk4all/tiu-audio-player/releases/latest) laden, entpacken und die App öffnen. Sie ist nur ad hoc signiert: beim ersten Start Rechtsklick, dann *Öffnen*.
+
+**Aus dem Quellcode (macOS, Linux, Windows):**
+
+```bash
+cargo run --release -p player
+scripts/bundle_macos.sh      # macOS-App in dist/
+```
+
+Ordner öffnen (oder ins Fenster ziehen), einen Titel anklicken und **Röhrenklang** ein- und ausschalten. Formate: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF.
+
+## Dokumentation
+
+| | |
+|---|---|
+| [Signalweg](docs/01-signalweg.md) | Jede Stufe vom Eingang bis zum Lautsprecher mit Formeln, Werten und Messungen |
+| [Forschung und Quellen](docs/02-forschung.md) | Die Studien hinter dem Modell und welcher Teil welche Aussage aufgreift |
+| [Bedienung](docs/03-bedienung.md) | Fenster, Reiter, Regler, Blindtest |
+| [Presets](docs/04-presets.md) | Mitgelieferte und eigene Klang-Presets, Dateiformat |
+| [Technik und Tests](docs/05-technik.md) | Architektur, Bauen, Kommandozeilenwerkzeug |
+| [Grenzen und Ausblick](docs/06-grenzen.md) | Was fehlt, geplante Phono-Strecke |
+
+Den vollständigen Entwicklungsverlauf mit allen Messwerten enthält [PLAN.md](PLAN.md).
+
+## Ausblick
+
+Geplant ist eine simulierte **Phono-Strecke** (Tonabnehmer, RIAA-Entzerrung, Phono-Vorverstärker) vor der Röhrenvorstufe. Die Builds für Linux und Windows sind in der CI vorbereitet, aber noch nicht getestet.
+
+## Lizenz
+
+Doppelt lizenziert unter [MIT](LICENSE-MIT) oder [Apache-2.0](LICENSE-APACHE), nach deiner Wahl.

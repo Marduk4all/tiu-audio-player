@@ -131,7 +131,7 @@ fn frame(ui: &mut Ui, size: Vec2, title: &str, c: &Colors) -> (Rect, egui::Paint
 /// Kennlinie: Eingang gegen Ausgang (beide auf Vollaussteuerung 1,0 bezogen).
 ///
 /// `curve` sind Punkte (Eingang, Ausgang). Die gestrichelte Diagonale ist die Referenz ohne
-/// Röhre. `right` ist die Kennlinie des rechten Kanals (violett), `curve` die des linken. `peaks` (positiv, negativ als Betrag) zeigen, wo sich das Signal gerade bewegt.
+/// Röhre. `right` ist die Kennlinie des rechten Kanals (türkis), `curve` die des linken. `peaks` (positiv, negativ als Betrag) zeigen, wo sich das Signal gerade bewegt.
 pub fn transfer_plot(ui: &mut Ui, size: Vec2, curve: &[[f64; 2]], right: &[[f64; 2]], peaks: PeakHold, active: bool) {
     let c = colors(ui, active);
     let (rect, painter) = frame(ui, size, "Kennlinie (Eingang → Ausgang)", &c);
