@@ -8,18 +8,20 @@ Ein Preset fasst alle Klangeinstellungen unter einem Namen zusammen: Vorstufe, E
 
 Es sind **Annäherungen an Bauarten**, keine Nachbildungen bestimmter Geräte. Die Werte sind Schätzungen; der Klang wurde nicht gegen echte Geräte geprüft.
 
-| Preset | Idee |
-|---|---|
-| Start-Preset (Willkommen!) | ECC83 zwei Stufen, EL34 Gegentakt, Regalbox, Mix 80 %, Vorstufe +4 dB über Standard |
-| Eintakt-Hi-Fi (Klasse A) | Eintakt, wenig Gegenkopplung, Übertrager mit Vormagnetisierung, Röhrengleichrichter |
-| Gegentakt-Hi-Fi (Williamson-Art) | Gegentakt mit Differenz-Phasenumkehr, kräftige Gegenkopplung |
-| Gegentakt Klasse AB (Hi-Fi der 1960er) | niedriger Ruhestrom, Röhrengleichrichter (Einbruch bei Lautstärke), 10 dB Gegenkopplung |
-| Gitarren-Combo-Art | Gegentakt ohne Gegenkopplung, mehr Brummen und Mikrofonie |
-| Kleines Röhrenradio | kleine Übertrager, Breitbänder |
-| Röhrenvorstufe, sauber | Vorstufe vor einer Transistor-Endstufe |
-| Warm und gesättigt | Eintakt, stark angefahren |
-| Gealterter Hi-Fi-Verstärker | Alter, mehr Streuung |
-| Neutral (kaum Färbung) | Kontrollpunkt, Brummen und Rauschen aus |
+| Preset | Vorstufe, Endstufe, Lautsprecher | Besonderheiten (Streuung / Alter / Brummen) |
+|---|---|---|
+| Start-Preset (Willkommen!) | ECC83 zwei Stufen, EL34 Gegentakt, Regalbox 8 Ω | Mix 80 %, Vorstufe +4 dB über Standard |
+| Eintakt-Hi-Fi (Klasse A) | ECC82, EL34 Eintakt, Breitbänder 8 Ω | 40 % / 20 % / −76 dBFS |
+| Gegentakt-Hi-Fi (Williamson-Art) | ECC83 zwei Stufen, EL34 Gegentakt (Übertrager), Zweiwege-Standbox 4 Ω | 30 % / 10 % / −84 dBFS |
+| Gegentakt Klasse AB (Hi-Fi der 1960er) | ECC83 zwei Stufen, EL34 Klasse AB, Zweiwege-Standbox 4 Ω | 10 dB Gegenkopplung, Röhrengleichrichter (Einbruch bei Lautstärke) |
+| Gitarren-Combo-Art | ECC83 eine Stufe, EL34 Klasse AB, Breitbänder 8 Ω | ohne Gegenkopplung, Mikrofonie 60 %, 70 % / 50 % / −66 dBFS |
+| Kleines Röhrenradio | ECC81, Übertrager klein, Breitbänder 8 Ω | 60 % / 60 % / −60 dBFS, Mikrofonie 50 % |
+| Röhrenvorstufe, sauber (vor Transistor-Endstufe) | ECC83 zwei Stufen, Direkt, ideale Last | Lautsprecher-Mix 0 %, −90 dBFS |
+| Warm und gesättigt (Eintakt, stark angefahren) | ECC83 eine Stufe, EL34 Eintakt, Regalbox 8 Ω | ohne Gegenkopplung, hoher Pegel |
+| Gealterter Hi-Fi-Verstärker | ECC83 zwei Stufen, EL34 Gegentakt (Übertrager), Regalbox 8 Ω | 90 % / 80 % / −62 dBFS, Mikrofonie 70 % |
+| Neutral (kaum Färbung) | ECC83 Kathodenfolger, Direkt, ideale Last | Streuung und Alter 0, Brummen und Rauschen aus; Kontrollpunkt |
+
+(Streuung / Alter als Anteil des Reglers, Brummen als Pegel. „Gegenkopplung“ ohne Angabe heißt: Wert der gewählten Endstufe.)
 
 Prüfung: Alle nennen nur vorhandene Bausteine und Kabel; jedes lädt und setzt seine Werte (Test im Player); alle laufen stabil mit Musiksignal (Ausgang endlich, Spitzen nicht über dem Eingang, Pegel −3,4 bis +0,1 dB gegenüber dem Eingang dank Lautheitsabgleich). **Nicht geprüft: Klang.**
 
