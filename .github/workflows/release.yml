@@ -19,10 +19,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest, name: macos-arm64 }
+          - { os: macos-latest, name: macos-arm64, optional: true }
           - { os: ubuntu-latest, name: linux-x86_64 }
           - { os: windows-latest, name: windows-x86_64 }
     runs-on: ${{ matrix.os }}
+    # Der Mac-Job ist optional: bei Ausfall des Mac-Runners (mehrfach nach 15 Minuten abgebrochen) bleibt der Lauf grün;
+    # das Mac-Paket baut man dann lokal (scripts/bundle_macos.sh) und lädt es von Hand ans Release.
+    continue-on-error: ${{ matrix.optional == true }}
+    timeout-minutes: 40
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
