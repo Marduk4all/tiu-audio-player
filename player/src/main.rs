@@ -605,6 +605,7 @@ impl App {
     fn apply_settings(&mut self, v: &Values) {
         let Ok(engine) = &self.engine else { return };
         if let Some(x) = v.num("oversampling") { engine.set_oversampling(x as usize); }
+        if let Some(x) = v.flag("out_limiter") { engine.set_out_limiter(x); }
         if let Some(x) = v.num("mains_hz") { self.mains_hz = (x as f32).clamp(40.0, 70.0); }
         if let Some(x) = v.num("integration_s") { self.integration_s = x.clamp(0.05, 10.0); }
         if let Some(x) = v.num("abx_trials") { self.abx_trials = (x as usize).clamp(4, 100); }
@@ -883,6 +884,7 @@ impl App {
         pairs.push(("lang", i18n::key(i18n::get()).to_string()));
         pairs.extend([
             ("oversampling", engine.oversampling().to_string()),
+            ("out_limiter", engine.out_limiter().to_string()),
             ("mains_hz", self.mains_hz.to_string()),
             ("integration_s", self.integration_s.to_string()),
             ("abx_trials", self.abx_trials.to_string()),
@@ -1028,6 +1030,21 @@ impl App {
                                  The computer's activity monitor shows other numbers: it shows the whole player including its window, and the total load is an average over all cores.\n\
                                  More load comes from: push-pull output stage, strong feedback, two preamp stages and 8× oversampling (Details, Calculation accuracy). “CPU – %”: nothing playing right now.")
                             );
+                        // Warnlampe des Ausgangs-Limiters: leuchtet rot, solange er eingreift (und 1,5 s danach).
+                        let (on, hit) = (engine.out_limiter(), engine.limiter_active(1500));
+                        let (fill, text_color) = match (on, hit) {
+                            (true, Some(_)) => (player::theme::ERROR, egui::Color32::WHITE),
+                            (true, None) => (ui.visuals().widgets.inactive.weak_bg_fill, ui.visuals().weak_text_color()),
+                            (false, _) => (ui.visuals().widgets.inactive.weak_bg_fill, ui.visuals().weak_text_color().gamma_multiply(0.5)),
+                        };
+                        let label = match hit { Some(db) if on => format!("LIMIT {:.1} dB", db), _ => "LIMIT".to_string() };
+                        let tip = match (on, hit) {
+                            (true, Some(db)) => tf!("Warnung: Der Ausgangs-Limiter greift ein (bis zu {db:.1} dB Absenkung). Das Signal wäre sonst über die digitale Vollaussteuerung hinaus gegangen und hätte verzerrt. Pegel senken (Aussteuerung, Pegelsteller) oder die Lautstärke der Quelle prüfen.", "Warning: the output limiter is working (up to {db:.1} dB of reduction). Without it the signal would have gone past digital full scale and distorted. Lower the level (drive, level control) or check the source level."),
+                            (true, None) => t("Ausgangs-Limiter (True Peak, −0,5 dBTP): greift gerade nicht ein. Leuchtet rot, sobald er das Signal absenken muss.", "Output limiter (true peak, −0.5 dBTP): not working at the moment. Lights up red as soon as it has to reduce the signal.").to_string(),
+                            (false, _) => t("Ausgangs-Limiter ist ausgeschaltet (Feinheiten, Ausgang). Das Signal kann übersteuern.", "Output limiter is switched off (Details, Output). The signal can clip.").to_string(),
+                        };
+                        ui.add_sized([86.0, 24.0], egui::Button::new(egui::RichText::new(label).color(text_color).monospace().size(12.0)).fill(fill).sense(egui::Sense::hover()))
+                            .on_hover_text(tip);
                     }
                 }); }
                 // Rechts
@@ -2213,6 +2230,18 @@ impl App {
         if let Some(avg) = self.meter.level_db() {
             hint(ui, &tf!("Spitzenpegel {avg:.1} dBFS", "Peak level {avg:.1} dBFS"));
         }
+
+        ui.separator();
+        player::theme::heading(ui, t("Ausgang", "Output"));
+        let mut limiter = engine.out_limiter();
+        if ui
+            .checkbox(&mut limiter, t("True-Peak-Limiter (−0,5 dBTP)", "True-peak limiter (−0.5 dBTP)"))
+            .on_hover_text(t("Letzte Stufe vor der Soundkarte. Hält auch die Spitzen zwischen den Abtastwerten unter −0,5 dB, sodass nichts digital übersteuert. Die Lampe oben leuchtet rot, wenn er eingreift. Verzögert den Ton um etwa 5 ms.", "Last stage before the sound card. Keeps even the peaks between the samples below −0.5 dB so that nothing clips digitally. The lamp at the top turns red when it works. Delays the sound by about 5 ms."))
+            .changed()
+        {
+            engine.set_out_limiter(limiter);
+        }
+        hint(ui, t("Bei normalen Pegeln ohne Wirkung. Nur ausschalten, um das ungebremste Signal zu hören oder zu messen.", "No effect at normal levels. Switch off only to hear or measure the unrestrained signal."));
     }
 
     fn tab_test(&mut self, ui: &mut egui::Ui) {

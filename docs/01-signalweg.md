@@ -153,3 +153,7 @@ Alle Toleranzen hängen am Regler „Bauteilstreuung“ (0 bis 100 %). Bei 100 %
 ## 1.13  Lautheitsabgleich und Bypass
 
 Röhrenmodell und Bypass werden auf gleiche Lautheit abgeglichen (Abgleich bei −20 dBFS über die ganze Kette). Sonst gewinnt im Vergleich fast immer das Lautere. Der Bypass läuft mit Überblendung und Verzögerungsausgleich (48 Abtastwerte) und ist deshalb ohne Knacken umschaltbar.
+
+## 1.14  Ausgangs-Limiter (True Peak)
+
+Hinter beiden Strecken sitzt als letzte Stufe ein True-Peak-Limiter, damit nichts digital übersteuert, auch nicht durch ein falsch gewähltes Preset. Er stammt aus dem TIU Audio Leveler: Die Spitzen zwischen den Abtastwerten werden mit 8-facher Interpolation erkannt, der Gain sinkt mit 5 ms Vorausschau schon vor der Spitze, die Freigabe dauert 100 ms. Die Grenze liegt bei −0,5 dBTP; bei normalen Pegeln greift er nicht ein. Die Stufe verzögert den Ton um etwa 5 ms (auch ausgeschaltet, damit sich beim Umschalten nichts verschiebt). Greift der Limiter um mindestens 0,1 dB ein, leuchtet oben neben der CPU-Anzeige die Lampe „LIMIT“ rot (1,5 s Haltezeit, mit der größten Absenkung in dB). Ausschalten lässt er sich in den Feinheiten unter „Ausgang“, etwa um das ungebremste Signal zu messen.

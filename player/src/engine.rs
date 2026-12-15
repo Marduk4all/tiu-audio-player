@@ -8,6 +8,7 @@
 //! Der Puffer ist absichtlich klein (ca. 200 ms), damit später Regler des
 //! Röhrenmodells schnell hörbar wirken.
 
+use crate::truepeak::{TruePeakLimiter, WARN_REDUCTION_DB};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -95,6 +96,12 @@ struct Shared {
     tube_stage_db: AtomicU32,
     /// Mischung vor/nach der Lautsprecherkurve (0 bis 1, als f32-Bits).
     speaker_mix: AtomicU32,
+    /// Ausgangs-Limiter (True Peak) eingeschaltet.
+    out_limiter: AtomicBool,
+    /// Zeitstempel (ms) des letzten hörbaren Eingriffs des Limiters, 0 = noch nie.
+    limit_stamp: AtomicU32,
+    /// Größte Absenkung des Limiters in dB seit dem letzten Abholen (f32-Bits, nicht negativ).
+    limit_db: AtomicU32,
     /// Größte positive und negative Eingangsspitze seit dem letzten Abholen (f32-Bits, nicht negativ).
     peak_pos: AtomicU32,
     peak_neg: AtomicU32,
@@ -121,6 +128,8 @@ struct Dsp {
     shared: Arc<Shared>,
     scratch: Vec<f32>,
     scratch_new: Vec<f32>,
+    /// Letzte Stufe: True-Peak-Limiter vor der Soundkarte.
+    limiter: TruePeakLimiter,
     fade_pos: usize,
     fade_len: usize,
     rate: u32,
@@ -277,6 +286,7 @@ impl Dsp {
             shared,
             scratch: Vec::new(),
             scratch_new: Vec::new(),
+            limiter: TruePeakLimiter::new(sample_rate),
             fade_pos: 0,
             fade_len: (sample_rate as usize / 50).max(64), // 20 ms
             rate: sample_rate,
@@ -344,6 +354,9 @@ impl Dsp {
             tube_drive_db: AtomicU32::new(drive_db.to_bits()),
             tube_stage_db: AtomicU32::new(0.0f32.to_bits()),
             speaker_mix: AtomicU32::new(1.0f32.to_bits()),
+            out_limiter: AtomicBool::new(true),
+            limit_stamp: AtomicU32::new(0),
+            limit_db: AtomicU32::new(0),
             peak_pos: AtomicU32::new(0),
             peak_neg: AtomicU32::new(0),
             consumed: AtomicU64::new(0),
@@ -367,6 +380,7 @@ impl Dsp {
     /// Neuer Titel mit leerem Puffer: Filterzustände löschen.
     fn reset(&mut self) {
         self.phono.reset();
+        self.limiter.reset();
         self.model.reset();
         if let Some(m) = self.incoming.as_mut() {
             m.reset();
@@ -565,6 +579,13 @@ impl Dsp {
                 }
             }
         }
+        // Letzte Stufe: True-Peak-Limiter. Er läuft auch bei ausgeschalteten Strecken (Schutz vor Übersteuern).
+        let limit_on = self.shared.out_limiter.load(Ordering::Relaxed);
+        let reduction = self.limiter.process(&mut self.scratch, limit_on);
+        if reduction >= WARN_REDUCTION_DB {
+            self.shared.limit_stamp.store(Self::now_ms().max(1), Ordering::Relaxed);
+            self.shared.limit_db.fetch_max(reduction.to_bits(), Ordering::Relaxed);
+        }
         // Rechenlast: Rechenzeit dieses Blocks durch seine Audiodauer, geglättet über etwa eine Sekunde Audio
         let audio_s = (input.len() / 2) as f64 / self.rate as f64;
         if audio_s > 0.0 {
@@ -650,6 +671,9 @@ impl Engine {
             tube_drive_db: AtomicU32::new(0.0f32.to_bits()),
             tube_stage_db: AtomicU32::new(0.0f32.to_bits()),
             speaker_mix: AtomicU32::new(1.0f32.to_bits()),
+            out_limiter: AtomicBool::new(true),
+            limit_stamp: AtomicU32::new(0),
+            limit_db: AtomicU32::new(0),
             peak_pos: AtomicU32::new(0),
             peak_neg: AtomicU32::new(0),
             consumed: AtomicU64::new(0),
@@ -771,6 +795,29 @@ impl Engine {
     pub fn cpu_load_percent(&self) -> Option<f32> {
         let age = Dsp::now_ms().wrapping_sub(self.shared.cpu_stamp.load(Ordering::Relaxed));
         (age < 1500 && self.shared.cpu_stamp.load(Ordering::Relaxed) != 0).then(|| f32::from_bits(self.shared.cpu_load.load(Ordering::Relaxed)) * 100.0)
+    }
+
+    /// Ausgangs-Limiter (True Peak) ein- oder ausschalten.
+    pub fn set_out_limiter(&self, on: bool) {
+        self.shared.out_limiter.store(on, Ordering::Relaxed);
+    }
+
+    pub fn out_limiter(&self) -> bool {
+        self.shared.out_limiter.load(Ordering::Relaxed)
+    }
+
+    /// Hat der Ausgangs-Limiter in den letzten `hold_ms` Millisekunden hörbar abgesenkt? Liefert die größte Absenkung
+    /// in dB seit dem letzten Abholen (für die Anzeige).
+    pub fn limiter_active(&self, hold_ms: u32) -> Option<f32> {
+        let stamp = self.shared.limit_stamp.load(Ordering::Relaxed);
+        let recent = stamp != 0 && Dsp::now_ms().wrapping_sub(stamp) < hold_ms;
+        let db = f32::from_bits(self.shared.limit_db.load(Ordering::Relaxed));
+        if recent {
+            Some(db)
+        } else {
+            self.shared.limit_db.store(0, Ordering::Relaxed);
+            None
+        }
     }
 
     /// Größte positive und negative Eingangsspitze (Betrag, linear) seit dem letzten Aufruf.
@@ -1746,8 +1793,31 @@ mod tests {
             out.extend_from_slice(dsp.process_chunk(block));
         }
         let latency = dsp.phono.latency_samples();
-        let shift = (0..400).find(|&k| out[2 * k..2 * k + 2000] == input[..2000]).expect("verzögerte Kopie");
+        let shift = (0..800).find(|&k| out[2 * k..2 * k + 2000] == input[..2000]).expect("verzögerte Kopie");
         assert!(shift >= latency, "Verzögerung {shift} Frames, Phonostrecke allein {latency}");
+    }
+
+    /// Der Ausgangs-Limiter hält die Ausgabe unter der Grenze und meldet seinen Eingriff für die Warnlampe.
+    #[test]
+    fn the_output_limiter_catches_overs_and_raises_the_warning() {
+        let (mut dsp, _tx) = Dsp::with(48000, true, 0.0);
+        let loud: Vec<f32> = (0..9600).flat_map(|i| { let x = (i as f32 * 0.2).sin() * 1.8; [x, x] }).collect();
+        let mut peak = 0f32;
+        for block in loud.chunks(960) {
+            peak = dsp.process_chunk(block).iter().fold(peak, |a, v| a.max(v.abs()));
+        }
+        assert!(peak < 1.0, "Ausgabespitze {peak}");
+        assert_ne!(dsp.shared.limit_stamp.load(Ordering::Relaxed), 0, "Lampe nicht gesetzt");
+        assert!(f32::from_bits(dsp.shared.limit_db.load(Ordering::Relaxed)) > 3.0);
+        // Ausgeschaltet: keine Absenkung, die Spitze bleibt.
+        let (mut dsp, _tx) = Dsp::with(48000, true, 0.0);
+        dsp.shared.out_limiter.store(false, Ordering::Relaxed);
+        let mut peak = 0f32;
+        for block in loud.chunks(960) {
+            peak = dsp.process_chunk(block).iter().fold(peak, |a, v| a.max(v.abs()));
+        }
+        assert!(peak > 1.7, "Spitze ohne Limiter {peak}");
+        assert_eq!(dsp.shared.limit_stamp.load(Ordering::Relaxed), 0);
     }
 
     /// Mit der Phonostrecke an und einem Tonabnehmer mit Resonanz klingt es anders; im Bypass nicht.
