@@ -1,6 +1,6 @@
 # TIU Audio Player – Dokumentation
 
-Der TIU Audio Player spielt Musik über ein Modell eines Röhrenverstärkers. Diese Dokumentation beschreibt vor allem den **simulierten Signalweg**: was gerechnet wird, nach welchen Formeln, mit welchen Werten, was gemessen wurde und was bewusst fehlt.
+Der TIU Audio Player spielt Musik über ein Modell einer Schallplatte (optional) und eines Röhrenverstärkers. Diese Dokumentation beschreibt vor allem den **simulierten Signalweg**: was gerechnet wird, nach welchen Formeln, mit welchen Werten, was gemessen wurde und was bewusst fehlt.
 
 | Seite | Inhalt |
 |---|---|
@@ -9,6 +9,7 @@ Der TIU Audio Player spielt Musik über ein Modell eines Röhrenverstärkers. Di
 | [3  Bedienung](03-bedienung.md) | Oberfläche, Reiter, Regler, Hörtest |
 | [4  Klang-Presets](04-presets.md) | Mitgelieferte und eigene Presets, Dateiformat |
 | [5  Technik und Tests](05-technik.md) | Architektur, Bauen, Kommandozeilenwerkzeug, Testabdeckung |
-| [6  Grenzen und Ausblick](06-grenzen.md) | Was nicht stimmt oder fehlt, geplante Phono-Strecke |
+| [6  Grenzen und Ausblick](06-grenzen.md) | Was nicht stimmt oder fehlt |
+| [7  Phono-Strecke](07-phono.md) | Die Schallplatte vor der Röhre: Mastering, Rille, Tonabnehmer, Störungen, Bedienung, Grenzen |
 
 **Ehrlicher Stand vorweg:** Das Modell ist ein Prototyp. Viele Bauteilwerte sind Schätzungen nach typischen Datenblattwerten und nicht gegen Messungen an echten Geräten geprüft. Die Tests prüfen, dass das Modell das tut, was die Formeln sagen, nicht dass es genau wie ein bestimmter Verstärker klingt. Die Presets sind Annäherungen an Bauarten, keine Nachbildungen bestimmter Geräte.

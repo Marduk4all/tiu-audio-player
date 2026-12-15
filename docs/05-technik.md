@@ -2,7 +2,7 @@
 
 ## 5.1  Architektur
 
-Der Workspace hat zwei Crates: **`tube-dsp`** (reine Rechnung, ohne Ein-/Ausgabe, später auf andere Plattformen übertragbar) und **`player`** (Oberfläche, Dekodierung, Audioausgabe).
+Der Workspace hat drei Crates: **`tube-dsp`** (Röhrenrechnung, ohne Ein-/Ausgabe, später auf andere Plattformen übertragbar), **`phono-dsp`** (Phono-Strecke, hängt von `tube-dsp` ab und nutzt dessen Oversampler, Streuung und Filter) und **`player`** (Oberfläche, Dekodierung, Audioausgabe). Die Phono-Strecke läuft vor der Röhre im selben Audio-Thread.
 
 | Aufgabe | Crate |
 |---|---|

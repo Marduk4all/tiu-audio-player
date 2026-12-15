@@ -54,3 +54,16 @@ Die mitgelieferten liegen im Quellcode unter `player/presets/*.txt`.
 ## 4.3  Eigene Röhren und Schaltungen
 
 Röhren, Vorstufen, Endstufen und Lautsprecher sind Daten (TOML, `tube-dsp/presets/`), keine Programmteile. Eigene Dateien kommen ohne Neukompilieren dazu: Ordner anlegen und den Player mit `TUBE_PRESETS=/Pfad/zum/Ordner` starten. Das Dateiformat steht in [`tube-dsp/presets/README.md`](../tube-dsp/presets/README.md).
+
+## 4.4  Platten-Presets und Gesamt-Presets
+
+Es gibt drei Arten von Presets. Ein **Röhren-Preset** (die zehn oben) setzt nur die Röhrenstrecke, ein **Platten-Preset** nur die Platte, ein **Gesamt-Preset** beide zusammen; welche Schlüssel zu welcher Art gehören, entscheidet das Präfix `phono_`. Die Bauteilstreuung (`tolerance`, `age`, `seed`) gehört zur Röhre und steht deshalb in Gesamt-Presets, nicht in Platten-Presets. Wählst du ein Einzelpreset, steht das Gesamt-Preset auf „(eigene Einstellung)“, und umgekehrt.
+
+| Art | Mitgeliefert | Eigene Presets |
+|---|---|---|
+| Röhre | 10 (siehe oben) | Ordner `presets` |
+| Platte | Platte neutral · Typisches MM-System · Feines MC-System · Alte Pressung, Innenrille · Klirrender Tonabnehmer | Ordner `presets_phono` |
+| Gesamt | Digital pur · Hi-Fi-Anlage der 1960er mit Platte · Warmer Plattenabend · Küchenradio mit alter Platte · Gealterte Anlage | Ordner `presets_total` |
+
+Die Ordner liegen neben `settings.txt`. Ein Platten-Preset enthält Tonabnehmer, Nadel, Plattenposition, Limiter-Schwelle, Bass-mono-Grenze, Last, die Schalter und die Pegel der Störungen (`phono_cart`, `phono_stylus`, `phono_pos`, `phono_limiter`, `phono_bassmono`, `phono_load_ohm`, `phono_load_pf`, `phono_feat_*`, `phono_rumble_db`, `phono_wow_pct`, `phono_crackle_rate`, `phono_noise_db`). Nicht enthalten ist, ob die Platte an ist.
+

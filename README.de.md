@@ -37,13 +37,14 @@ Du wählst einen Ordner mit Musik. Der Player spielt ihn ab und schickt den Klan
 - **Kabel, Weiche und Lautsprecher:** Der Verstärker sieht ein echtes Lastnetzwerk, der Frequenzgang folgt also der Impedanz des Lautsprechers.
 - **Eigenheiten echter Geräte:** Bauteilstreuung (jeder Kanal bekommt etwas andere Teile), Röhrenalter, Aufwärmphase, Heizungsbrummen, Mikrofonie, Brummen und Rauschen.
 - **8-faches Oversampling** als Option, für weniger Aliasing bei harter Übersteuerung.
+- **Phono-Strecke (neu in 0.2):** eine zuschaltbare Schallplatte vor der Röhre: Mastering-Limiter, Bass mono, Schneidkennlinie, Abtastverzerrung der Nadel, Tonabnehmer (MM und MC, mit Last und Kabel), Übersprechen, RIAA-Entzerrung und auf Wunsch Rumpeln, Gleichlauf (Wow und Flutter), Knistern und Rillenrauschen. Eigene Schalter, Presets und eine Grafik der Kanaltrennung, getrennt von der Röhrenseite.
 
 ## Hören, dann prüfen
 
-- **Röhrenklang an/aus** mit abgeglichener Lautheit, damit nicht automatisch die lautere Fassung gewinnt.
-- **Blindtest (ABX):** A ist ohne, B mit Röhrenmodell, X ist zufällig eines von beiden. Nach deinen Durchgängen sagt der Player, ob du besser als Raten warst.
+- **Platte, Röhrenklang und Bypass:** Platte und Röhre lassen sich getrennt ein- und ausschalten, oder beide zusammen mit **Bypass**, mit abgeglichener Lautheit, damit nicht automatisch die lautere Fassung gewinnt.
+- **Blindtest (ABX):** Du wählst, ob Platte, Röhre oder beide verglichen werden. A ist ohne, B mit, X ist zufällig eines von beiden. Nach deinen Durchgängen sagt der Player, ob du besser als Raten warst.
 - **Live-Grafiken:** Kennlinie, Frequenzgang und die Oberwellen H2 bis H9 mit Gesamtklirr.
-- **Presets:** zehn mitgelieferte Klang-Presets für bekannte Bauarten (Eintakt Klasse A, Gegentakt nach Williamson-Art, Klasse-AB-Hi-Fi der 1960er, Gitarren-Combo-Art, kleines Röhrenradio, saubere Röhrenvorstufe, warm und gesättigt, gealtert, neutral) und eigene, als Textdateien gespeichert.
+- **Presets:** getrennte Presets für die Röhre (zehn) und die Platte (fünf), dazu **Gesamt-Presets**, die beide zugleich setzen (fünf). Die zehn Röhren-Presets sind mitgelieferte Klang-Presets für bekannte Bauarten (Eintakt Klasse A, Gegentakt nach Williamson-Art, Klasse-AB-Hi-Fi der 1960er, Gitarren-Combo-Art, kleines Röhrenradio, saubere Röhrenvorstufe, warm und gesättigt, gealtert, neutral) und eigene, als Textdateien gespeichert.
 
 <p align="center">
   <img src="docs/images/gui-details-de.png" width="420" alt="Reiter Feinheiten: jede Eigenheit echter Geräte als eigener Schalter, in der Reihenfolge des Signals">
@@ -76,13 +77,14 @@ Ordner öffnen (oder ins Fenster ziehen), einen Titel anklicken und **Röhrenkla
 | [Bedienung](docs/03-bedienung.md) | Fenster, Reiter, Regler, Blindtest |
 | [Presets](docs/04-presets.md) | Mitgelieferte und eigene Klang-Presets, Dateiformat |
 | [Technik und Tests](docs/05-technik.md) | Architektur, Bauen, Kommandozeilenwerkzeug |
-| [Grenzen und Ausblick](docs/06-grenzen.md) | Was fehlt, geplante Phono-Strecke |
+| [Grenzen und Ausblick](docs/06-grenzen.md) | Was fehlt |
+| [Phono-Strecke](docs/07-phono.md) | Die Platte vor der Röhre: Mastering, Rille, Tonabnehmer, Störungen |
 
 Den vollständigen Entwicklungsverlauf mit allen Messwerten enthält [PLAN.md](PLAN.md).
 
 ## Ausblick
 
-Geplant ist eine simulierte **Phono-Strecke** (Tonabnehmer, RIAA-Entzerrung, Phono-Vorverstärker) vor der Röhrenvorstufe. Die Builds für Linux und Windows sind in der CI vorbereitet, aber noch nicht getestet.
+Noch nicht gebaut: Tonarmresonanz, MC-Übertrager, eine Phono-Vorstufe aus Bauteilen (Röhre oder Transistor) und Springen der Nadel. Die Builds für Linux und Windows sind in der CI vorbereitet, aber noch nicht getestet.
 
 ## Lizenz
 

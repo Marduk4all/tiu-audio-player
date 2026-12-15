@@ -37,13 +37,14 @@ You pick a folder of music. The player plays it and, if you like, runs the sound
 - **Cable, crossover and speaker:** the amplifier sees a real load network, so the frequency response follows the speaker impedance.
 - **Imperfections:** component tolerance (each channel gets slightly different parts), tube ageing, warm-up, heater hum, microphonics, hum and noise.
 - **8× oversampling** as an option, for less aliasing at hard overdrive.
+- **Vinyl chain (new in 0.2):** an optional record in front of the tube: mastering limiter, bass mono, cutting curve, stylus tracing distortion, cartridge (MM and MC, with load and cable), channel crosstalk, RIAA equalisation and, if you like, rumble, wow and flutter, crackle and groove noise. Own switches, presets and a graph of channel separation, separate from the tube side.
 
 ## Hear it, then check it
 
-- **Tube sound on/off** with matched loudness, so the louder version does not win by default.
-- **Blind test (ABX):** A is without, B is with the tube model, X is one of them at random. After your rounds the player tells you whether you did better than guessing.
+- **Vinyl, tube sound and bypass:** vinyl and tube can be switched on and off separately, or both at once with **Bypass**, with matched loudness, so the louder version does not win by default.
+- **Blind test (ABX):** you choose to compare vinyl, tube or both. A is without, B is with, X is one of them at random. After your rounds the player tells you whether you did better than guessing.
 - **Live graphs:** transfer curve, frequency response and the harmonics H2 to H9 with total distortion.
-- **Presets:** ten built-in sound presets for well-known amplifier designs (single-ended Class A, Williamson-style push-pull, 1960s class AB hi-fi, guitar-combo style, small tube radio, clean tube preamp, warm and saturated, aged, neutral) and your own, saved as text files.
+- **Presets:** separate presets for the tube side (ten) and the vinyl side (five), plus **overall presets** that set both at once (five). The ten tube presets are built-in sound presets for well-known amplifier designs (single-ended Class A, Williamson-style push-pull, 1960s class AB hi-fi, guitar-combo style, small tube radio, clean tube preamp, warm and saturated, aged, neutral) and your own, saved as text files.
 
 <p align="center">
   <img src="docs/images/gui-details-en.png" width="420" alt="The Details tab: every quirk of real devices as its own switch, in signal order">
@@ -65,7 +66,7 @@ cargo run --release -p player
 scripts/bundle_macos.sh      # macOS app in dist/
 ```
 
-Open a folder (or drop it into the window), click a track, and switch **Tube sound** on and off. Formats: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF. The interface is in English or German, chosen from the system language and switchable with the flags at the top.
+Open a folder (or drop it into the window), click a track, and switch **Vinyl Stage** and **Tube Stage** on and off. Formats: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF. The interface is in English or German, chosen from the system language and switchable with the flags at the top.
 
 ## Documentation
 
@@ -76,13 +77,14 @@ Open a folder (or drop it into the window), click a track, and switch **Tube sou
 | [Usage](docs/03-bedienung.md) | Window, tabs, controls, blind test |
 | [Presets](docs/04-presets.md) | Built-in and own sound presets, file format |
 | [Technology and tests](docs/05-technik.md) | Architecture, build, command-line tool |
-| [Limits and outlook](docs/06-grenzen.md) | What is missing, planned phono stage |
+| [Limits and outlook](docs/06-grenzen.md) | What is missing |
+| [Vinyl chain](docs/07-phono.md) | The record in front of the tube: mastering, groove, cartridge, disturbances |
 
 The documentation is written in German. The full development log with all measurements is in [PLAN.md](PLAN.md).
 
 ## Roadmap
 
-A simulated **phono stage** (cartridge, RIAA equalisation, phono preamp) in front of the tube preamp is planned. Linux and Windows builds are prepared in CI but not yet tested.
+Not built yet: tonearm resonance, an MC step-up transformer, a phono preamp from parts (tube or transistor) and mistracking of the stylus. Linux and Windows builds are prepared in CI but not yet tested.
 
 ## License
 

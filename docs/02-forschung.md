@@ -50,3 +50,22 @@ Abgeleitet aus den Quellen (nicht als Ganzes belegt):
 - Wer einen Unterschied hört, sollte ihn im Hörtest bestätigen. Der Test sagt, ob man besser als Raten war (einseitiger Binomialtest; 12 von 16 reichen für p unter 5 %).
 - Der Lautheitsabgleich ist Pflicht: Sonst entscheidet die Lautstärke.
 - Es fehlen Referenzmessungen an echten Geräten. Ohne sie bleibt „klingt richtig“ eine Hörmeinung (siehe [Grenzen](06-grenzen.md)).
+
+## 2.x  Platte: was die Forschung sagt, und was nicht
+
+Für die Phono-Strecke ([Kapitel 7](07-phono.md)) wurde eine Literaturliste ausgewertet. Auch hier gilt: Die Quellen belegen meist die **Größenordnung** einer Wirkung, nicht die Zahlen, die im Modell stehen. Gesehen wurden nur die genannten Texte und Zusammenfassungen, keine Vollfassungen der AES-Arbeiten.
+
+| Aussage | Quelle (Kurzfassung) | Wo im Modell |
+|---|---|---|
+| Abtastverzerrung durch die Nadelgeometrie, wächst mit Frequenz, Pegel und Richtung Innenrille | Jovanovic 2023 (Tracing Distortion) | Abtastverzerrung, Plattenposition, Nadelform |
+| Tonabnehmer klirren, vor allem zweite Oberwelle, im Mittel etwa 1 % | Hi-Fi World (Messungen) | Klirr des Tonabnehmers, Standardwerte |
+| Manche Systeme zeigen ungerade Oberwellen oberhalb von etwa 10 cm/s | Stereophile (Decca) | Tonabnehmer „MM, ungerade Oberwellen“ |
+| Tonabnehmer als LCR-Netz, Frequenzgang hängt von Last und Kabel ab | Elliott; audioXpress | Resonanz mit Last, Abschluss |
+| Beim MC hat die Last praktisch keinen Einfluss auf den Frequenzgang | Stereophile | MC-Typen, Lastregler |
+| Schallplatte: etwa 70 dB Dynamik, Kanaltrennung höchstens etwa 30 dB | phys.org | Rillenrauschen, Limiter, Übersprechen |
+| Beim Schneiden begrenzen Limiter und Mono-Bass; der senkrechte Schneidwinkel begrenzt den Pegel | Sound on Sound; Frayne und Davis; Bastiaans (10° gleich −3 dB) | Limiter, Bass mono, Vertikalbegrenzung |
+| Eine Schleife durch CD-Qualität (16 Bit, 44,1 kHz) war in Blindtests nicht hörbar | Meyer und Moran | Hörtest (Platte und Röhre getrennt prüfbar) |
+| RIAA-Entzerrung | keine belastbare Hörstudie gefunden | Bauteiltoleranz als einziger Einfluss |
+
+**Offen:** Ob die Eigenheiten der Platte hörbar sind, sagen diese Quellen nicht; dafür gibt es den Hörtest. Pegel und Frequenzverläufe von Rumpeln, Gleichlauf, Knistern, Rauschen und Übersprechen sind Annahmen.
+

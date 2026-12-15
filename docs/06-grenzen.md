@@ -11,9 +11,9 @@
 - **Plattformen:** Gebaut und getestet nur unter macOS. Linux und Windows sind in der CI vorbereitet, aber nicht geprüft. Die Mac-App ist nur ad hoc signiert (erster Start: Rechtsklick, „Öffnen“).
 - **Oberfläche:** Hörbarkeit und Aussehen wurden vom Projektinhaber geprüft; automatisiert getestet sind Logik und Layout-Stabilität.
 
-## 6.2  Ausblick: Phono-Strecke
+## 6.2  Phono-Strecke
 
-Geplant ist eine simulierte **Phono-Strecke** vor der Röhrenvorstufe: Tonabnehmer (Quellimpedanz, Induktivität), RIAA-Entzerrung und Phono-Vorverstärker. Das Symbol (Schallplatte mit Tonarm) ist schon darauf ausgelegt. Der Quellwiderstand und das Eingangsnetzwerk (Feinheiten, Abschnitt 1) sind die Stelle, an der sie ansetzt. Diese Funktion ist **nicht gebaut**; Umfang und Messkriterien werden vorab festgelegt, wie bei den anderen Bausteinen.
+Die Phono-Strecke ist gebaut ([Kapitel 7](07-phono.md), dort auch ihre Grenzen). Wie bei der Röhre sind Pegel, Kennwerte und Verläufe Annahmen; belegt ist meist nur die Größenordnung (Quellen in [Forschung](02-forschung.md)). Noch nicht gebaut: Tonarmresonanz, MC-Übertrager, eine Phono-Vorstufe aus Bauteilen (Röhre oder Transistor), Mistracking. Die Oberfläche der Phono-Strecke wurde automatisiert nur auf Logik getestet.
 
 ## 6.3  Weitere offene Punkte
 
