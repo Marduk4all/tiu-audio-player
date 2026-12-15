@@ -96,6 +96,8 @@ struct Shared {
     tube_stage_db: AtomicU32,
     /// Mischung vor/nach der Lautsprecherkurve (0 bis 1, als f32-Bits).
     speaker_mix: AtomicU32,
+    /// Feste Reserve am Ausgang in dB (≤ 0, als f32-Bits); gilt für alles, auch für den Bypass.
+    out_trim_db: AtomicU32,
     /// Ausgangs-Limiter (True Peak) eingeschaltet.
     out_limiter: AtomicBool,
     /// Zeitstempel (ms) des letzten hörbaren Eingriffs des Limiters, 0 = noch nie.
@@ -130,6 +132,8 @@ struct Dsp {
     scratch_new: Vec<f32>,
     /// Letzte Stufe: True-Peak-Limiter vor der Soundkarte.
     limiter: TruePeakLimiter,
+    /// Zuletzt angewendeter Ausgangsgain (linear), wird weich auf den Sollwert geführt.
+    trim_gain: f32,
     fade_pos: usize,
     fade_len: usize,
     rate: u32,
@@ -243,6 +247,7 @@ fn apply_interference(m: &mut TubeModel, v: [f32; 3]) {
 
 impl Dsp {
     fn new(sample_rate: u32, shared: Arc<Shared>, mut model: TubeModel, models: Receiver<Box<TubeModel>>) -> Self {
+        let shared_trim_bits = shared.out_trim_db.load(Ordering::Relaxed);
         let bypass = shared.tube_bypass.load(Ordering::Relaxed);
         let drive_db = f32::from_bits(shared.tube_drive_db.load(Ordering::Relaxed));
         let stage_db = f32::from_bits(shared.tube_stage_db.load(Ordering::Relaxed));
@@ -287,6 +292,7 @@ impl Dsp {
             scratch: Vec::new(),
             scratch_new: Vec::new(),
             limiter: TruePeakLimiter::new(sample_rate),
+            trim_gain: 10f32.powf(f32::from_bits(shared_trim_bits) / 20.0),
             fade_pos: 0,
             fade_len: (sample_rate as usize / 50).max(64), // 20 ms
             rate: sample_rate,
@@ -354,6 +360,7 @@ impl Dsp {
             tube_drive_db: AtomicU32::new(drive_db.to_bits()),
             tube_stage_db: AtomicU32::new(0.0f32.to_bits()),
             speaker_mix: AtomicU32::new(1.0f32.to_bits()),
+            out_trim_db: AtomicU32::new(0.0f32.to_bits()),
             out_limiter: AtomicBool::new(true),
             limit_stamp: AtomicU32::new(0),
             limit_db: AtomicU32::new(0),
@@ -579,6 +586,16 @@ impl Dsp {
                 }
             }
         }
+        // Feste Reserve am Ausgang: derselbe Gain für Platte, Röhre und Bypass, damit A/B bei gleicher Lautstärke geht.
+        let target = 10f32.powf(f32::from_bits(self.shared.out_trim_db.load(Ordering::Relaxed)) / 20.0);
+        let frames = (self.scratch.len() / 2).max(1);
+        let step = (target - self.trim_gain) / frames as f32;
+        for frame in self.scratch.chunks_exact_mut(2) {
+            self.trim_gain += step;
+            frame[0] *= self.trim_gain;
+            frame[1] *= self.trim_gain;
+        }
+        self.trim_gain = target;
         // Letzte Stufe: True-Peak-Limiter. Er läuft auch bei ausgeschalteten Strecken (Schutz vor Übersteuern).
         let limit_on = self.shared.out_limiter.load(Ordering::Relaxed);
         let reduction = self.limiter.process(&mut self.scratch, limit_on);
@@ -599,6 +616,9 @@ impl Dsp {
         &self.scratch
     }
 }
+
+/// Grundeinstellung der festen Reserve am Ausgang.
+pub const DEFAULT_OUT_TRIM_DB: f32 = -3.0;
 
 pub struct Engine {
     // Muss am Leben bleiben; das Stream-Objekt ist nicht `Send`, also bleibt die Engine im GUI-Thread.
@@ -671,6 +691,7 @@ impl Engine {
             tube_drive_db: AtomicU32::new(0.0f32.to_bits()),
             tube_stage_db: AtomicU32::new(0.0f32.to_bits()),
             speaker_mix: AtomicU32::new(1.0f32.to_bits()),
+            out_trim_db: AtomicU32::new(DEFAULT_OUT_TRIM_DB.to_bits()),
             out_limiter: AtomicBool::new(true),
             limit_stamp: AtomicU32::new(0),
             limit_db: AtomicU32::new(0),
@@ -795,6 +816,15 @@ impl Engine {
     pub fn cpu_load_percent(&self) -> Option<f32> {
         let age = Dsp::now_ms().wrapping_sub(self.shared.cpu_stamp.load(Ordering::Relaxed));
         (age < 1500 && self.shared.cpu_stamp.load(Ordering::Relaxed) != 0).then(|| f32::from_bits(self.shared.cpu_load.load(Ordering::Relaxed)) * 100.0)
+    }
+
+    /// Feste Reserve am Ausgang in dB (−12 bis 0).
+    pub fn set_out_trim_db(&self, db: f32) {
+        self.shared.out_trim_db.store(db.clamp(-12.0, 0.0).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn out_trim_db(&self) -> f32 {
+        f32::from_bits(self.shared.out_trim_db.load(Ordering::Relaxed))
     }
 
     /// Ausgangs-Limiter (True Peak) ein- oder ausschalten.
@@ -1818,6 +1848,24 @@ mod tests {
         }
         assert!(peak > 1.7, "Spitze ohne Limiter {peak}");
         assert_eq!(dsp.shared.limit_stamp.load(Ordering::Relaxed), 0);
+    }
+
+    /// Die feste Reserve wirkt gleich auf Bypass und Kette, damit A/B bei gleicher Lautstärke geht.
+    #[test]
+    fn the_output_headroom_applies_the_same_gain_to_everything() {
+        let input: Vec<f32> = (0..9600).flat_map(|i| { let x = (i as f32 * 0.13).sin() * 0.4; [x, x] }).collect();
+        let peak_with = |trim: f32| {
+            let (mut dsp, _tx) = Dsp::with(48000, true, 0.0);
+            dsp.shared.out_trim_db.store(trim.to_bits(), Ordering::Relaxed);
+            dsp.trim_gain = 10f32.powf(trim / 20.0);
+            let mut out = Vec::new();
+            for block in input.chunks(960) {
+                out.extend_from_slice(dsp.process_chunk(block));
+            }
+            out[4000..].iter().fold(0f32, |a, v| a.max(v.abs()))
+        };
+        let ratio = peak_with(-6.0) / peak_with(0.0);
+        assert!((ratio - 0.501).abs() < 0.005, "Verhältnis {ratio}");
     }
 
     /// Mit der Phonostrecke an und einem Tonabnehmer mit Resonanz klingt es anders; im Bypass nicht.

@@ -606,6 +606,7 @@ impl App {
         let Ok(engine) = &self.engine else { return };
         if let Some(x) = v.num("oversampling") { engine.set_oversampling(x as usize); }
         if let Some(x) = v.flag("out_limiter") { engine.set_out_limiter(x); }
+        if let Some(x) = v.num("out_trim_db") { engine.set_out_trim_db(x as f32); }
         if let Some(x) = v.num("mains_hz") { self.mains_hz = (x as f32).clamp(40.0, 70.0); }
         if let Some(x) = v.num("integration_s") { self.integration_s = x.clamp(0.05, 10.0); }
         if let Some(x) = v.num("abx_trials") { self.abx_trials = (x as usize).clamp(4, 100); }
@@ -885,6 +886,7 @@ impl App {
         pairs.extend([
             ("oversampling", engine.oversampling().to_string()),
             ("out_limiter", engine.out_limiter().to_string()),
+            ("out_trim_db", engine.out_trim_db().to_string()),
             ("mains_hz", self.mains_hz.to_string()),
             ("integration_s", self.integration_s.to_string()),
             ("abx_trials", self.abx_trials.to_string()),
@@ -1031,20 +1033,15 @@ impl App {
                                  More load comes from: push-pull output stage, strong feedback, two preamp stages and 8× oversampling (Details, Calculation accuracy). “CPU – %”: nothing playing right now.")
                             );
                         // Warnlampe des Ausgangs-Limiters: leuchtet rot, solange er eingreift (und 1,5 s danach).
-                        let (on, hit) = (engine.out_limiter(), engine.limiter_active(1500));
-                        let (fill, text_color) = match (on, hit) {
-                            (true, Some(_)) => (player::theme::ERROR, egui::Color32::WHITE),
-                            (true, None) => (ui.visuals().widgets.inactive.weak_bg_fill, ui.visuals().weak_text_color()),
-                            (false, _) => (ui.visuals().widgets.inactive.weak_bg_fill, ui.visuals().weak_text_color().gamma_multiply(0.5)),
-                        };
-                        let label = match hit { Some(db) if on => format!("LIMIT {:.1} dB", db), _ => "LIMIT".to_string() };
-                        let tip = match (on, hit) {
-                            (true, Some(db)) => tf!("Warnung: Der Ausgangs-Limiter greift ein (bis zu {db:.1} dB Absenkung). Das Signal wäre sonst über die digitale Vollaussteuerung hinaus gegangen und hätte verzerrt. Pegel senken (Aussteuerung, Pegelsteller) oder die Lautstärke der Quelle prüfen.", "Warning: the output limiter is working (up to {db:.1} dB of reduction). Without it the signal would have gone past digital full scale and distorted. Lower the level (drive, level control) or check the source level."),
-                            (true, None) => t("Ausgangs-Limiter (True Peak, −0,5 dBTP): greift gerade nicht ein. Leuchtet rot, sobald er das Signal absenken muss.", "Output limiter (true peak, −0.5 dBTP): not working at the moment. Lights up red as soon as it has to reduce the signal.").to_string(),
-                            (false, _) => t("Ausgangs-Limiter ist ausgeschaltet (Feinheiten, Ausgang). Das Signal kann übersteuern.", "Output limiter is switched off (Details, Output). The signal can clip.").to_string(),
-                        };
-                        ui.add_sized([86.0, 24.0], egui::Button::new(egui::RichText::new(label).color(text_color).monospace().size(12.0)).fill(fill).sense(egui::Sense::hover()))
-                            .on_hover_text(tip);
+                        // Unsichtbar, solange er nicht arbeitet (der Platz bleibt frei, damit nichts springt).
+                        match engine.limiter_active(1500).filter(|_| engine.out_limiter()) {
+                            Some(db) => {
+                                let tip = tf!("Warnung: Der Ausgangs-Limiter greift ein (bis zu {db:.1} dB Absenkung). Ohne ihn ginge das Signal über die digitale Vollaussteuerung hinaus und würde verzerren. Pegel senken (Aussteuerung, Pegelsteller, Ausgangsreserve) oder die Lautstärke der Quelle prüfen.", "Warning: the output limiter is working (up to {db:.1} dB of reduction). Without it the signal would go past digital full scale and distort. Lower the level (drive, level control, output headroom) or check the source level.");
+                                ui.add_sized([110.0, 24.0], egui::Button::new(egui::RichText::new(format!("LIMIT {:.1} dB", db)).color(egui::Color32::WHITE).monospace().size(12.0)).fill(player::theme::ERROR).sense(egui::Sense::hover()))
+                                    .on_hover_text(tip);
+                            }
+                            None => { ui.add_space(110.0 + ui.spacing().item_spacing.x); }
+                        }
                     }
                 }); }
                 // Rechts
@@ -2233,6 +2230,14 @@ impl App {
 
         ui.separator();
         player::theme::heading(ui, t("Ausgang", "Output"));
+        let mut trim = engine.out_trim_db();
+        let slider = wide_slider(ui, egui::Slider::new(&mut trim, -12.0..=0.0).custom_formatter(|v, _| format!("{:.1} dB", v)));
+        slider.clone().on_hover_text(t("Feste Reserve am Ausgang, hinter beiden Strecken und auch im Bypass: so bleibt der Vergleich bei gleicher Lautstärke, und der Limiter muss nie eingreifen.", "Fixed headroom at the output, after both chains and also in bypass: the comparison stays at equal loudness and the limiter never has to work."));
+        if slider.changed() {
+            engine.set_out_trim_db(trim);
+        }
+        hint(ui, t("Ausgangsreserve. Gilt für alles gleich (auch Bypass); −3 dB ist die Grundeinstellung. Nur der Gesamtpegel ändert sich, nicht der Klang.", "Output headroom. Applies equally to everything (also bypass); −3 dB is the default. Only the overall level changes, not the sound."));
+        ui.add_space(4.0);
         let mut limiter = engine.out_limiter();
         if ui
             .checkbox(&mut limiter, t("True-Peak-Limiter (−0,5 dBTP)", "True-peak limiter (−0.5 dBTP)"))
