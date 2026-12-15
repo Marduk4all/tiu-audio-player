@@ -147,10 +147,10 @@ pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, du
             for c in 0..columns {
                 let x = rect.left() + c as f32 + 0.5;
                 let (lo, hi) = (c * n / columns, ((c + 1) * n / columns).max(c * n / columns + 1).min(n));
-                // Nur die Spitzenform (Peak); der Effektivwert (b[1]) wird nicht mehr gezeichnet.
+                // Nur die Effektivwertform (RMS, b[1]); die Spitzen (b[0]) werden nicht gezeichnet.
                 let mut p = 0.0f32;
                 for b in &wf.bins[lo.min(n - 1)..hi] {
-                    p = p.max(b[0]);
+                    p = p.max(b[1]);
                 }
                 let played = x <= play_x;
                 let color = if played { accent } else { idle };
