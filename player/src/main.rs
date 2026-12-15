@@ -1176,7 +1176,8 @@ impl App {
             let position = self.position();
             let size = egui::vec2(ui.available_width(), self.wave_h);
             let mut drag = self.drag;
-            let jump = waveform::seek_bar(ui, size, self.waveform.as_ref(), duration, position, &mut drag);
+            let title = self.current.and_then(|i| self.tracks.get(i)).map(|t| t.display_title().to_string());
+            let jump = waveform::seek_bar(ui, size, self.waveform.as_ref(), duration, position, &mut drag, title.as_deref());
             self.drag = drag;
             if let Some(secs) = jump {
                 self.seek_to(secs);

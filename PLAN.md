@@ -233,3 +233,5 @@ Später möglich: Röhren-Phonovorstufe aus den vorhandenen Stufen, MC-Übertrag
 
 **Programmabhängiger Lautheitsabgleich (16. Dez. 2026, vom Nutzer gemeldet: „mit Vinyl aus wird es lauter“):** An echter Musik (Dracula-Ausschnitte) war die Platte um 0,5 bis 0,9 dB leiser als der Bypass, vor allem durch Bassmono (−0,75 dB) und Übersprechen (−0,26 dB), die vom Programm abhängen und deshalb nicht im festen Frequenzgang-Abgleich stecken. Neu: langsame Nachführung in `PhonoModel` (Leistung Ein/Aus mit 4 s geglättet, Zusatzgain mit 2 s, ±3 dB, ruht unter −45 dBFS). Danach: nur Platte −0,06 bis +0,02 dB, beide −0,2 bis −0,5 dB; bei sehr leiser Musik bleibt das Rillenrauschen hörbar (+2 dB). Test `loudness_follows_program_dependent_losses`.
 (Grundeinstellung später von −3 auf −5 dB gesenkt.)
+
+**Titel als Wasserzeichen (16. Dez. 2026):** Der Titel des laufenden Stücks steht groß, fett (doppelt gezeichnet) und mittig als blasses Wasserzeichen hinter der Wellenform (`waveform::seek_bar`, Parameter `title`); zu lange Titel werden verkleinert.

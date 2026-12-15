@@ -102,11 +102,28 @@ pub fn format_time(secs: f64) -> String {
 
 /// Zeichnet die Wellenform mit Abspielposition. Anklicken oder Ziehen wählt eine Stelle:
 /// beim Loslassen kommt die Zeit in Sekunden zurück. `drag` merkt sich die Stelle während des Ziehens.
-pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, duration_s: f64, position_s: f64, drag: &mut Option<f64>) -> Option<f64> {
+/// `title`: Titel des laufenden Stücks, groß, fett und mittig als blasses Wasserzeichen hinter der Wellenform.
+pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, duration_s: f64, position_s: f64, drag: &mut Option<f64>, title: Option<&str>) -> Option<f64> {
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
     let visuals = ui.visuals().clone();
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 4.0, visuals.extreme_bg_color);
+    if let Some(title) = title.filter(|t| !t.is_empty()) {
+        // Groß, fett (doppelt mit kleinem Versatz gezeichnet, die Schrift hat keinen Fettschnitt), mittig, blass;
+        // zu lange Titel werden verkleinert, bis sie in die Breite passen.
+        let mut size = (rect.height() * 0.5).clamp(16.0, 44.0);
+        let color = visuals.strong_text_color().gamma_multiply(0.16);
+        let mut galley = painter.layout_no_wrap(title.to_string(), egui::FontId::proportional(size), color);
+        let avail = (rect.width() - 24.0).max(40.0);
+        if galley.size().x > avail {
+            size = (size * avail / galley.size().x).max(10.0);
+            galley = painter.layout_no_wrap(title.to_string(), egui::FontId::proportional(size), color);
+        }
+        let pos = rect.center() - galley.size() * 0.5;
+        for dx in [-0.5f32, 0.5] {
+            painter.galley(egui::pos2(pos.x + dx, pos.y), galley.clone(), color);
+        }
+    }
     let w = rect.width().max(1.0);
     let mid = rect.center().y;
     let half = rect.height() * 0.5 - 3.0;
