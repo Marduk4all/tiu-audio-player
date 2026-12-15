@@ -61,10 +61,17 @@ pub fn playback(taus: [f64; 3], fs: f64) -> [Biquad; 3] {
         Biquad::from_analog([1.0, 0.0, 0.0], [1.0, taus[2], 0.0], corner(taus[2])),
         Biquad::from_analog([1.0, taus[1], 0.0], [1.0, 0.0, 0.0], corner(taus[1])),
     ];
+    // Alle Wurzeln bei z = -1 (Nullstellen der Tiefpässe, Pol der Mittenstufe) wandern leicht ins Innere, siehe
+    // `Biquad::damp_nyquist`; die Schneidkennlinie als Umkehrung erbt das, und beide kürzen sich weiter exakt.
+    sections.iter_mut().for_each(|s| s.damp_nyquist(NYQUIST_RADIUS));
     let gain: f64 = sections.iter().map(|s| s.magnitude(REFERENCE_HZ, fs)).product();
     sections[0].scale(1.0 / gain);
     sections
 }
+
+/// Lage der ehemals bei z = -1 liegenden Wurzeln: z = -ρ, Abklingzeit 1/(1-ρ) Abtastwerte (2,6 ms bei 384 kHz). Im Hörbereich
+/// ändert das den Frequenzgang um weniger als 0,02 dB.
+const NYQUIST_RADIUS: f64 = 0.999;
 
 /// Schneidkennlinie (Vorverzerrung): Umkehrung der Wiedergabe mit Nennwerten.
 pub fn cutting(fs: f64) -> [Biquad; 3] {

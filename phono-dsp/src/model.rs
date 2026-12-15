@@ -1011,4 +1011,74 @@ mod tests {
         let used = start.elapsed().as_secs_f64();
         eprintln!("10 s Stereo in {used:.3} s = {:.1} % eines Kerns", used / 10.0 * 100.0);
     }
+
+    /// Mischsignal: tiefe und mittlere Töne und etwas Rauschen, ordentlich laut.
+    fn music(n: usize, amp: f32) -> Vec<f32> {
+        let mut rng = 12345u64;
+        (0..n).flat_map(|i| {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            let noise = ((rng >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 0.2;
+            let t = i as f64 / FS as f64;
+            let tau = 2.0 * std::f64::consts::PI;
+            let x = amp * (0.5 * (tau * 70.0 * t).sin() + 0.4 * (tau * 1000.0 * t).sin() + 0.2 * (tau * 6000.0 * t).sin()) as f32 + amp * noise;
+            [x, x * 0.9]
+        }).collect()
+    }
+
+    fn tail_peak(m: &mut PhonoModel, seconds: f64, amp: f32) -> f32 {
+        let mut x = music((seconds * FS as f64) as usize, amp);
+        m.process_interleaved(&mut x);
+        x[x.len() * 2 / 3..].iter().fold(0.0f32, |a, v| a.max(v.abs()))
+    }
+
+    /// Fehler: Ein Wechsel der Einstellungen beim Abspielen (Gesamt-Preset von „Küchenradio“ auf „gealterte Anlage“)
+    /// machte die Platte dauerhaft viel zu laut. Ursache: Die Schneidkennlinie (Umkehrung der Entzerrung) hatte einen
+    /// Pol genau bei z = -1, der nie abklingt; Sprünge im Signal (Limiter, neue Schwelle) regten dort eine Schwingung
+    /// an, die für immer blieb. Jetzt ist der Pol leicht gedämpft.
+    #[test]
+    fn switching_settings_while_playing_is_as_loud_as_starting_fresh() {
+        let cart = |name: &str| -> &'static CartridgeSpec { Box::leak(Box::new(cartridges().iter().find(|c| c.name == name).expect("Tonabnehmer").clone())) };
+        let stylus = |i: usize| -> &'static StylusSpec { Box::leak(Box::new(crate::groove::styli()[i].clone())) };
+        let mk = |c: &'static CartridgeSpec, st: &'static StylusSpec, pos: f64, lim: f64, bass: f64, lv: [f32; 4]| {
+            let mut s = PhonoSettings::defaults(c);
+            s.stylus = st;
+            s.position = pos;
+            s.limiter_db = lim;
+            s.bass_mono_hz = bass;
+            s.levels = lv;
+            s
+        };
+        // „Alte Pressung, Innenrille“ (Küchenradio) und „Klirrender Tonabnehmer“ (gealterte Anlage)
+        let worn = mk(cart("MM, hochinduktiv"), stylus(0), 0.9, -6.0, 250.0, [-52.0, 0.16, 9.0, -56.0]);
+        let odd = mk(cart("MM, ungerade Oberwellen"), stylus(1), 0.0, -3.0, 150.0, [-60.0, 0.1, 4.0, -62.0]);
+        for (from, to) in [(&worn, &odd), (&odd, &worn)] {
+            let mut fresh = PhonoModel::new(FS);
+            fresh.configure(to);
+            fresh.set_bypass(false);
+            tail_peak(&mut fresh, 1.0, 0.8);
+            let reference = tail_peak(&mut fresh, 2.0, 0.8);
+            let mut m = PhonoModel::new(FS);
+            m.configure(from);
+            m.set_bypass(false);
+            tail_peak(&mut m, 2.0, 0.8);
+            m.configure(to);
+            tail_peak(&mut m, 1.0, 0.8);
+            let after = tail_peak(&mut m, 2.0, 0.8);
+            assert!(after < reference * 1.3 + 0.05, "nach dem Wechsel {after}, frisch {reference}");
+        }
+    }
+
+    #[test]
+    fn a_step_in_the_signal_leaves_no_ringing_behind() {
+        let mut m = on_with(|s| s.features &= !PhonoFeature::DISTURBANCE_MASK);
+        let mut x = vec![0.0f32; 2 * 4800];
+        x.extend(std::iter::repeat(0.5f32).take(2 * 2400)); // Sprung
+        x.extend(std::iter::repeat(0.0f32).take(2 * 48_000)); // danach Stille
+        m.process_interleaved(&mut x);
+        let tail = &x[x.len() - 2 * 24_000..];
+        let peak = tail.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+        assert!(peak < 1e-3, "Nachschwingen {peak}");
+    }
 }

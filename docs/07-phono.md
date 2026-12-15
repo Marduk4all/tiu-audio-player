@@ -62,7 +62,7 @@ Die Klirrwerte beziehen sich auf 5 cm/s (zweite Oberwelle) bzw. 20 cm/s (dritte)
 
 ### Phonovorstufe
 
-RIAA-Entzerrung aus drei R-C-Gliedern (C = 10 nF; R = 318 kΩ, 31,8 kΩ, 7,5 kΩ), bei 1 kHz auf 0 dB normiert. Streuung am Regler „Bauteilstreuung“: Widerstände 1 %, Kondensatoren 3 %. Die Schneidkennlinie ist genau, die Entzerrung nicht; es bleibt eine kleine Abweichung von der Gegenkurve, je Kanal anders.
+RIAA-Entzerrung aus drei R-C-Gliedern (C = 10 nF; R = 318 kΩ, 31,8 kΩ, 7,5 kΩ), bei 1 kHz auf 0 dB normiert. Streuung am Regler „Bauteilstreuung“: Widerstände 1 %, Kondensatoren 3 %. Die Schneidkennlinie ist die exakte Umkehrung der Entzerrung mit Nennwerten. Weil eine solche Umkehrung digital einen Pol bei der halben Rechenrate hat, der nie abklingt (ein Sprung im Signal würde dort eine dauerhafte Schwingung anregen, was beim Wechsel eines Presets während der Wiedergabe die Platte dauerhaft viel zu laut machte), liegen die Wurzeln bei z = −1 in Entzerrung und Schneidkennlinie bei z = −0,999 (Abklingzeit 2,6 ms bei 384 kHz); im Hörbereich ändert das den Frequenzgang um weniger als 0,02 dB. Die Schneidkennlinie ist genau, die Entzerrung nicht; es bleibt eine kleine Abweichung von der Gegenkurve, je Kanal anders.
 
 ### Störungen
 
@@ -90,7 +90,7 @@ Der Regler „Bauteilstreuung“ gilt für beide Strecken. Auf der Platte streue
 
 ## 7.5  Tests
 
-61 Tests in `phono-dsp` (plus Tests in `player`): RIAA-Gegenkurve exakt (Paar kürzt sich auf 10⁻⁹ dB), Frequenzgänge gegen die analytische Kurve (0,1 bis 0,15 dB), Abtastverzerrung gegen die Formel (8 %), Klirr gegen die Zielwerte (5 %), Kanaltrennung durch die ganze Strecke bei 1 und 8 kHz für alle Tonabnehmer, Limiter-Schwelle, Bass mono (über 30 dB bei 50 Hz gegenphasig), Vertikalbegrenzung, Mono-Durchgang, Pegel der Störungen (Rumpeln auf 1,5 dB, Rauschen auf 0,5 dB), Knisterdichte, Gleichlaufweg und Sprungfreiheit, Latenz und Bypass. Rechenaufwand (Release, alles an, 8×): etwa 9 % eines Kerns (von Hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
+63 Tests in `phono-dsp` (plus Tests in `player`): RIAA-Gegenkurve exakt (Paar kürzt sich auf 10⁻⁹ dB), Frequenzgänge gegen die analytische Kurve (0,1 bis 0,15 dB), Abtastverzerrung gegen die Formel (8 %), Klirr gegen die Zielwerte (5 %), Kanaltrennung durch die ganze Strecke bei 1 und 8 kHz für alle Tonabnehmer, Limiter-Schwelle, Bass mono (über 30 dB bei 50 Hz gegenphasig), Vertikalbegrenzung, Mono-Durchgang, Pegel der Störungen (Rumpeln auf 1,5 dB, Rauschen auf 0,5 dB), Knisterdichte, Gleichlaufweg und Sprungfreiheit, Latenz und Bypass. Rechenaufwand (Release, alles an, 8×): etwa 9 % eines Kerns (von Hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
 
 ## 7.6  Grenzen
 

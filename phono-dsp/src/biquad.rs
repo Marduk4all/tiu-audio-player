@@ -31,6 +31,26 @@ impl Biquad {
         self.a = other.a;
     }
 
+    /// Wurzeln genau bei z = -1 (halbe Rechenrate) ein Stück ins Innere des Einheitskreises ziehen, in Zähler und
+    /// Nenner. Ein Pol bei z = -1 klingt nie ab: Jeder Sprung im Signal regt dort eine Schwingung an, die für immer
+    /// bleibt. (Die Schneidkennlinie als Umkehrung der Entzerrung hat zwangsläufig so einen Pol.) Nullstelle und Pol
+    /// wandern gemeinsam, so dass sich eine Kette und ihre Umkehrung weiter exakt aufheben.
+    pub fn damp_nyquist(&mut self, rho: f64) {
+        fn damp(p: [f64; 3], rho: f64) -> [f64; 3] {
+            // p(u) = c0 + c1·u + c2·u² mit u = 1/z; Wurzel bei z = -1 heißt p(-1) = 0, dann p = (1 + u)(c0 + c2·u).
+            if (p[0] - p[1] + p[2]).abs() > 1e-9 * (p[0].abs() + p[1].abs() + p[2].abs()) {
+                return p;
+            }
+            if (p[2] - p[0]).abs() < 1e-9 * p[0].abs() {
+                return [p[0], 2.0 * rho * p[0], rho * rho * p[0]]; // doppelte Wurzel bei -1
+            }
+            [p[0], rho * p[0] + p[2], rho * p[2]]
+        }
+        self.b = damp(self.b, rho);
+        let a = damp([1.0, self.a[0], self.a[1]], rho);
+        self.a = [a[1], a[2]];
+    }
+
     /// Verstärkung `g` hinzurechnen.
     pub fn scale(&mut self, g: f64) {
         self.b.iter_mut().for_each(|v| *v *= g);
