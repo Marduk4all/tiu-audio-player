@@ -137,7 +137,6 @@ pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, du
     let shown = drag.unwrap_or(position_s).clamp(0.0, duration_s.max(0.001));
     let play_x = rect.left() + (shown / duration_s.max(0.001)) as f32 * w;
     let accent = crate::theme::ACCENT;
-    let accent_dim = accent.gamma_multiply(0.45);
     let idle = visuals.widgets.noninteractive.fg_stroke.color.gamma_multiply(0.45);
     let idle_dim = idle.gamma_multiply(0.45);
 
@@ -148,18 +147,16 @@ pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, du
             for c in 0..columns {
                 let x = rect.left() + c as f32 + 0.5;
                 let (lo, hi) = (c * n / columns, ((c + 1) * n / columns).max(c * n / columns + 1).min(n));
-                let (mut p, mut r) = (0.0f32, 0.0f32);
+                // Nur die Spitzenform (Peak); der Effektivwert (b[1]) wird nicht mehr gezeichnet.
+                let mut p = 0.0f32;
                 for b in &wf.bins[lo.min(n - 1)..hi] {
                     p = p.max(b[0]);
-                    r = r.max(b[1]);
                 }
                 let played = x <= play_x;
-                let (outer, inner) = if played { (accent_dim, accent) } else { (idle_dim, idle) };
+                let color = if played { accent } else { idle };
                 // Mindestens 1 Pixel, damit auch leise Stellen eine Linie zeigen.
                 let hp = (p * half).max(1.0);
-                let hr = (r * half).max(0.5).min(hp);
-                painter.line_segment([egui::pos2(x, mid - hp), egui::pos2(x, mid + hp)], egui::Stroke::new(1.0, outer));
-                painter.line_segment([egui::pos2(x, mid - hr), egui::pos2(x, mid + hr)], egui::Stroke::new(1.0, inner));
+                painter.line_segment([egui::pos2(x, mid - hp), egui::pos2(x, mid + hp)], egui::Stroke::new(1.0, color));
             }
         }
         _ => {
