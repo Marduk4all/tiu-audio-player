@@ -112,7 +112,11 @@ pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, du
         // Groß, fett (mehrfach mit kleinem Versatz gezeichnet, die Schrift hat keinen Fettschnitt), mittig, blass;
         // zu lange Titel werden verkleinert, bis sie in die Breite passen.
         let mut size = (rect.height() * 0.8).clamp(24.0, 84.0);
-        let color = crate::theme::ACCENT.gamma_multiply(0.30);
+        // Deckend vorgemischt (30 % Blau über dem Hintergrund): übereinanderliegende Kopien addieren sich so nicht
+        // zu dunkleren Rändern, die wie ein Schatten aussähen.
+        let (a, b) = (crate::theme::ACCENT, visuals.extreme_bg_color);
+        let mix = |x: u8, y: u8| (x as f32 * 0.30 + y as f32 * 0.70).round() as u8;
+        let color = egui::Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()));
         let mut galley = painter.layout_no_wrap(title.to_string(), egui::FontId::proportional(size), color);
         let avail = (rect.width() - 24.0).max(40.0);
         if galley.size().x > avail {
@@ -120,8 +124,10 @@ pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, du
             galley = painter.layout_no_wrap(title.to_string(), egui::FontId::proportional(size), color);
         }
         let pos = rect.center() - galley.size() * 0.5;
-        let bold = (size / 22.0).clamp(0.8, 2.4); // je größer die Schrift, desto stärker der Fettdruck
-        for (dx, dy) in [(-bold, 0.0f32), (bold, 0.0), (0.0, -bold * 0.5), (0.0, bold * 0.5), (-bold * 0.5, -bold * 0.5), (bold * 0.5, bold * 0.5), (0.0, 0.0)] {
+        let bold = (size / 30.0).clamp(0.6, 1.8); // je größer die Schrift, desto stärker der Fettdruck
+        // Gleichmäßig rundherum versetzt (kein Versatz in eine Richtung, sonst wirkt es wie ein Schlagschatten).
+        let d = bold * 0.707;
+        for (dx, dy) in [(-bold, 0.0f32), (bold, 0.0), (0.0, -bold), (0.0, bold), (-d, -d), (d, -d), (-d, d), (d, d), (0.0, 0.0)] {
             painter.galley(egui::pos2(pos.x + dx, pos.y + dy), galley.clone(), color);
         }
     }
