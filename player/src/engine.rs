@@ -1850,6 +1850,34 @@ mod tests {
         assert_eq!(dsp.shared.limit_stamp.load(Ordering::Relaxed), 0);
     }
 
+    /// Alle vier Kombinationen von Platte und Röhre (an/aus) klingen bei Musikpegel gleich laut.
+    #[test]
+    fn all_bypass_combinations_have_the_same_loudness() {
+        let freqs: Vec<f64> = (0..40).map(|i| 60.0 * (10_000.0f64 / 60.0).powf(i as f64 / 39.0)).collect();
+        let n = 48_000 * 3;
+        let k = 10f64.powf(-20.0 / 20.0) * std::f64::consts::SQRT_2 / (freqs.len() as f64).sqrt() * 1.0; // Spitze eines −20-dBFS-Sinus je Anteil
+        let signal: Vec<f32> = (0..n).flat_map(|i| {
+            let x: f64 = freqs.iter().enumerate().map(|(j, f)| (2.0 * std::f64::consts::PI * f * i as f64 / 48_000.0 + j as f64 * 1.7).sin()).sum::<f64>() * k / std::f64::consts::SQRT_2;
+            [x as f32, x as f32]
+        }).collect();
+        let level = |tube_bypass: bool, phono_bypass: bool| {
+            let (mut dsp, _tx) = Dsp::with(48000, tube_bypass, 0.0);
+            dsp.shared.phono_bypass.store(phono_bypass, Ordering::Relaxed);
+            let mut out = Vec::new();
+            for block in signal.chunks(960) {
+                out.extend_from_slice(dsp.process_chunk(block));
+            }
+            let body = &out[2 * 48_000..];
+            10.0 * (body.iter().map(|&v| (v as f64) * (v as f64)).sum::<f64>() / body.len() as f64).log10()
+        };
+        let reference = level(true, true);
+        for (tb, pb) in [(false, true), (true, false), (false, false)] {
+            let diff = level(tb, pb) - reference;
+            eprintln!("Röhre {} Platte {}: {diff:+.2} dB", if tb { "aus" } else { "an" }, if pb { "aus" } else { "an" });
+            assert!(diff.abs() < 1.0, "Röhre aus={tb}, Platte aus={pb}: {diff:.2} dB");
+        }
+    }
+
     /// Die feste Reserve wirkt gleich auf Bypass und Kette, damit A/B bei gleicher Lautstärke geht.
     #[test]
     fn the_output_headroom_applies_the_same_gain_to_everything() {

@@ -212,6 +212,9 @@ pub struct PhonoModel {
     /// 1 = umgangen, 0 = Strecke wirkt voll; läuft weich auf den Zielwert zu.
     mix: f64,
     mix_coef: f64,
+    /// Lautheitsabgleich der Strecke (linear): Sollwert aus dem Frequenzgang, und der weich nachgeführte Istwert.
+    makeup_target: f64,
+    makeup: f64,
 }
 
 impl PhonoModel {
@@ -264,8 +267,11 @@ impl PhonoModel {
             bypass: true,
             mix: 1.0,
             mix_coef: coef,
+            makeup_target: 1.0,
+            makeup: 1.0,
         };
         m.rebuild();
+        m.makeup = m.makeup_target;
         m
     }
 
@@ -381,6 +387,7 @@ impl PhonoModel {
         }
         self.limiter.set(on(PhonoFeature::MasteringLimiter).then_some(self.limiter_db));
         self.cut_stereo.set(on(PhonoFeature::BassMono).then_some(self.bass_mono_hz), on(PhonoFeature::VerticalLimit));
+        self.makeup_target = self.loudness_makeup();
     }
 
     /// Kanaltrennung des Zielkanals `channel` bei `f` in dB (Verhältnis des Direktanteils zum Übersprechen);
@@ -400,6 +407,28 @@ impl PhonoModel {
         20.0 * m.log10()
     }
 
+    /// Lautheitsabgleich: Verstärkung (linear), die den Effektivwert von Musik (gleiche Energie je Oktave, 60 Hz bis
+    /// 10 kHz) durch die Strecke wieder auf den Wert des Originals bringt. Wie beim Röhrenmodell gilt der Abgleich für
+    /// den Bypass: Strecke an und aus sind bei gleicher Lautstärke vergleichbar. Verzerrung und Störgeräusche bleiben
+    /// unberücksichtigt (bei −20 dBFS vernachlässigbar).
+    fn loudness_makeup(&self) -> f64 {
+        const POINTS: usize = 80;
+        let mut power = 0.0;
+        for ch in 0..2 {
+            for i in 0..POINTS {
+                let f = 60.0 * (10_000.0f64 / 60.0).powf(i as f64 / (POINTS - 1) as f64);
+                power += 10f64.powf(self.response_db(ch, f) / 10.0);
+            }
+        }
+        let rms = (power / (2 * POINTS) as f64).sqrt();
+        if rms > 1e-6 { 1.0 / rms } else { 1.0 }
+    }
+
+    /// Sollwert des Lautheitsabgleichs (linear), für Tests und Anzeige.
+    pub fn makeup_gain(&self) -> f64 {
+        self.makeup_target
+    }
+
     /// Verarbeitet Stereo-Daten (L, R, L, R, …) an Ort und Stelle.
     pub fn process_interleaved(&mut self, samples: &mut [f32]) {
         let target = if self.bypass { 1.0 } else { 0.0 };
@@ -407,6 +436,7 @@ impl PhonoModel {
         let latency = self.latency;
         for frame in samples.chunks_exact_mut(2) {
             self.mix += (target - self.mix) * self.mix_coef;
+            self.makeup += (self.makeup_target - self.makeup) * self.mix_coef;
             if (self.mix - target).abs() < 1e-9 {
                 self.mix = target;
             }
@@ -456,7 +486,7 @@ impl PhonoModel {
             }
             let wet = [self.channels[0].os.downsample(buf_l), self.channels[1].os.downsample(buf_r)];
             for ((x, w), d) in frame.iter_mut().zip(wet).zip(dry) {
-                *x = (m * d as f64 + (1.0 - m) * w) as f32;
+                *x = (m * d as f64 + (1.0 - m) * w * self.makeup) as f32;
             }
         }
     }
@@ -585,7 +615,7 @@ mod tests {
         (s.load_pf, s.features) = (500.0, LINEAR & !(1 << PhonoFeature::CartridgeResonance.index()));
         m.configure(&s);
         let without = run(&mut m, 7000.0);
-        assert!(with > 2.0 && without.abs() < 0.15, "mit {with}, ohne {without}");
+        assert!(with > 1.5 && without.abs() < 0.15, "mit {with}, ohne {without}");
     }
 
     #[test]
@@ -1080,5 +1110,28 @@ mod tests {
         let tail = &x[x.len() - 2 * 24_000..];
         let peak = tail.iter().fold(0.0f32, |a, v| a.max(v.abs()));
         assert!(peak < 1e-3, "Nachschwingen {peak}");
+    }
+
+    /// Mit gleicher Energie je Oktave klingt die Strecke so laut wie das Original (Lautheitsabgleich).
+    #[test]
+    fn loudness_is_matched_to_the_bypass_for_every_cartridge() {
+        let freqs: Vec<f64> = (0..40).map(|i| 60.0 * (10_000.0f64 / 60.0).powf(i as f64 / 39.0)).collect();
+        let n = 48_000 * 3;
+        let signal: Vec<f32> = (0..n).flat_map(|i| {
+            let x: f64 = freqs.iter().enumerate().map(|(k, f)| (2.0 * std::f64::consts::PI * f * i as f64 / FS as f64 + k as f64 * 1.7).sin()).sum::<f64>() / (freqs.len() as f64).sqrt() * 0.1;
+            [x as f32, x as f32]
+        }).collect();
+        let rms = |v: &[f32]| (v.iter().map(|a| (*a as f64) * (*a as f64)).sum::<f64>() / v.len() as f64).sqrt();
+        for c in cartridges() {
+            let mut s = PhonoSettings::defaults(c);
+            s.features = LINEAR;
+            let mut m = PhonoModel::new(FS);
+            m.configure(&s);
+            m.set_bypass(false);
+            let mut out = signal.clone();
+            m.process_interleaved(&mut out);
+            let diff = 20.0 * (rms(&out[48_000..]) / rms(&signal[48_000..])).log10();
+            assert!(diff.abs() < 0.3, "{}: {diff:.2} dB Lautheitsunterschied", c.name);
+        }
     }
 }

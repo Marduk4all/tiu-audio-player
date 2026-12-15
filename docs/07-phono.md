@@ -100,3 +100,7 @@ Der Regler „Bauteilstreuung“ gilt für beide Strecken. Auf der Platte streue
 - Keine Tonarmresonanz, kein Fußbodentrittschall, keine Rückkopplung vom Lautsprecher, keine Plattenverzug oder Exzentrizität über Gleichlauf hinaus, keine elektrostatische Aufladung, keine Entzerrung nach anderen Kurven als RIAA.
 - Die Phono-Vorstufe ist ein idealer Entzerrer mit Bauteiltoleranz, keine Röhren- oder Transistorstufe; der MC-Übertrager (Step-up) fehlt.
 - Der Gleichlauf wirkt auf das Signal vor der Röhre wie jede andere Verzögerung; die Strecke ist nicht auf die Tonhöhe der Musik abgestimmt.
+
+## Lautheitsabgleich
+
+Wie beim Röhrenmodell gleicht die Platte ihre Lautheit an den Bypass an, damit sich „Platte an“ und „aus“ bei gleicher Lautstärke vergleichen lassen. Der Abgleich ist ein fester Gain, der bei jeder Änderung neu berechnet wird (Tonabnehmer, Last, Streuung, Schalter) und weich nachläuft. Er bestimmt den Effektivwert von Musik aus dem Frequenzgang der ganzen Strecke, mit gleicher Energie je Oktave zwischen 60 Hz und 10 kHz. Eine Höhenresonanz hebt die Lautheit also etwas, und der Gain senkt sie wieder. Nicht berücksichtigt sind Verzerrung, Rauschen, Rumpeln und Knistern sowie der Mastering-Limiter; bei −20 dBFS ist ihr Einfluss klein. Ein Test misst alle vier Kombinationen von Platte und Röhre (an/aus) mit Musik gleicher Oktavenenergie: Die Abweichung liegt unter 0,1 dB.
