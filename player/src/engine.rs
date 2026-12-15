@@ -618,7 +618,7 @@ impl Dsp {
 }
 
 /// Grundeinstellung der festen Reserve am Ausgang.
-pub const DEFAULT_OUT_TRIM_DB: f32 = -3.0;
+pub const DEFAULT_OUT_TRIM_DB: f32 = -5.0;
 
 pub struct Engine {
     // Muss am Leben bleiben; das Stream-Objekt ist nicht `Send`, also bleibt die Engine im GUI-Thread.

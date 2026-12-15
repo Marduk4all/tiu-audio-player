@@ -2236,7 +2236,7 @@ impl App {
         if slider.changed() {
             engine.set_out_trim_db(trim);
         }
-        hint(ui, t("Ausgangsreserve. Gilt für alles gleich (auch Bypass); −3 dB ist die Grundeinstellung. Nur der Gesamtpegel ändert sich, nicht der Klang.", "Output headroom. Applies equally to everything (also bypass); −3 dB is the default. Only the overall level changes, not the sound."));
+        hint(ui, t("Ausgangsreserve. Gilt für alles gleich (auch Bypass); −5 dB ist die Grundeinstellung. Nur der Gesamtpegel ändert sich, nicht der Klang.", "Output headroom. Applies equally to everything (also bypass); −5 dB is the default. Only the overall level changes, not the sound."));
         ui.add_space(4.0);
         let mut limiter = engine.out_limiter();
         if ui
