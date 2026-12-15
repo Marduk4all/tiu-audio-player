@@ -315,7 +315,8 @@ impl App {
                 self.status = if tracks.is_empty() {
                     t("Keine Audiodateien im Ordner (MP3, M4A, FLAC, Ogg, WAV, AIFF)", "No audio files in the folder (MP3, M4A, FLAC, Ogg, WAV, AIFF)").into()
                 } else {
-                    tf!("{} Titel", "{} tracks", tracks.len())
+                    // Leer: die Anzahl wird beim Anzeigen in der aktuellen Sprache gebildet
+                    String::new()
                 };
                 self.tracks = tracks;
             }
@@ -1210,7 +1211,8 @@ impl App {
                         self.show_graphs = !self.show_graphs;
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.add(egui::Label::new(egui::RichText::new(&self.status).weak().small()).truncate());
+                        let status = if self.status.is_empty() && !self.tracks.is_empty() { tf!("{} Titel", "{} tracks", self.tracks.len()) } else { self.status.clone() };
+                        ui.add(egui::Label::new(egui::RichText::new(status).weak().small()).truncate());
                     });
                 });
             });
