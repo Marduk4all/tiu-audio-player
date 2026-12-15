@@ -9,22 +9,32 @@ use player::curves::{self, WindowMeter};
 use player::engine::{Engine, Event};
 use player::i18n::{self, t};
 use player::tf;
+use phono_dsp::{PhonoFeature, PhonoLevel};
 use tube_dsp::{Catalog, Feature, Slot, Tolerance};
 use player::library::{is_audio_file, scan_folder, Track};
-use player::presets::{self, Preset};
+use player::presets::{self, Kind as PresetKind, Preset};
 use player::settings::{self, Values};
 use player::waveform::{self, Waveform};
+
+/// Presets einer Art mit Auswahl und Eingabefeldern zum Speichern.
+#[derive(Default)]
+struct PresetBank {
+    factory: Vec<Preset>,
+    user: Vec<Preset>,
+    current: Option<String>,
+    saving: bool,
+    name: String,
+    desc: String,
+    note: String,
+}
 
 struct App {
     engine: Result<Engine, String>,
     /// Klang-Presets: mitgelieferte, eigene, zuletzt geladenes, Eingaben zum Speichern und letzte Meldung.
-    presets_factory: Vec<Preset>,
-    presets_user: Vec<Preset>,
-    preset_current: Option<String>,
-    preset_saving: bool,
-    preset_name: String,
-    preset_desc: String,
-    preset_note: String,
+    /// Presets der Röhre, der Platte und beider zusammen (Index `PresetKind::index`).
+    banks: [PresetBank; 3],
+    /// Zustand von „Platte“ und „Röhre“ vor dem Gesamt-Bypass (zum Zurückschalten).
+    bypass_saved: Option<(bool, bool)>,
     /// Letzte bekannte Fenstergröße (innen) und Lage (außen) in Punkten, für die Einstellungsdatei.
     window: Option<([f32; 2], [f32; 2])>,
     /// Zuletzt gespielter Titel: in der Liste markiert, bei Play wird er gestartet; `scroll_to_last` rückt ihn einmal ins Bild.
@@ -60,8 +70,10 @@ struct App {
     /// Laufender ABX-Blindtest und Anzahl der Durchgänge für den nächsten.
     abx: Option<AbxRun>,
     abx_trials: usize,
+    abx_scope: AbxScope,
     /// Rechtes Klang-Panel: sichtbar? Welcher Reiter?
     show_side: bool,
+    route: Route,
     tab: Tab,
     /// Wellenform des laufenden Titels (Analyse im Hintergrund) und Ziehstelle der Positionsleiste.
     wave_for: Option<usize>,
@@ -80,6 +92,13 @@ struct App {
     /// Wünsche der Oberfläche, die am Bildende umgesetzt werden (Schaltung neu bauen).
     pending_circuit: bool,
     pending_preamp: bool,
+}
+
+/// Strecke im Seitenfeld: Schallplatte (vorn im Signalweg) oder Röhre.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Route {
+    Phono,
+    Tube,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -111,6 +130,29 @@ impl WaveJob {
 }
 
 /// Schlüssel der Eigenschaftsschalter in der Einstellungsdatei.
+/// Schlüssel der Phono-Eigenschaftsschalter in der Einstellungsdatei.
+const PHONO_LEVEL_KEYS: [(&str, PhonoLevel); 4] = [
+    ("phono_rumble_db", PhonoLevel::RumbleDb),
+    ("phono_wow_pct", PhonoLevel::WowPercent),
+    ("phono_crackle_rate", PhonoLevel::CracklePerSecond),
+    ("phono_noise_db", PhonoLevel::NoiseDb),
+];
+
+const PHONO_FEATURE_KEYS: [(&str, PhonoFeature); 12] = [
+    ("phono_feat_rumble", PhonoFeature::Rumble),
+    ("phono_feat_wow", PhonoFeature::WowFlutter),
+    ("phono_feat_crackle", PhonoFeature::Crackle),
+    ("phono_feat_noise", PhonoFeature::GrooveNoise),
+    ("phono_feat_limiter", PhonoFeature::MasteringLimiter),
+    ("phono_feat_bassmono", PhonoFeature::BassMono),
+    ("phono_feat_vertical", PhonoFeature::VerticalLimit),
+    ("phono_feat_crosstalk", PhonoFeature::Crosstalk),
+    ("phono_feat_tracing", PhonoFeature::TracingDistortion),
+    ("phono_feat_cartridge", PhonoFeature::CartridgeDistortion),
+    ("phono_feat_resonance", PhonoFeature::CartridgeResonance),
+    ("phono_feat_riaa", PhonoFeature::RiaaTolerance),
+];
+
 const FEATURE_KEYS: [(&str, Feature); 12] = [
     ("feat_cable", Feature::SpeakerCable),
     ("feat_heater", Feature::HeaterHum),
@@ -127,11 +169,43 @@ const FEATURE_KEYS: [(&str, Feature); 12] = [
 ];
 
 /// Zustand eines laufenden Blindtests.
+/// Was der Hörvergleich ein- und ausschaltet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AbxScope {
+    Phono,
+    Tube,
+    Both,
+}
+
+impl AbxScope {
+    fn label(self) -> &'static str {
+        match self {
+            AbxScope::Phono => t("Platte", "Vinyl"),
+            AbxScope::Tube => t("Röhre", "Tube"),
+            AbxScope::Both => t("Platte und Röhre", "Vinyl and tube"),
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            AbxScope::Phono => "phono",
+            AbxScope::Tube => "tube",
+            AbxScope::Both => "both",
+        }
+    }
+}
+
+/// Namen der Start-Presets („Willkommen!“) je Art.
+const START_TUBE: &str = "Start-Preset (Willkommen!)";
+const START_PHONO: &str = "Start-Preset Vinyl (Willkommen!)";
+const START_TOTAL: &str = "Start-Preset Gesamt (Willkommen!)";
+
 struct AbxRun {
     session: Abx,
     listen: Listen,
-    /// Bypass-Einstellung vor dem Test, wird danach wiederhergestellt.
-    restore_bypass: bool,
+    scope: AbxScope,
+    /// Bypass-Einstellung (Platte, Röhre) vor dem Test, wird danach wiederhergestellt.
+    restore: (bool, bool),
 }
 
 impl App {
@@ -159,13 +233,8 @@ impl App {
             folder: None,
             tracks: Vec::new(),
             current: None,
-            presets_factory: presets::factory(),
-            presets_user: presets::load_user(),
-            preset_current: None,
-            preset_saving: false,
-            preset_name: String::new(),
-            preset_desc: String::new(),
-            preset_note: String::new(),
+            banks: PresetKind::ALL.map(|k| PresetBank { factory: presets::factory(k), user: presets::load_user(k), ..Default::default() }),
+            bypass_saved: None,
             window: None,
             last_track: None,
             scroll_to_last: false,
@@ -187,7 +256,9 @@ impl App {
             harmonics: None,
             abx: None,
             abx_trials: 12,
+            abx_scope: AbxScope::Both,
             show_side: true,
+            route: Route::Tube,
             tab: Tab::Sound,
             wave_for: None,
             wave_job: None,
@@ -212,6 +283,18 @@ impl App {
                 engine.set_tube_drive_db(default as f32 + 4.0);
                 engine.set_speaker_mix(0.8);
                 app.pending_circuit = true;
+                // Beim ersten Start sind Vinyl Stage und Tube Stage an, und alle drei Presets stehen auf „Willkommen!“
+                engine.set_phono_bypass(false);
+                engine.set_tube_bypass(false);
+            }
+        }
+        if app.engine.is_ok() {
+            for (kind, name) in [(PresetKind::Tube, START_TUBE), (PresetKind::Phono, START_PHONO)] {
+                app.load_preset(kind, name);
+            }
+            app.banks[PresetKind::Total.index()].current = Some(START_TOTAL.to_string());
+            for bank in &mut app.banks {
+                bank.note.clear();
             }
         }
         if let Some(folder) = folder {
@@ -330,7 +413,7 @@ impl App {
                 return;
             }
             ui.label(tf!("Durchgang {} von {}", "Round {} of {}", run.session.done() + 1, run.session.trials()));
-            ui.label(t("A ist ohne, B mit Röhrenmodell. X ist eines von beiden. Wechsle beliebig und rate dann, was X ist.", "A is without, B with the tube model. X is one of the two. Switch as you like, then guess which X is."));
+            ui.label(tf!("A ist ohne, B mit {}. X ist eines von beiden. Wechsle beliebig und rate dann, was X ist.", "A is without, B with {}. X is one of the two. Switch freely and then guess what X is.", run.scope.label()));
             ui.horizontal(|ui| {
                 for (label, l) in [("A", Listen::A), ("B", Listen::B), ("X", Listen::X)] {
                     if ui.add_sized([60.0, 30.0], egui::Button::new(label).selected(run.listen == l)).clicked() {
@@ -352,10 +435,12 @@ impl App {
             }
         });
         if !run.session.finished() {
-            engine.set_tube_bypass(!run.session.plays_b(run.listen));
+            // Nur die gewählten Strecken wechseln; die andere bleibt, wie sie war.
+            abx_apply(engine, run.scope, !run.session.plays_b(run.listen));
         }
         if close || !open {
-            engine.set_tube_bypass(run.restore_bypass);
+            engine.set_phono_bypass(run.restore.0);
+            engine.set_tube_bypass(run.restore.1);
             self.abx = None;
         }
     }
@@ -522,22 +607,43 @@ impl App {
         if let Some(x) = v.num("mains_hz") { self.mains_hz = (x as f32).clamp(40.0, 70.0); }
         if let Some(x) = v.num("integration_s") { self.integration_s = x.clamp(0.05, 10.0); }
         if let Some(x) = v.num("abx_trials") { self.abx_trials = (x as usize).clamp(4, 100); }
+        match v.text("abx_scope") {
+            Some("phono") => self.abx_scope = AbxScope::Phono,
+            Some("tube") => self.abx_scope = AbxScope::Tube,
+            Some("both") => self.abx_scope = AbxScope::Both,
+            _ => {}
+        }
         if let Some(x) = v.flag("show_side") { self.show_side = x; }
         if let Some(x) = v.flag("show_graphs") { self.show_graphs = x; }
         if let Some(x) = v.flag("show_help") { self.show_help = x; }
         if let Some(x) = v.num("wave_h") { self.wave_h = (x as f32).clamp(24.0, 400.0); }
         if let Some(x) = v.num("graph_h") { self.graph_h = (x as f32).clamp(60.0, 600.0); }
+        match v.text("route") {
+            Some("phono") => self.route = Route::Phono,
+            Some("tube") => self.route = Route::Tube,
+            _ => {}
+        }
         match v.text("tab") {
             Some("sound") => self.tab = Tab::Sound,
             Some("details") => self.tab = Tab::Details,
             Some("test") => self.tab = Tab::Test,
             _ => {}
         }
-        self.preset_current = v.text("preset").map(str::to_string);
+        for (kind, key) in [(PresetKind::Tube, "preset"), (PresetKind::Phono, "preset_phono"), (PresetKind::Total, "preset_total")] {
+            // Fehlt der Schlüssel (erster Start, alte Datei), bleibt das Start-Preset stehen
+            if let Some(name) = v.text(key) {
+                self.banks[kind.index()].current = Some(name.to_string()).filter(|n| !n.is_empty());
+            }
+        }
         self.apply_sound(v);
         if let Some(x) = v.flag("tube_on") {
             if let Ok(engine) = &self.engine {
                 engine.set_tube_bypass(!x);
+            }
+        }
+        if let Some(x) = v.flag("phono_on") {
+            if let Ok(engine) = &self.engine {
+                engine.set_phono_bypass(!x);
             }
         }
     }
@@ -545,6 +651,12 @@ impl App {
     /// Setzt alles, was den Klang bestimmt (Bausteine, Pegel, Schalter, Streuung, Störungen): beim Start aus den
     /// Einstellungen und beim Laden eines Klang-Presets. Fehlende oder ungültige Werte bleiben unverändert.
     fn apply_sound(&mut self, v: &Values) {
+        self.apply_tube_sound(v);
+        self.apply_phono_sound(v);
+    }
+
+    /// Der Röhrenteil von [`Self::apply_sound`].
+    fn apply_tube_sound(&mut self, v: &Values) {
         let Ok(engine) = &self.engine else { return };
         let known = |slot, name: Option<&str>| name.filter(|n| engine.catalog().section(slot, n).is_some()).map(str::to_string);
         if let Some(n) = known(Slot::Preamp, v.text("preamp")) { self.preamp = n; }
@@ -585,6 +697,32 @@ impl App {
         if let Some(x) = v.num("source_ohm") { engine.set_source_ohm((x as f32).clamp(100.0, 1.0e6)); }
     }
 
+    /// Der Phonoteil von [`Self::apply_sound`].
+    fn apply_phono_sound(&mut self, v: &Values) {
+        let Ok(engine) = &self.engine else { return };
+        // Phonostrecke: erst der Tonabnehmer (setzt seine Last), dann gespeicherte Last und Schalter.
+        if let Some(i) = v.text("phono_cart").and_then(|n| phono_dsp::cartridges().iter().position(|c| c.name == n)) {
+            engine.set_phono_cartridge(i);
+        }
+        if let Some(i) = v.text("phono_stylus").and_then(|n| phono_dsp::styli().iter().position(|c| c.name == n)) {
+            engine.set_phono_stylus(i);
+        }
+        if let Some(x) = v.num("phono_pos") { engine.set_phono_position(x as f32); }
+        if let Some(x) = v.num("phono_limiter") { engine.set_phono_limiter(x as f32); }
+        if let Some(x) = v.num("phono_bassmono") { engine.set_phono_bass_mono(x as f32); }
+        let (mut ohm, mut pf) = engine.phono_load();
+        if let Some(x) = v.num("phono_load_ohm") { ohm = x as f32; }
+        if let Some(x) = v.num("phono_load_pf") { pf = x as f32; }
+        engine.set_phono_load(ohm, pf);
+        for (key, f) in PHONO_FEATURE_KEYS {
+            if let Some(x) = v.flag(key) { engine.set_phono_feature(f, x); }
+        }
+        for (key, l) in PHONO_LEVEL_KEYS {
+            if let Some(x) = v.num(key) { engine.set_phono_level(l, x as f32); }
+        }
+        engine.set_phono_tolerance(self.tolerance, self.seed);
+    }
+
     /// Alle Werte, die den Klang bestimmen (für Klang-Presets und die Einstellungsdatei).
     fn sound_pairs(&self, engine: &Engine) -> Vec<(&'static str, String)> {
         let default = engine.catalog().section(Slot::Preamp, &self.preamp).map_or(0.0, |p| p.default_drive_db) as f32;
@@ -618,14 +756,43 @@ impl App {
             ("feat_core", engine.feature(Feature::CoreSaturation).to_string()),
             ("feat_resonance", engine.feature(Feature::Resonance).to_string()),
             ("feat_cable", engine.feature(Feature::SpeakerCable).to_string()),
+            ("phono_cart", engine.phono_cartridge().name.clone()),
+            ("phono_load_ohm", engine.phono_load().0.to_string()),
+            ("phono_load_pf", engine.phono_load().1.to_string()),
+            ("phono_stylus", engine.phono_stylus().name.clone()),
+            ("phono_pos", engine.phono_position().to_string()),
+            ("phono_limiter", engine.phono_limiter().to_string()),
+            ("phono_bassmono", engine.phono_bass_mono().to_string()),
+            ("phono_feat_limiter", engine.phono_feature(PhonoFeature::MasteringLimiter).to_string()),
+            ("phono_feat_bassmono", engine.phono_feature(PhonoFeature::BassMono).to_string()),
+            ("phono_feat_vertical", engine.phono_feature(PhonoFeature::VerticalLimit).to_string()),
+            ("phono_feat_crosstalk", engine.phono_feature(PhonoFeature::Crosstalk).to_string()),
+            ("phono_feat_tracing", engine.phono_feature(PhonoFeature::TracingDistortion).to_string()),
+            ("phono_feat_cartridge", engine.phono_feature(PhonoFeature::CartridgeDistortion).to_string()),
+            ("phono_feat_resonance", engine.phono_feature(PhonoFeature::CartridgeResonance).to_string()),
+            ("phono_feat_riaa", engine.phono_feature(PhonoFeature::RiaaTolerance).to_string()),
+            ("phono_feat_rumble", engine.phono_feature(PhonoFeature::Rumble).to_string()),
+            ("phono_feat_wow", engine.phono_feature(PhonoFeature::WowFlutter).to_string()),
+            ("phono_feat_crackle", engine.phono_feature(PhonoFeature::Crackle).to_string()),
+            ("phono_feat_noise", engine.phono_feature(PhonoFeature::GrooveNoise).to_string()),
+            ("phono_rumble_db", engine.phono_level(PhonoLevel::RumbleDb).to_string()),
+            ("phono_wow_pct", engine.phono_level(PhonoLevel::WowPercent).to_string()),
+            ("phono_crackle_rate", engine.phono_level(PhonoLevel::CracklePerSecond).to_string()),
+            ("phono_noise_db", engine.phono_level(PhonoLevel::NoiseDb).to_string()),
         ]
     }
 
+    /// Die Werte einer Preset-Art (Röhre, Platte oder beide).
+    fn kind_pairs(&self, kind: PresetKind, engine: &Engine) -> Vec<(&'static str, String)> {
+        self.sound_pairs(engine).into_iter().filter(|(k, _)| kind.owns(k)).collect()
+    }
+
     /// Ob die aktuellen Klangwerte vom Preset `name` abweichen (Zahlen auf drei Stellen genau, sonst als Text).
-    fn preset_changed(&self, name: &str) -> bool {
-        let (Ok(engine), Some(p)) = (&self.engine, self.presets_factory.iter().chain(self.presets_user.iter()).find(|p| p.name == name)) else { return false };
+    fn preset_changed(&self, kind: PresetKind, name: &str) -> bool {
+        let bank = &self.banks[kind.index()];
+        let (Ok(engine), Some(p)) = (&self.engine, bank.factory.iter().chain(bank.user.iter()).find(|p| p.name == name)) else { return false };
         let v = Values::parse(&p.text);
-        self.sound_pairs(engine).iter().any(|(k, now)| match v.text(k) {
+        self.kind_pairs(kind, engine).iter().any(|(k, now)| match v.text(k) {
             None => false,
             Some(saved) => match (saved.parse::<f64>(), now.parse::<f64>()) {
                 (Ok(a), Ok(b)) => (a - b).abs() > 1e-3 && !(k == &"seed"),
@@ -634,51 +801,69 @@ impl App {
         } || (*k == "seed" && v.text(k).is_some_and(|s| s != now)))
     }
 
-    /// Lädt das Klang-Preset `name` (mitgeliefert oder eigen).
-    fn load_preset(&mut self, name: &str) {
-        let found = self.presets_factory.iter().chain(self.presets_user.iter()).find(|p| p.name == name).cloned();
+    /// Lädt das Preset `name` der Art `kind` (mitgeliefert oder eigen). Ein Röhrenpreset berührt die Platte nicht und
+    /// umgekehrt; ein Gesamt-Preset setzt beide.
+    fn load_preset(&mut self, kind: PresetKind, name: &str) {
+        let bank = &self.banks[kind.index()];
+        let found = bank.factory.iter().chain(bank.user.iter()).find(|p| p.name == name).cloned();
         let Some(p) = found else { return };
         let v = Values::parse(&p.text);
-        self.apply_sound(&v);
-        self.preset_current = Some(p.name.clone());
-        self.preset_note = tf!("Preset „{}“ geladen", "Preset “{}” loaded", i18n::name(&p.name));
+        match kind {
+            PresetKind::Tube => self.apply_tube_sound(&v),
+            PresetKind::Phono => self.apply_phono_sound(&v),
+            PresetKind::Total => self.apply_sound(&v),
+        }
+        let bank = &mut self.banks[kind.index()];
+        bank.current = Some(p.name.clone());
+        bank.note = tf!("Preset „{}“ geladen", "Preset “{}” loaded", i18n::name(&p.name));
+        // Ein Gesamt-Preset ersetzt die Einzelpresets, ein Einzelpreset macht das Gesamt-Preset zur eigenen Einstellung.
+        match kind {
+            PresetKind::Total => {
+                self.banks[0].current = None;
+                self.banks[1].current = None;
+            }
+            _ => self.banks[2].current = None,
+        }
     }
 
-    /// Speichert die aktuellen Klangeinstellungen als eigenes Preset.
-    fn save_preset(&mut self) {
+    /// Speichert die aktuellen Werte als eigenes Preset der Art `kind`.
+    fn save_preset(&mut self, kind: PresetKind) {
         let Ok(engine) = &self.engine else { return };
-        let name = self.preset_name.trim().to_string();
-        if self.presets_factory.iter().any(|p| p.name == name) {
-            self.preset_note = t("Der Name gehört zu einem mitgelieferten Preset; bitte einen anderen wählen", "This name belongs to a built-in preset; please choose another").into();
+        let i = kind.index();
+        let name = self.banks[i].name.trim().to_string();
+        if self.banks[i].factory.iter().any(|p| p.name == name) {
+            self.banks[i].note = t("Der Name gehört zu einem mitgelieferten Preset; bitte einen anderen wählen", "This name belongs to a built-in preset; please choose another").into();
             return;
         }
-        let pairs = self.sound_pairs(engine);
-        let description = self.preset_desc.clone();
-        let result = match presets::user_dir() {
+        let pairs = self.kind_pairs(kind, engine);
+        let description = self.banks[i].desc.clone();
+        let result = match presets::user_dir(kind) {
             Some(dir) => presets::save_user_to(&dir, &name, &description, &pairs),
             None => Err(t("Kein Ordner für Einstellungen gefunden", "No folder for settings found").into()),
         };
+        let bank = &mut self.banks[i];
         match result {
             Ok(_) => {
-                self.presets_user = presets::load_user();
-                self.preset_current = Some(name.clone());
-                self.preset_note = tf!("Preset „{name}“ gespeichert", "Preset “{name}” saved");
-                self.preset_saving = false;
+                bank.user = presets::load_user(kind);
+                bank.current = Some(name.clone());
+                bank.note = tf!("Preset „{name}“ gespeichert", "Preset “{name}” saved");
+                bank.saving = false;
             }
-            Err(e) => self.preset_note = e,
+            Err(e) => bank.note = e,
         }
     }
 
-    fn delete_preset(&mut self, name: &str) {
-        let result = match presets::user_dir() {
+    fn delete_preset(&mut self, kind: PresetKind, name: &str) {
+        let result = match presets::user_dir(kind) {
             Some(dir) => presets::delete_user_from(&dir, name),
             None => Err(t("Kein Ordner für Einstellungen gefunden", "No folder for settings found").into()),
         };
-        self.preset_note = match result {
+        let bank = &mut self.banks[kind.index()];
+        bank.note = match result {
             Ok(()) => {
-                self.presets_user = presets::load_user();
-                if self.preset_current.as_deref() == Some(name) {
-                    self.preset_current = None;
+                bank.user = presets::load_user(kind);
+                if bank.current.as_deref() == Some(name) {
+                    bank.current = None;
                 }
                 tf!("Preset „{name}“ gelöscht", "Preset “{name}” deleted")
             }
@@ -690,7 +875,8 @@ impl App {
     fn save_settings(&self) {
         let Ok(engine) = &self.engine else { return };
         // Läuft gerade ein Blindtest, gilt die Einstellung von vorher.
-        let bypass = self.abx.as_ref().map_or_else(|| engine.tube_bypass(), |a| a.restore_bypass);
+        let (phono_bypass, bypass) = self.abx.as_ref().map_or_else(|| (engine.phono_bypass(), engine.tube_bypass()), |a| a.restore);
+        let route = match self.route { Route::Phono => "phono", Route::Tube => "tube" };
         let tab = match self.tab { Tab::Sound => "sound", Tab::Details => "details", Tab::Test => "test" };
         let mut pairs = self.sound_pairs(engine);
         pairs.push(("lang", i18n::key(i18n::get()).to_string()));
@@ -699,14 +885,19 @@ impl App {
             ("mains_hz", self.mains_hz.to_string()),
             ("integration_s", self.integration_s.to_string()),
             ("abx_trials", self.abx_trials.to_string()),
+            ("abx_scope", self.abx_scope.key().to_string()),
             ("tube_on", (!bypass).to_string()),
+            ("phono_on", (!phono_bypass).to_string()),
+            ("route", route.to_string()),
             ("show_side", self.show_side.to_string()),
             ("show_graphs", self.show_graphs.to_string()),
             ("show_help", self.show_help.to_string()),
             ("wave_h", self.wave_h.to_string()),
             ("graph_h", self.graph_h.to_string()),
             ("tab", tab.to_string()),
-            ("preset", self.preset_current.clone().unwrap_or_default()),
+            ("preset", self.banks[0].current.clone().unwrap_or_default()),
+            ("preset_phono", self.banks[1].current.clone().unwrap_or_default()),
+            ("preset_total", self.banks[2].current.clone().unwrap_or_default()),
             ("folder", self.folder.as_ref().map_or(String::new(), |f| f.to_string_lossy().to_string())),
             ("last_track", self.last_track.and_then(|i| self.tracks.get(i)).map_or(String::new(), |t| t.path.to_string_lossy().to_string())),
         ]);
@@ -729,6 +920,7 @@ impl App {
             }
         }
         if self.pending_circuit {
+            engine.set_phono_tolerance(self.tolerance, self.seed);
             let tolerance = Tolerance::new(self.tolerance, self.seed).with_age(self.age);
             self.status = match engine.set_circuit(&self.preamp, &self.output, &self.speaker, tolerance) {
                 Ok(()) => tf!("{} + {} an {}", "{} + {} on {}", i18n::name(&self.preamp), i18n::name(&self.output), i18n::name(&self.speaker)),
@@ -766,31 +958,49 @@ impl App {
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("top").show(ui, |ui| {
             ui.add_space(2.0);
+            let mut toggle_bypass = false;
             ui.columns(3, |cols| {
-                // Links
-                cols[0].horizontal(|ui| {
-                    if ui.button(t("Ordner öffnen …", "Open folder …")).on_hover_text(t("Einen Ordner mit Musik laden (oder einfach ins Fenster ziehen)", "Load a folder of music (or just drop it onto the window)")).clicked() {
-                        if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-                            self.load_folder(folder);
-                        }
-                    }
-                    if ui.button(t("Datei öffnen …", "Open file …")).on_hover_text(t("Eine einzelne Datei abspielen", "Play a single file")).clicked() {
-                        if let Some(file) = rfd::FileDialog::new().add_filter("Audio", player::library::EXTENSIONS).pick_file() {
-                            self.open_path(&file);
-                        }
-                    }
-                });
                 // Mitte
                 { let w = cols[1].available_width(); cols[1].allocate_ui_with_layout(egui::vec2(w, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add_space(((ui.available_width() - 290.0) / 2.0).max(0.0));
+                    ui.add_space(((ui.available_width() - 520.0) / 2.0).max(0.0));
                     if let Ok(engine) = &self.engine {
                         let blind = self.abx.is_some();
+                        // Schallplatte steht links von der Röhre, wie im Signalweg.
+                        let phono_on = !engine.phono_bypass();
+                        ui.add_enabled_ui(!blind, |ui| {
+                            let label = if phono_on { t("Vinyl Stage: an", "Vinyl Stage: on") } else { t("Vinyl Stage: aus", "Vinyl Stage: off") };
+                            let text = egui::RichText::new(label).strong().size(15.0);
+                            let button = if phono_on {
+                                egui::Button::new(text.color(egui::Color32::WHITE)).fill(player::theme::TEAL)
+                            } else {
+                                egui::Button::new(text)
+                            };
+                            let tip = t("Ein: Das Signal läuft durch die Phonostrecke (Schallplatte), noch vor dem Röhrenmodell. Aus: unverändert. Während eines Blindtests gesperrt.", "On: the signal runs through the phono chain (vinyl record), ahead of the tube model. Off: unchanged. Locked during a blind test.");
+                            if ui.add_sized([150.0, 26.0], button).on_hover_text(tip).clicked() {
+                                engine.set_phono_bypass(phono_on);
+                            }
+                        });
                         let on = !engine.tube_bypass();
                         ui.add_enabled_ui(!blind, |ui| {
-                            let text = egui::RichText::new(if on { t("Röhrenklang: an", "Tube sound: on") } else { t("Röhrenklang: aus", "Tube sound: off") }).strong().size(15.0);
+                            let text = egui::RichText::new(if on { t("Tube Stage: an", "Tube Stage: on") } else { t("Tube Stage: aus", "Tube Stage: off") }).strong().size(15.0);
                             let tip = t("Ein (gedrückt): Das Signal läuft durch das Röhrenmodell. Aus: unverändert (Bypass), zum Vergleichen. Während eines Blindtests gesperrt.", "On (pressed): the signal runs through the tube model. Off: unchanged (bypass), for comparing. Locked during a blind test.");
-                            if ui.add_sized([170.0, 26.0], egui::Button::new(text).selected(on)).on_hover_text(tip).clicked() {
+                            // Gleiche Farbe wie der Punkt des Röhre-Reiters
+                            let button = if on {
+                                egui::Button::new(text.color(egui::Color32::WHITE)).fill(player::theme::ACCENT)
+                            } else {
+                                egui::Button::new(text)
+                            };
+                            if ui.add_sized([150.0, 26.0], button).on_hover_text(tip).clicked() {
                                 engine.set_tube_bypass(on);
+                            }
+                        });
+                        ui.add_enabled_ui(!blind, |ui| {
+                            let all_off = !phono_on && !on;
+                            let text = egui::RichText::new(t("Bypass", "Bypass")).strong().size(15.0);
+                            let button = if all_off { egui::Button::new(text.color(egui::Color32::WHITE)).fill(player::theme::WARN) } else { egui::Button::new(text) };
+                            let tip = t("Schaltet Platte und Röhre zusammen aus: das Signal bleibt unverändert, zum Vergleichen mit dem Original. Noch einmal drücken stellt den Zustand von vorher wieder her. Während eines Blindtests gesperrt.", "Switches record and tube off together: the signal stays unchanged, for comparing with the original. Press again to restore the previous state. Locked during a blind test.");
+                            if ui.add_sized([80.0, 26.0], button).on_hover_text(tip).clicked() {
+                                toggle_bypass = true;
                             }
                         });
                     }
@@ -827,8 +1037,116 @@ impl App {
                     }
                 }); }
             });
+            if toggle_bypass {
+                self.toggle_all_bypass();
+            }
+            self.total_row(ui);
             ui.add_space(2.0);
         });
+    }
+
+    /// Gesamt-Bypass: Platte und Röhre zusammen aus; noch einmal stellt den Zustand von vorher wieder her.
+    fn toggle_all_bypass(&mut self) {
+        let Ok(engine) = &self.engine else { return };
+        let (phono_on, tube_on) = (!engine.phono_bypass(), !engine.tube_bypass());
+        if !phono_on && !tube_on {
+            let (p, t) = self.bypass_saved.take().unwrap_or((true, true));
+            engine.set_phono_bypass(!p);
+            engine.set_tube_bypass(!t);
+        } else {
+            self.bypass_saved = Some((phono_on, tube_on));
+            engine.set_phono_bypass(true);
+            engine.set_tube_bypass(true);
+        }
+    }
+
+    /// Zweite Zeile oben: Gesamt-Preset (Platte und Röhre zusammen) und Bypass für beide Strecken.
+    fn total_row(&mut self, ui: &mut egui::Ui) {
+        if self.engine.is_err() {
+            return;
+        }
+        let kind = PresetKind::Total;
+        let mut load: Option<String> = None;
+        let mut delete: Option<String> = None;
+        let mut save = false;
+        let current = self.banks[2].current.clone();
+        let changed = current.as_ref().is_some_and(|c| self.preset_changed(kind, c));
+        let selected = match &current {
+            Some(c) if changed => tf!("{} (geändert)", "{} (changed)", i18n::name(c)),
+            Some(c) => i18n::name(c),
+            None => t("(eigene Einstellung)", "(own setting)").to_string(),
+        };
+        // Rechtsbündig: von rechts nach links Speichern, Auswahl, Name; ganz links eine Meldung
+        // Feste Höhe: ein Layout über die ganze verbleibende Höhe ließe die Leiste mit jedem Bild wachsen.
+        let row = egui::vec2(ui.available_width(), 24.0);
+        ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.menu_button(t("Speichern …", "Save …"), |ui| {
+                ui.set_min_width(240.0);
+                ui.label(t("Aktuelle Platte und Röhre als Gesamt-Preset speichern", "Save the current record and tube as an overall preset"));
+                ui.add(egui::TextEdit::singleline(&mut self.banks[2].name).desired_width(230.0).hint_text(t("Name, z. B. Abendklang", "Name, e.g. Evening sound")));
+                ui.add(egui::TextEdit::singleline(&mut self.banks[2].desc).desired_width(230.0).hint_text(t("Beschreibung (freiwillig)", "Description (optional)")));
+                if ui.button(t("Speichern", "Save")).clicked() {
+                    save = true;
+                    ui.close();
+                }
+                let own = current.as_ref().is_some_and(|c| self.banks[2].user.iter().any(|p| &p.name == c));
+                ui.add_enabled_ui(own, |ui| {
+                    if ui.button(t("Gewähltes eigenes Preset löschen", "Delete selected own preset")).clicked() {
+                        delete = current.clone();
+                        ui.close();
+                    }
+                });
+            });
+            let width = (ui.available_width() - 150.0).clamp(160.0, 380.0);
+            egui::ComboBox::from_id_salt("total_preset").selected_text(selected).width(width).show_ui(ui, |ui| {
+                for p in &self.banks[2].factory {
+                    let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), i18n::name(&p.name));
+                    if r.clicked() {
+                        load = Some(p.name.clone());
+                    }
+                    r.on_hover_text(i18n::text(&p.name, &p.description));
+                }
+                if !self.banks[2].user.is_empty() {
+                    ui.separator();
+                    ui.weak(t("Eigene", "Own"));
+                    for p in &self.banks[2].user {
+                        let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), &p.name);
+                        if r.clicked() {
+                            load = Some(p.name.clone());
+                        }
+                        if !p.description.is_empty() {
+                            r.on_hover_text(&p.description);
+                        }
+                    }
+                }
+            });
+            ui.label(t("Gesamt-Preset", "Overall preset")).on_hover_text(t("Eine Kombination aus Platte und Röhre. Die Einzelpresets stehen im Reiter Klang der jeweiligen Strecke.", "A combination of record and tube. The individual presets are in the Sound tab of each chain."));
+            // Links: Öffnen-Knöpfe und eine Meldung zum Preset
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                if ui.button(t("Ordner öffnen …", "Open folder …")).on_hover_text(t("Einen Ordner mit Musik laden (oder einfach ins Fenster ziehen)", "Load a folder of music (or just drop it onto the window)")).clicked() {
+                    if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                        self.load_folder(folder);
+                    }
+                }
+                if ui.button(t("Datei öffnen …", "Open file …")).on_hover_text(t("Eine einzelne Datei abspielen", "Play a single file")).clicked() {
+                    if let Some(file) = rfd::FileDialog::new().add_filter("Audio", player::library::EXTENSIONS).pick_file() {
+                        self.open_path(&file);
+                    }
+                }
+                if !self.banks[2].note.is_empty() {
+                    ui.weak(self.banks[2].note.clone());
+                }
+            });
+        });
+        if let Some(n) = load {
+            self.load_preset(kind, &n);
+        }
+        if let Some(n) = delete {
+            self.delete_preset(kind, &n);
+        }
+        if save {
+            self.save_preset(kind);
+        }
     }
 
     /// Unten: Wellenform mit Position, Steuerung, Status.
@@ -904,6 +1222,55 @@ impl App {
             return;
         }
         let limit = ui.ctx().content_rect().height() * 0.5;
+        if self.route == Route::Phono {
+            let (left, right) = engine.phono_response();
+            let active = !engine.phono_bypass();
+            // Abtastverzerrung (zweite Oberwelle, Nennradius) für drei Frequenzen bei 5 cm/s über der Plattenposition
+            let radius = engine.phono_stylus().radius_um * 1e-6;
+            let series: Vec<(String, Vec<[f64; 2]>)> = [(1000.0, "1 kHz"), (5000.0, "5 kHz"), (10_000.0, "10 kHz")]
+                .iter()
+                .map(|&(f, label)| {
+                    let curve = (0..=40).map(|i| {
+                        let pos = i as f64 / 40.0;
+                        [pos, 100.0 * phono_dsp::groove::tracing_hd2(radius, phono_dsp::groove::CART_REF_VELOCITY, f, phono_dsp::groove::groove_speed(pos))]
+                    }).collect();
+                    (label.to_string(), curve)
+                })
+                .collect();
+            let position = engine.phono_position() as f64;
+            let (mut sep_l, mut sep_r) = (Vec::new(), Vec::new());
+            for i in 0..=60 {
+                let f = 20.0 * 1000f64.powf(i as f64 / 60.0);
+                let (a, b) = engine.phono_separation(f);
+                sep_l.push([f, a.min(60.0)]);
+                sep_r.push([f, b.min(60.0)]);
+            }
+            egui::Panel::bottom("graphs").show(ui, |ui| {
+                grip(ui, &mut self.graph_h, 40.0, limit.max(80.0));
+                let height = self.graph_h;
+                ui.columns(3, |cols| {
+                    beside(
+                        &mut cols[0],
+                        height,
+                        t("Wie Schneidkennlinie, Tonabnehmer und Entzerrung zusammen die Töne betonen oder dämpfen, bezogen auf 1 kHz. Ohne Bauteilstreuung heben sich Vorverzerrung und Entzerrung auf; übrig bleibt der Frequenzgang des Tonabnehmers mit seiner Last. Indigo = links, türkis = rechts.", "How cutting curve, cartridge and equalisation together boost or attenuate tones, relative to 1 kHz. Without component tolerance the pre-emphasis and the equalisation cancel; what remains is the frequency response of the cartridge with its load. Indigo = left, teal = right."),
+                        |ui, size| curves::phono_response_plot(ui, size, &left, &right, active),
+                    );
+                    beside(
+                        &mut cols[1],
+                        height,
+                        t("Zweite Oberwelle durch die Rundung der Nadel bei 5 cm/s Rillengeschwindigkeit (−12 dBFS bei 1 kHz): wächst mit der Frequenz und zur Plattenmitte, weil dort die Rille langsamer läuft. Die senkrechte Linie ist die eingestellte Position. Nur Nadel, ohne den Klirr des Tonabnehmers.", "Second harmonic from the rounding of the stylus at 5 cm/s groove velocity (−12 dBFS at 1 kHz): grows with frequency and towards the record centre, where the groove moves slower. The vertical line is the set position. Stylus only, without the cartridge distortion."),
+                        |ui, size| curves::tracing_plot(ui, size, &series, position, active),
+                    );
+                    beside(
+                        &mut cols[2],
+                        height,
+                        t("Wie viel vom einen Kanal im anderen ankommt: je höher die Linie, desto besser getrennt. Eine Schallplatte erreicht höchstens etwa 30 dB (phys.org), zu hohen Tönen hin weniger; eine CD über 90 dB. Indigo = linker Kanal als Ziel, türkis = rechter.", "How much of one channel arrives in the other: the higher the line, the better the separation. A record reaches about 30 dB at best (phys.org), less towards high tones; a CD over 90 dB. Indigo = left channel as target, teal = right."),
+                        |ui, size| curves::separation_plot(ui, size, &sep_l, &sep_r, active),
+                    );
+                });
+            });
+            return;
+        }
         let active = !engine.tube_bypass();
         // Oberwellen für den Spitzenpegel des letzten Messfensters, auf ganze dB gerundet. Ohne Signal: Testton mit -12 dBFS.
         let (level, label) = match self.meter.level_db() {
@@ -969,7 +1336,7 @@ impl App {
                         ui.set_max_width(420.0);
                         player::theme::heading(ui, t("So geht's", "How it works"));
                         ui.label(t("1.  Ordner öffnen und einen Titel anklicken (oder Play).", "1.  Open a folder and click a track (or Play)."));
-                        ui.label(t("2.  Oben „Röhrenklang“ an- und ausschalten und vergleichen.", "2.  Switch “Tube sound” on and off at the top and compare."));
+                        ui.label(t("2.  Oben „Vinyl Stage“ und „Tube Stage“ an- und ausschalten und vergleichen.", "2.  Switch “Vinyl Stage” and “Tube Stage” on and off at the top and compare."));
                         ui.label(t("3.  Rechts im Klang-Panel Röhren wählen und Pegel verändern.", "3.  In the sound panel on the right, choose tubes and change levels."));
                         ui.label(t("4.  Im Reiter „Hörtest“ prüfen, ob du den Unterschied wirklich hörst.", "4.  In the “Listening test” tab, check whether you really hear the difference."));
                     });
@@ -1032,6 +1399,8 @@ impl App {
         let default = (total * 0.32).clamp(260.0, 360.0);
         egui::Panel::right("sound").default_size(default).size_range(240.0..=(total * 0.6).max(260.0)).show(ui, |ui| {
             ui.add_space(4.0);
+            self.route_switch(ui);
+            ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 for (tab, label) in [(Tab::Sound, t("Klang", "Sound")), (Tab::Details, t("Feinheiten", "Details")), (Tab::Test, t("Hörtest", "Listening test"))] {
                     if ui.selectable_label(self.tab == tab, label).clicked() {
@@ -1048,34 +1417,369 @@ impl App {
         });
     }
 
+    /// Umschalter der Strecke über den Reitern: Platte (vorn im Signalweg) oder Röhre. Der Punkt zeigt, ob die
+    /// Strecke eingeschaltet ist, die Farbe gehört zur Strecke (Platte türkis, Röhre indigo).
+    fn route_switch(&mut self, ui: &mut egui::Ui) {
+        let Ok(engine) = &self.engine else { return };
+        let entries = [
+            (Route::Phono, t("Platte", "Vinyl"), !engine.phono_bypass(), player::theme::TEAL),
+            (Route::Tube, t("Röhre", "Tube"), !engine.tube_bypass(), player::theme::ACCENT),
+        ];
+        let width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+        ui.horizontal(|ui| {
+            for (route, label, on, color) in entries {
+                let selected = self.route == route;
+                let mut job = egui::text::LayoutJob::default();
+                let dot = if on { color } else { ui.visuals().weak_text_color() };
+                let font = egui::FontId::proportional(15.0);
+                job.append("● ", 0.0, egui::TextFormat { font_id: font.clone(), color: dot, ..Default::default() });
+                let text_color = if selected { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
+                job.append(label, 0.0, egui::TextFormat { font_id: font, color: text_color, ..Default::default() });
+                let tip = match route {
+                    Route::Phono => t("Einstellungen der Phonostrecke (Schallplatte). Sie sitzt im Signalweg vor der Röhre. Der Punkt: an oder aus.", "Settings of the phono chain (vinyl record). It sits ahead of the tube in the signal path. The dot: on or off."),
+                    Route::Tube => t("Einstellungen der Röhrenstrecke: Vorstufe, Endstufe, Lautsprecher. Der Punkt: an oder aus.", "Settings of the tube chain: preamp, output stage, speaker. The dot: on or off."),
+                };
+                let mut button = egui::Button::new(job).selected(selected);
+                if selected {
+                    button = button.stroke(egui::Stroke::new(2.0, color));
+                }
+                if ui.add_sized([width, 28.0], button).on_hover_text(tip).clicked() {
+                    self.route = route;
+                }
+            }
+        });
+        ui.add_space(2.0);
+        let color = if self.route == Route::Phono { player::theme::TEAL } else { player::theme::ACCENT };
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 2.0), egui::Sense::hover());
+        ui.painter().rect_filled(rect, 1.0, color);
+    }
+
+    /// Reiter Klang: Preset-Block der gewählten Strecke, darunter die Regler.
+    fn tab_sound(&mut self, ui: &mut egui::Ui) {
+        self.preset_block(ui, if self.route == Route::Phono { PresetKind::Phono } else { PresetKind::Tube });
+        match self.route {
+            Route::Tube => self.tab_sound_tube(ui),
+            Route::Phono => self.tab_sound_phono(ui),
+        }
+    }
+
+    /// Reiter Feinheiten der gewählten Strecke.
+    fn tab_details(&mut self, ui: &mut egui::Ui) {
+        match self.route {
+            Route::Tube => self.tab_details_tube(ui),
+            Route::Phono => self.tab_details_phono(ui),
+        }
+    }
+
+    /// Phonostrecke, Reiter Klang: Tonabnehmer und sein Abschluss (Last).
+    fn tab_sound_phono(&mut self, ui: &mut egui::Ui) {
+        let Ok(engine) = &self.engine else { return };
+        ui.add_space(6.0);
+        if engine.phono_bypass() {
+            ui.colored_label(ui.visuals().warn_fg_color, t("Vinyl Stage ist aus. Oben einschalten, um etwas zu hören.", "Vinyl Stage is off. Switch it on at the top to hear something."));
+            ui.add_space(4.0);
+        }
+        hint(ui, t("Die Datei gilt als digitaler Master. Die Strecke bildet nach, was bei einer Schallplatte dazwischen passiert, und sitzt vor der Röhre. Hier stehen die beiden Grundentscheidungen, alles Weitere (Mastering, Plattenposition, Abschluss, Eigenheiten) im Reiter Feinheiten.", "The file counts as the digital master. The chain models what happens in between on a record, ahead of the tube. The two basic choices are here; everything else (mastering, record position, termination, quirks) is in the Details tab."));
+        ui.add_space(6.0);
+        player::theme::heading(ui, t("Tonabnehmer", "Cartridge"));
+        let mut index = engine.phono_cartridge_index();
+        let list = phono_dsp::cartridges();
+        egui::ComboBox::from_id_salt("cartridge").selected_text(i18n::name(&list[index].name)).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
+            for (i, c) in list.iter().enumerate() {
+                ui.selectable_value(&mut index, i, i18n::name(&c.name)).on_hover_text(i18n::text(&c.name, &c.description));
+            }
+        });
+        if index != engine.phono_cartridge_index() {
+            engine.set_phono_cartridge(index);
+        }
+        let spec = engine.phono_cartridge();
+        hint(ui, &i18n::text(&spec.name, &spec.description));
+
+        ui.add_space(8.0);
+        player::theme::heading(ui, t("Nadel und Rille", "Stylus and groove"));
+        let mut stylus = engine.phono_stylus_index();
+        egui::ComboBox::from_id_salt("stylus").selected_text(i18n::name(&phono_dsp::styli()[stylus].name)).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
+            for (i, st) in phono_dsp::styli().iter().enumerate() {
+                ui.selectable_value(&mut stylus, i, i18n::name(&st.name)).on_hover_text(i18n::text(&st.name, &st.description));
+            }
+        });
+        if stylus != engine.phono_stylus_index() {
+            engine.set_phono_stylus(stylus);
+        }
+        let st = engine.phono_stylus();
+        hint(ui, &i18n::text(&st.name, &st.description));
+    }
+
+    /// Schwelle des Mastering-Limiters (Reiter Feinheiten, unter dem Schalter).
+    fn phono_limiter_control(ui: &mut egui::Ui, engine: &Engine) {
+        ui.add_enabled_ui(engine.phono_feature(PhonoFeature::MasteringLimiter), |ui| {
+            ui.label(t("Limiter-Schwelle", "Limiter threshold"));
+            let mut lim = engine.phono_limiter();
+            if wide_slider(ui, egui::Slider::new(&mut lim, -12.0..=0.0).suffix(" dB").fixed_decimals(1))
+                .on_hover_text(t("Ab dieser Spitzenhöhe wird das Signal vor dem Schneiden begrenzt. Eine Schallplatte hat etwa 70 dB Dynamik, die CD über 90 dB.", "From this peak level the signal is limited before cutting. A record has about 70 dB of dynamic range, a CD over 90 dB."))
+                .changed()
+            {
+                engine.set_phono_limiter(lim);
+            }
+        });
+    }
+
+    /// Regler für den Pegel einer Störung (Reiter Feinheiten, unter dem Schalter; grau, wenn der Schalter aus ist).
+    fn phono_level_control(ui: &mut egui::Ui, engine: &Engine, feature: PhonoFeature, level: PhonoLevel, label: &str, tip: &str) {
+        ui.add_enabled_ui(engine.phono_feature(feature), |ui| {
+            ui.label(label);
+            let (lo, hi) = level.range();
+            let mut v = engine.phono_level(level);
+            let slider = egui::Slider::new(&mut v, lo..=hi);
+            let slider = match level {
+                PhonoLevel::RumbleDb | PhonoLevel::NoiseDb => slider.suffix(" dB").fixed_decimals(0),
+                PhonoLevel::WowPercent => slider.suffix(" %").fixed_decimals(2),
+                PhonoLevel::CracklePerSecond => slider.suffix(" /s").fixed_decimals(1),
+            };
+            if wide_slider(ui, slider).on_hover_text(tip).changed() {
+                engine.set_phono_level(level, v);
+            }
+        });
+    }
+
+    /// Grenzfrequenz des Bassmonos (Reiter Feinheiten, unter dem Schalter).
+    fn phono_bass_control(ui: &mut egui::Ui, engine: &Engine) {
+        ui.add_enabled_ui(engine.phono_feature(PhonoFeature::BassMono), |ui| {
+            ui.label(t("Bass mono unterhalb von", "Bass mono below"));
+            let mut bass = engine.phono_bass_mono();
+            if wide_slider(ui, egui::Slider::new(&mut bass, 60.0..=300.0).suffix(" Hz").fixed_decimals(0))
+                .on_hover_text(t("Unter dieser Frequenz wird nur noch das Gleichtaktsignal geschnitten, denn gegenphasiger Bass lenkt die Nadel senkrecht aus.", "Below this frequency only the common-mode signal is cut, because anti-phase bass moves the stylus vertically."))
+                .changed()
+            {
+                engine.set_phono_bass_mono(bass);
+            }
+        });
+    }
+
+    /// Plattenposition (Reiter Feinheiten, unter der Abtastverzerrung).
+    fn phono_position_control(ui: &mut egui::Ui, engine: &Engine) {
+        let st = engine.phono_stylus();
+        ui.label(t("Plattenposition", "Record position"));
+        let mut pos = engine.phono_position();
+        // Kurzer Wert im Regler (breiter als etwa 80 Punkte würde das Panel aufweiten); Einzelheiten stehen darunter.
+        let fmt_pos = |v: f64, _: std::ops::RangeInclusive<usize>| format!("{:.0} mm", phono_dsp::groove::groove_radius_mm(v));
+        let r = wide_slider(ui, egui::Slider::new(&mut pos, 0.0..=1.0).custom_formatter(fmt_pos));
+        if r.on_hover_text(t("Wo die Nadel auf der Platte läuft: außen läuft die Rille schnell (etwa 51 cm/s), innen langsam (etwa 21 cm/s). Innen verzerrt die Nadel stärker, besonders bei hohen Tönen.", "Where the stylus runs on the record: the groove moves fast on the outside (about 51 cm/s) and slowly on the inside (about 21 cm/s). The stylus distorts more on the inside, especially at high tones.")).changed() {
+            engine.set_phono_position(pos);
+        }
+        let side = if pos < 0.02 { t(" (äußerste Rille)", " (outermost groove)") } else if pos > 0.98 { t(" (innerste Rille)", " (innermost groove)") } else { "" };
+        hint(ui, &tf!("Rillenradius {} mm, Bahngeschwindigkeit {} cm/s{side}.", "Groove radius {} mm, groove speed {} cm/s{side}.", i18n::num(phono_dsp::groove::groove_radius_mm(pos as f64), 0), i18n::num(phono_dsp::groove::groove_speed(pos as f64) * 100.0, 0)));
+        let hd2 = phono_dsp::groove::tracing_hd2(st.radius_um * 1e-6, phono_dsp::groove::CART_REF_VELOCITY, 5000.0, phono_dsp::groove::groove_speed(engine.phono_position() as f64)) * 100.0;
+        hint(ui, &tf!("Abtastverzerrung (zweite Oberwelle) bei 5 kHz und 5 cm/s: etwa {} %.", "Tracing distortion (second harmonic) at 5 kHz and 5 cm/s: about {} %.", i18n::num(hd2, if hd2 < 1.0 { 2 } else { 1 })));
+    }
+
+    /// Abschluss mit Last (Reiter Feinheiten, unter der Resonanz).
+    fn phono_load_controls(ui: &mut egui::Ui, engine: &Engine) {
+        let spec = engine.phono_cartridge();
+        let index = engine.phono_cartridge_index();
+
+        let mc = spec.kind == phono_dsp::Kind::Mc;
+        hint(
+            ui,
+            if mc {
+                t("Beim MC wirkt die Last praktisch nur auf den Pegel, der hier auf 1 kHz abgeglichen wird; der Frequenzgang bleibt flach.", "With an MC cartridge the load practically only affects the level, which is matched at 1 kHz here; the frequency response stays flat.")
+            } else {
+                t("Beim MM bilden Spule und Kabelkapazität einen Schwingkreis: mehr Kapazität senkt die Resonanz und hebt sie an, ein kleinerer Lastwiderstand dämpft sie.", "With an MM cartridge the coil and the cable capacitance form a resonant circuit: more capacitance lowers and strengthens the resonance, a smaller load resistance damps it.")
+            },
+        );
+        let (mut ohm, mut pf) = engine.phono_load();
+        let (o, p) = (spec.load_ohm_range(), spec.load_pf_range());
+        let fmt_ohm = |v: f64, _: std::ops::RangeInclusive<usize>| if v >= 1000.0 { format!("{} kΩ", i18n::num(v / 1000.0, if v >= 10_000.0 { 0 } else { 1 })) } else { format!("{v:.0} Ω") };
+        ui.label(t("Lastwiderstand", "Load resistance"));
+        let r_ohm = wide_slider(ui, egui::Slider::new(&mut ohm, o.0 as f32..=o.1 as f32).logarithmic(true).custom_formatter(fmt_ohm));
+        r_ohm.on_hover_text(t("Widerstand am Eingang der Phonovorstufe. MM üblich 47 kΩ", "Resistance at the input of the phono stage. Usual for MM: 47 kΩ"));
+        let mut cap_changed = false;
+        ui.add_enabled_ui(!mc, |ui| {
+            ui.label(t("Lastkapazität (Kabel und Eingang)", "Load capacitance (cable and input)"));
+            let r = wide_slider(ui, egui::Slider::new(&mut pf, p.0 as f32..=p.1 as f32).logarithmic(true).suffix(" pF"));
+            cap_changed = r.on_hover_text(t("Kapazität von Kabel und Eingang zusammen. Üblich 100 bis 300 pF", "Capacitance of cable and input together. Usual: 100 to 300 pF")).changed();
+        });
+        let (o_now, p_now) = engine.phono_load();
+        if ohm != o_now || (cap_changed && pf != p_now) {
+            engine.set_phono_load(ohm, if cap_changed { pf } else { p_now });
+        }
+        if ui.button(t("Standard-Last", "Default load")).clicked() {
+            engine.set_phono_cartridge(index);
+        }
+        // Berechnete Resonanz (Nennwerte, ohne Streuung)
+        let parts = phono_dsp::cartridge::CartridgeParts { l: spec.inductance_h, r: spec.resistance_ohm, c: engine.phono_load().1 as f64 * 1e-12 };
+        let load = engine.phono_load().0 as f64;
+        let text = if mc {
+            t("Resonanz weit über dem Hörbereich.", "Resonance far above the audible range.").to_string()
+        } else {
+            match phono_dsp::cartridge::peak_hz(&parts, load) {
+                Some(hz) => tf!("Resonanz mit Überhöhung bei {} kHz.", "Resonance peak at {} kHz.", i18n::num(hz / 1000.0, 1)),
+                None => tf!("Keine Überhöhung; Eigenfrequenz {} kHz, gedämpft.", "No peak; natural frequency {} kHz, damped.", i18n::num(phono_dsp::cartridge::resonance_hz(&parts, load) / 1000.0, 1)),
+            }
+        };
+        hint(ui, &text);
+    }
+
+    /// Phonostrecke, Reiter Feinheiten: Eigenheiten in Signalreihenfolge, jede einzeln abschaltbar.
+    fn tab_details_phono(&mut self, ui: &mut egui::Ui) {
+        let Ok(engine) = &self.engine else { return };
+        hint(ui, t("Eigenheiten einer Schallplatte, in der Reihenfolge des Signals. Jede lässt sich einzeln ausschalten. Zuletzt kommen die Störungen.", "Quirks of a record, in signal order. Each can be switched off individually. Disturbances come last."));
+        ui.add_space(6.0);
+
+        player::theme::heading(ui, t("Bauteilstreuung (alle Teile)", "Component tolerance (all parts)"));
+        hint(ui, t("Gilt für beide Strecken: Jeder Kanal bekommt leicht andere Werte, bei der Platte für Spule, Kabelkapazität und die Bauteile der Entzerrung. 0 % = alle Teile genau gleich.", "Applies to both chains: each channel gets slightly different values, on the record side for coil, cable capacitance and the parts of the equalisation. 0 % = all parts exactly equal."));
+        Self::tolerance_controls(ui, &mut self.tolerance, &mut self.seed, &mut self.pending_circuit);
+        ui.add_space(4.0);
+
+        player::theme::heading(ui, t("Schneiden (Mastering)", "Cutting (mastering)"));
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::MasteringLimiter,
+            t("Limiter vor dem Schneiden", "Limiter before cutting"),
+            t("Spitzen werden auf die Schwelle begrenzt (Reiter Klang)", "Peaks are limited to the threshold (Sound tab)"),
+            t("Beim Mastering einer Platte werden Spitzen begrenzt, damit die Nadel in der Rille bleibt; die Dynamik liegt bei etwa 70 dB (phys.org, Sound on Sound). Aus: keine Begrenzung.", "When a record is mastered, peaks are limited so that the stylus stays in the groove; the dynamic range is about 70 dB (phys.org, Sound on Sound). Off: no limiting."),
+        );
+        Self::phono_limiter_control(ui, engine);
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::BassMono,
+            t("Bass mono", "Bass mono"),
+            t("Gegenphasiger Bass unter der Grenzfrequenz wird entfernt", "Anti-phase bass below the cut-off is removed"),
+            t("Gegenphasiger Bass lenkt die Nadel senkrecht aus und kostet viel Platz in der Rille; deshalb wird er beim Schneiden meist mono gemacht (Grenzfrequenz im Reiter Klang, Standard 150 Hz als Annahme). Aus: der Bass bleibt stereo.", "Anti-phase bass moves the stylus vertically and uses a lot of room in the groove; it is therefore usually made mono when cutting (cut-off in the Sound tab, default 150 Hz as an assumption). Off: the bass stays stereo."),
+        );
+        Self::phono_bass_control(ui, engine);
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::VerticalLimit,
+            t("Begrenzung der senkrechten Auslenkung", "Vertical displacement limit"),
+            t("Gegenphasige Anteile werden weich begrenzt, wenn die Auslenkung zu groß wird", "Anti-phase content is softly limited when the displacement gets too large"),
+            t("Der Unterschied beider Kanäle lenkt die Nadel senkrecht aus; der senkrechte Schneidwinkel begrenzt den Pegel (Frayne und Davis, Bastiaans). Hier wird die Auslenkung weich auf 30 µm begrenzt (Annahme). Betrifft vor allem lauten, tiefen Gegenphasen-Bass. Aus: keine Begrenzung.", "The difference between the channels moves the stylus vertically; the vertical cutting angle limits the level (Frayne and Davis, Bastiaans). Here the displacement is softly limited to 30 µm (assumption). Mostly affects loud, deep anti-phase bass. Off: no limit."),
+        );
+        ui.add_space(4.0);
+
+        player::theme::heading(ui, t("Rille und Nadel", "Groove and stylus"));
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::TracingDistortion,
+            t("Abtastverzerrung", "Tracing distortion"),
+            t("Die Rundung der Nadel kann sehr feinen Rillenwellen nicht ganz folgen", "The rounding of the stylus cannot follow very fine groove waves exactly"),
+            t("Die Nadel hat einen Radius und folgt der Rille nicht Punkt für Punkt. Das ergibt vor allem zweite Oberwellen und Mischtöne, wächst mit Frequenz und Pegel und ist zur Plattenmitte hin stärker (Plattenposition, Nadelform im Reiter Klang). Aus: die Nadel folgt der Rille ideal.", "The stylus has a radius and does not follow the groove point by point. This mostly gives second harmonics and intermodulation, grows with frequency and level and is stronger towards the record centre (record position and stylus shape in the Sound tab). Off: the stylus follows the groove ideally."),
+        );
+        Self::phono_position_control(ui, engine);
+        ui.add_space(4.0);
+
+        player::theme::heading(ui, t("Tonabnehmer", "Cartridge"));
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::Crosstalk,
+            t("Übersprechen", "Crosstalk"),
+            t("Ein Teil jedes Kanals gelangt in den anderen (Grafik rechts unten)", "Part of each channel reaches the other (graph at the bottom right)"),
+            t("Die Kanäle der Schallplatte sind nur bis etwa 30 dB getrennt (phys.org), zu hohen Tönen hin weniger. Die Werte stehen im Tonabnehmer (Annahmen für 1 kHz und 10 kHz). Aus: perfekte Trennung.", "The channels of a record are only separated by about 30 dB (phys.org), less towards high tones. The values are set per cartridge (assumptions for 1 kHz and 10 kHz). Off: perfect separation."),
+        );
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::CartridgeDistortion,
+            t("Klirr des Tonabnehmers", "Cartridge distortion"),
+            t("Verzerrung im Generator selbst, gerade oder ungerade Oberwellen je nach Typ", "Distortion in the generator itself, even or odd harmonics depending on the type"),
+            t("Die meisten Tonabnehmer erzeugen etwa ein halbes Prozent, vor allem zweite Oberwelle (Hi-Fi World misst insgesamt etwa 1 %). Der Typ „MM, ungerade Oberwellen“ klirrt dagegen erst oberhalb von etwa 10 cm/s, mit dritter Oberwelle (Stereophile). Aus: der Generator ist linear.", "Most cartridges produce about half a percent, mainly second harmonic (Hi-Fi World measures about 1 % in total). The type “MM, odd harmonics”, on the other hand, only distorts above about 10 cm/s, with third harmonic (Stereophile). Off: the generator is linear."),
+        );
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::CartridgeResonance,
+            t("Resonanz mit Last", "Resonance with load"),
+            t("Induktivität der Spule gegen Lastwiderstand und Kabelkapazität", "Coil inductance against load resistance and cable capacitance"),
+            t("Die Spule des MM-Tonabnehmers bildet mit Lastwiderstand und Kapazität ein Tiefpassfilter mit Resonanz: eine Anhebung im oberen Bereich und darüber ein Abfall. Aus: Frequenzgang des Tonabnehmers flach.", "The coil of an MM cartridge forms a low-pass with resonance together with the load resistance and capacitance: a lift in the upper range and a fall above it. Off: the cartridge frequency response is flat."),
+        );
+        Self::phono_load_controls(ui, engine);
+        ui.add_space(4.0);
+
+        player::theme::heading(ui, t("Laufwerk und Rille (Störungen)", "Turntable and groove (disturbances)"));
+        hint(ui, t("Diese Störungen sind anfangs an und lassen sich einzeln ausschalten. Sie werden vor der Entzerrung eingespeist, wie in der Rille, deshalb hebt die Entzerrung Tiefes an und dämpft Höhen. Pegel und Dichte sind Annahmen.", "These disturbances are on at first and can be switched off individually. They are fed in before the equalisation, as in the groove, so the equalisation lifts the lows and attenuates the highs. Levels and density are assumptions."));
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::Rumble,
+            t("Rumpeln", "Rumble"),
+            t("Tiefes Rauschen von Lager und Motor", "Low noise from bearing and motor"),
+            t("Das Laufwerk überträgt tiefe Geräusche in die Nadel. Sie liegen unter etwa 40 Hz, werden von der Entzerrung um bis zu 19 dB angehoben und sind oft mehr zu fühlen als zu hören. Etwa ein Drittel ist in beiden Kanälen gleich. Der Pegel ist vor der Entzerrung angegeben.", "The turntable passes low noises into the stylus. They lie below about 40 Hz, are lifted by up to 19 dB by the equalisation and are often felt more than heard. About a third is the same in both channels. The level is given before the equalisation."),
+        );
+        Self::phono_level_control(ui, engine, PhonoFeature::Rumble, PhonoLevel::RumbleDb, t("Rumpelpegel", "Rumble level"), t("Effektivwert vor der Entzerrung, 0 dB = Vollaussteuerung", "RMS before the equalisation, 0 dB = full scale"));
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::WowFlutter,
+            t("Gleichlauf (Wow und Flutter)", "Speed stability (wow and flutter)"),
+            t("Die Geschwindigkeit des Plattentellers schwankt, und mit ihr die Tonhöhe", "The platter speed varies, and with it the pitch"),
+            t("Wow ist das langsame Schwanken im Takt der Drehung (0,56 Hz bei 33⅓ min⁻¹, dazu die Exzentrizität der Platte), Flutter ein schnelleres, zufälliges Zittern um 8 Hz. Der Betrag ist die größte Abweichung der Geschwindigkeit; übliche Plattenspieler liegen bei 0,05 bis 0,2 %. Beide Kanäle schwanken gleich.", "Wow is the slow variation in time with the rotation (0.56 Hz at 33⅓ rpm, plus the eccentricity of the record), flutter a faster, random tremor around 8 Hz. The amount is the largest deviation of speed; typical turntables are at 0.05 to 0.2 %. Both channels vary alike."),
+        );
+        Self::phono_level_control(ui, engine, PhonoFeature::WowFlutter, PhonoLevel::WowPercent, t("Abweichung", "Deviation"), t("Größte Abweichung der Geschwindigkeit", "Largest deviation of speed"));
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::Crackle,
+            t("Knistern", "Crackle"),
+            t("Zufällige Impulse durch Staub und Kratzer", "Random impulses from dust and scratches"),
+            t("Einzelne Impulse mit sehr unterschiedlicher Lautstärke (30 dB Spanne), mal links, mal rechts, mal in beiden Kanälen. Sie entstehen vor der Entzerrung; daher bleibt ein weicher Schlag statt eines hellen Knackens. Die Zufallsfolge hängt am Startwert („Würfeln“ in der Bauteilstreuung).", "Single impulses with very different loudness (30 dB range), sometimes left, sometimes right, sometimes in both channels. They arise before the equalisation, so a soft thump remains instead of a bright click. The random sequence depends on the seed (“Re-roll” in the component tolerance)."),
+        );
+        Self::phono_level_control(ui, engine, PhonoFeature::Crackle, PhonoLevel::CracklePerSecond, t("Dichte (Impulse je Sekunde)", "Density (impulses per second)"), t("Mittlere Zahl der Impulse je Sekunde", "Average number of impulses per second"));
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::GrooveNoise,
+            t("Rillenrauschen", "Groove noise"),
+            t("Das Rauschen der Rille selbst", "The noise of the groove itself"),
+            t("Auch eine saubere Platte rauscht, weil die Nadel die Oberfläche der Rille abtastet. Das Rauschen ist vor der Entzerrung weiß und klingt danach dunkler; die Platte erreicht etwa 70 dB Dynamik (phys.org). Zu etwa 30 % in beiden Kanälen gleich.", "Even a clean record hisses because the stylus follows the surface of the groove. The noise is white before the equalisation and sounds darker afterwards; a record reaches about 70 dB of dynamic range (phys.org). About 30 % is the same in both channels."),
+        );
+        Self::phono_level_control(ui, engine, PhonoFeature::GrooveNoise, PhonoLevel::NoiseDb, t("Rauschpegel", "Noise level"), t("Effektivwert vor der Entzerrung, 0 dB = Vollaussteuerung", "RMS before the equalisation, 0 dB = full scale"));
+        ui.add_space(4.0);
+
+        player::theme::heading(ui, t("Phonovorstufe (RIAA)", "Phono stage (RIAA)"));
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::RiaaTolerance,
+            t("Abweichung der Entzerrung", "Equalisation deviation"),
+            t("Toleranz der Widerstände und Kondensatoren der RIAA-Entzerrung", "Tolerance of the resistors and capacitors of the RIAA equalisation"),
+            t("Die Schneidkennlinie ist genau, die Entzerrung besteht aus Bauteilen mit Toleranz (Annahme: Widerstände 1 %, Kondensatoren 3 %). Dadurch bleibt eine kleine Abweichung von der Gegenkurve, je Kanal anders. Aus: Entzerrung exakt.", "The cutting curve is exact, the equalisation consists of parts with tolerance (assumption: resistors 1 %, capacitors 3 %). A small deviation from the counter-curve remains, different per channel. Off: exact equalisation."),
+        );
+    }
+
     /// Klang-Presets laden, speichern und löschen (oben im Reiter Klang).
-    fn preset_block(&mut self, ui: &mut egui::Ui) {
+    fn preset_block(&mut self, ui: &mut egui::Ui, kind: PresetKind) {
+        let k = kind.index();
         if self.engine.is_err() {
             return;
         }
-        player::theme::heading(ui, t("Klang-Preset", "Sound preset"));
-        hint(ui, t("Fasst alle Klangeinstellungen unter einem Namen zusammen: Bausteine, Pegel, Schalter, Streuung, Alter, Kabel, Störungen. Die mitgelieferten sind Annäherungen an bekannte Bauarten, keine Nachbildungen bestimmter Geräte.", "Combines all sound settings under one name: components, levels, switches, tolerance, age, cable, interference. The built-in ones approximate well-known design types, they are not copies of specific devices."));
+        player::theme::heading(ui, if kind == PresetKind::Phono { t("Platten-Preset", "Vinyl preset") } else { t("Röhren-Preset", "Tube preset") });
+        hint(ui, if kind == PresetKind::Phono { t("Fasst die Einstellungen der Platte unter einem Namen zusammen: Tonabnehmer, Nadel, Last, Mastering, Schalter. Die Röhre bleibt unberührt. Die mitgelieferten sind typische Aufbauten, keine Nachbildungen bestimmter Geräte.", "Combines the settings of the record under one name: cartridge, stylus, load, mastering, switches. The tube stays untouched. The built-in ones are typical set-ups, not copies of specific devices.") } else { t("Fasst alle Einstellungen der Röhre unter einem Namen zusammen: Bausteine, Pegel, Schalter, Streuung, Alter, Kabel, Störungen. Die Platte bleibt unberührt. Die mitgelieferten sind Annäherungen an bekannte Bauarten, keine Nachbildungen bestimmter Geräte.", "Combines all settings of the tube under one name: components, levels, switches, tolerance, age, cable, interference. The record stays untouched. The built-in ones approximate well-known design types, they are not copies of specific devices.") });
         let mut load: Option<String> = None;
         let mut delete: Option<String> = None;
-        let current = self.preset_current.clone();
-        let changed = current.as_ref().is_some_and(|c| self.preset_changed(c));
+        let current = self.banks[k].current.clone();
+        let changed = current.as_ref().is_some_and(|c| self.preset_changed(kind, c));
         let selected = match &current {
             Some(c) if changed => tf!("{} (geändert)", "{} (changed)", i18n::name(c)),
             Some(c) => i18n::name(c),
             None => t("(eigene Einstellung)", "(own setting)").to_string(),
         };
-        egui::ComboBox::from_id_salt("preset").selected_text(selected).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
-            for p in &self.presets_factory {
+        egui::ComboBox::from_id_salt(("preset", k)).selected_text(selected).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
+            for p in &self.banks[k].factory {
                 let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), i18n::name(&p.name));
                 if r.clicked() {
                     load = Some(p.name.clone());
                 }
                 r.on_hover_text(i18n::text(&p.name, &p.description));
             }
-            if !self.presets_user.is_empty() {
+            if !self.banks[k].user.is_empty() {
                 ui.separator();
                 ui.weak(t("Eigene", "Own"));
-                for p in &self.presets_user {
+                for p in &self.banks[k].user {
                     let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), &p.name);
                     if r.clicked() {
                         load = Some(p.name.clone());
@@ -1087,7 +1791,7 @@ impl App {
             }
         });
         if let Some(cur) = &current {
-            if let Some(p) = self.presets_factory.iter().chain(self.presets_user.iter()).find(|p| &p.name == cur) {
+            if let Some(p) = self.banks[k].factory.iter().chain(self.banks[k].user.iter()).find(|p| &p.name == cur) {
                 let d = i18n::text(&p.name, &p.description);
                 if !d.is_empty() {
                     hint(ui, &d);
@@ -1095,13 +1799,13 @@ impl App {
             }
         }
         ui.horizontal(|ui| {
-            if ui.button(t("Speichern unter …", "Save as …")).on_hover_text(t("Die aktuellen Klangeinstellungen als eigenes Preset ablegen", "Store the current sound settings as your own preset")).clicked() {
-                self.preset_saving = !self.preset_saving;
-                if self.preset_saving && self.preset_name.is_empty() {
-                    self.preset_name = current.clone().filter(|c| self.presets_user.iter().any(|p| &p.name == c)).unwrap_or_default();
+            if ui.button(t("Speichern unter …", "Save as …")).on_hover_text(t("Die aktuellen Einstellungen dieser Strecke als eigenes Preset ablegen", "Store the current settings of this chain as your own preset")).clicked() {
+                self.banks[k].saving = !self.banks[k].saving;
+                if self.banks[k].saving && self.banks[k].name.is_empty() {
+                    self.banks[k].name = current.clone().filter(|c| self.banks[k].user.iter().any(|p| &p.name == c)).unwrap_or_default();
                 }
             }
-            let own = current.as_ref().is_some_and(|c| self.presets_user.iter().any(|p| &p.name == c));
+            let own = current.as_ref().is_some_and(|c| self.banks[k].user.iter().any(|p| &p.name == c));
             ui.add_enabled_ui(own, |ui| {
                 if ui.button(t("Löschen", "Delete")).on_hover_text(t("Das gewählte eigene Preset löschen (mitgelieferte lassen sich nicht löschen)", "Delete the selected own preset (built-in ones cannot be deleted)")).clicked() {
                     delete = current.clone();
@@ -1109,44 +1813,43 @@ impl App {
             });
         });
         let mut save = false;
-        if self.preset_saving {
+        if self.banks[k].saving {
             ui.horizontal(|ui| {
                 ui.label("Name");
-                let r = ui.add(egui::TextEdit::singleline(&mut self.preset_name).desired_width(ui.available_width() - 8.0).hint_text(t("z. B. Abendklang", "e.g. Evening sound")));
+                let r = ui.add(egui::TextEdit::singleline(&mut self.banks[k].name).desired_width(ui.available_width() - 8.0).hint_text(t("z. B. Abendklang", "e.g. Evening sound")));
                 save = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             });
-            ui.add(egui::TextEdit::singleline(&mut self.preset_desc).desired_width(ui.available_width() - 8.0).hint_text(t("Beschreibung (freiwillig)", "Description (optional)")));
+            ui.add(egui::TextEdit::singleline(&mut self.banks[k].desc).desired_width(ui.available_width() - 8.0).hint_text(t("Beschreibung (freiwillig)", "Description (optional)")));
             ui.horizontal(|ui| {
                 if ui.button(t("Speichern", "Save")).clicked() {
                     save = true;
                 }
                 if ui.button(t("Abbrechen", "Cancel")).clicked() {
-                    self.preset_saving = false;
+                    self.banks[k].saving = false;
                 }
             });
         }
         if let Some(n) = load {
-            self.load_preset(&n);
+            self.load_preset(kind, &n);
         }
         if let Some(n) = delete {
-            self.delete_preset(&n);
+            self.delete_preset(kind, &n);
         }
         if save {
-            self.save_preset();
+            self.save_preset(kind);
         }
-        if !self.preset_note.is_empty() {
-            hint(ui, &self.preset_note.clone());
+        if !self.banks[k].note.is_empty() {
+            hint(ui, &self.banks[k].note.clone());
         }
         ui.add_space(8.0);
         ui.separator();
     }
 
-    fn tab_sound(&mut self, ui: &mut egui::Ui) {
-        self.preset_block(ui);
+    fn tab_sound_tube(&mut self, ui: &mut egui::Ui) {
         let Ok(engine) = &self.engine else { return };
         let mut speaker_mix_changed = None;
         if engine.tube_bypass() {
-            ui.colored_label(ui.visuals().warn_fg_color, t("Röhrenklang ist aus. Oben einschalten, um etwas zu hören.", "Tube sound is off. Switch it on at the top to hear something."));
+            ui.colored_label(ui.visuals().warn_fg_color, t("Tube Stage ist aus. Oben einschalten, um etwas zu hören.", "Tube Stage is off. Switch it on at the top to hear something."));
             ui.add_space(4.0);
         }
         hint(ui, t("Der Weg des Signals: Vorstufe, Endstufe, Lautsprecher.", "The signal path: preamp, output stage, speaker."));
@@ -1217,6 +1920,30 @@ impl App {
         });
     }
 
+    /// Regler der Bauteilstreuung und Knopf „Würfeln“: ein Wert für beide Strecken, sie erscheinen in beiden
+    /// Feinheiten-Reitern.
+    fn tolerance_controls(ui: &mut egui::Ui, tolerance: &mut f64, seed: &mut u64, pending: &mut bool) {
+        let slider = wide_slider(ui, egui::Slider::new(tolerance, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0)));
+        slider.clone().on_hover_text(t("Streuung der Bauteile", "Spread of the components"));
+        // Neu bauen erst beim Loslassen, damit das Ziehen nicht ständig Kennlinien rechnet.
+        if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
+            *pending = true;
+        }
+        if ui.button(t("Würfeln", "Re-roll")).on_hover_text(t("Anderer Satz Bauteile (Röhren, Widerstände, Kondensatoren, Spulen)", "A different set of components (tubes, resistors, capacitors, coils)")).clicked() {
+            *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            *pending = true;
+        }
+    }
+
+    /// Eine Eigenschaft der Phonostrecke mit Schalter und Erklärung.
+    fn phono_feature_box(ui: &mut egui::Ui, engine: &Engine, feature: PhonoFeature, label: &str, tip: &str, text: &str) {
+        let mut on = engine.phono_feature(feature);
+        if ui.checkbox(&mut on, label).on_hover_text(tip).changed() {
+            engine.set_phono_feature(feature, on);
+        }
+        hint(ui, text);
+    }
+
     /// Eine Eigenschaft der Schaltung mit Schalter und Erklärung.
     fn feature_box(ui: &mut egui::Ui, engine: &Engine, feature: Feature, label: &str, tip: &str, text: &str) {
         let mut on = engine.feature(feature);
@@ -1228,7 +1955,7 @@ impl App {
 
     /// Reiter „Feinheiten“: alle Eigenheiten echter Geräte, von oben nach unten in Signalreihenfolge,
     /// jede einzeln abschaltbar. Die Bauteilstreuung gilt für alle Teile.
-    fn tab_details(&mut self, ui: &mut egui::Ui) {
+    fn tab_details_tube(&mut self, ui: &mut egui::Ui) {
         let Ok(engine) = &self.engine else { return };
         hint(ui, t("Eigenheiten echter Geräte, in der Reihenfolge des Signals. Jede lässt sich einzeln ausschalten; die Grundeinstellung klingt sauber.", "Quirks of real devices, in signal order. Each can be switched off individually; the default setting sounds clean."));
         ui.add_space(6.0);
@@ -1248,16 +1975,7 @@ impl App {
 
         player::theme::heading(ui, t("Bauteilstreuung (alle Teile)", "Component tolerance (all parts)"));
         hint(ui, t("Jeder Kanal bekommt leicht andere Röhren und Bauteilwerte (Röhren, Widerstände, Kondensatoren, Übertrager), wie bei echten Geräten. 0 % = alle Teile genau gleich.", "Each channel gets slightly different tubes and component values (tubes, resistors, capacitors, transformer), as in real devices. 0 % = all parts exactly equal."));
-        let slider = wide_slider(ui, egui::Slider::new(&mut self.tolerance, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0)));
-        slider.clone().on_hover_text(t("Streuung der Bauteile", "Spread of the components"));
-        // Neu bauen erst beim Loslassen, damit das Ziehen nicht ständig Kennlinien rechnet.
-        if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
-            self.pending_circuit = true;
-        }
-        if ui.button(t("Würfeln", "Re-roll")).on_hover_text(t("Anderer Satz Röhren und Bauteile", "A different set of tubes and components")).clicked() {
-            self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            self.pending_circuit = true;
-        }
+        Self::tolerance_controls(ui, &mut self.tolerance, &mut self.seed, &mut self.pending_circuit);
 
         ui.add_space(4.0);
         player::theme::heading(ui, t("Röhrenzustand", "Tube condition"));
@@ -1495,7 +2213,7 @@ impl App {
     fn tab_test(&mut self, ui: &mut egui::Ui) {
         let Ok(engine) = &self.engine else { return };
         player::theme::heading(ui, t("Hörst du den Unterschied?", "Do you hear the difference?"));
-        hint(ui, t("Blindtest: Du hörst abwechselnd ohne (A) und mit (B) Röhrenmodell. X ist zufällig eines von beiden; sag, welches. Nach mehreren Durchgängen zeigt der Test, ob du besser als Raten warst.", "Blind test: you listen alternately without (A) and with (B) the tube model. X is one of the two at random; say which. After several rounds the test shows whether you did better than guessing."));
+        hint(ui, t("Blindtest: Du hörst abwechselnd ohne (A) und mit (B) die gewählte Strecke. X ist zufällig eines von beiden; sag, welches. Nach mehreren Durchgängen zeigt der Test, ob du besser als Raten warst.", "Blind test: you listen alternately without (A) and with (B) the chosen chain. X is one of the two at random; say which. After several rounds the test shows whether you did better than guessing."));
         ui.add_space(8.0);
         if self.abx.is_some() {
             ui.label(t("Der Test läuft; sein Fenster ist offen.", "The test is running; its window is open."));
@@ -1504,12 +2222,19 @@ impl App {
         if self.current.is_none() {
             ui.colored_label(ui.visuals().warn_fg_color, t("Starte zuerst einen Titel, den du gut kennst.", "First start a track you know well."));
         }
+        ui.label(t("Was wird verglichen?", "What is compared?"));
+        ui.horizontal_wrapped(|ui| {
+            for scope in [AbxScope::Phono, AbxScope::Tube, AbxScope::Both] {
+                ui.selectable_value(&mut self.abx_scope, scope, scope.label());
+            }
+        });
+        hint(ui, t("A ist die gewählte Strecke aus, B an. Die andere Strecke bleibt so, wie du sie eingestellt hast: Mit „Platte“ allein hörst du den Unterschied durch die Platte bei laufender Röhre.", "A is the chosen chain off, B on. The other chain stays as you set it: with “Vinyl” alone you hear the difference made by the record while the tube keeps running."));
         ui.horizontal(|ui| {
             ui.label(t("Durchgänge", "Rounds"));
             ui.add(egui::DragValue::new(&mut self.abx_trials).range(4..=40)).on_hover_text(t("Mehr Durchgänge machen das Ergebnis aussagekräftiger: 12 von 16 reichen für p unter 5 %", "More rounds make the result more meaningful: 12 of 16 are enough for p below 5 %"));
         });
         if ui.add_sized([ui.available_width() - 8.0, 32.0], egui::Button::new(egui::RichText::new(t("Hörvergleich starten", "Start listening comparison")).strong())).clicked() {
-            self.abx = Some(AbxRun { session: Abx::new(self.abx_trials, abx_seed()), listen: Listen::A, restore_bypass: engine.tube_bypass() });
+            self.abx = Some(AbxRun { session: Abx::new(self.abx_trials, abx_seed()), listen: Listen::A, scope: self.abx_scope, restore: (engine.phono_bypass(), engine.tube_bypass()) });
         }
         ui.add_space(8.0);
         hint(ui, t("Tipp: Erhöhe vorher im Reiter „Klang“ die Pegel, bis du einen Unterschied zu hören glaubst, und prüfe dann, ob der Test das bestätigt.", "Tip: first raise the levels in the “Sound” tab until you think you hear a difference, then check whether the test confirms it."));
@@ -1571,6 +2296,16 @@ impl eframe::App for App {
 }
 
 /// Zufallsstartwert aus der Uhr (jeder Test eine neue Reihe).
+/// Hörvergleich: schaltet die gewählten Strecken aus (`off`) oder ein; die andere bleibt unverändert.
+fn abx_apply(engine: &Engine, scope: AbxScope, off: bool) {
+    if scope != AbxScope::Tube {
+        engine.set_phono_bypass(off);
+    }
+    if scope != AbxScope::Phono {
+        engine.set_tube_bypass(off);
+    }
+}
+
 fn abx_seed() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64)
 }
@@ -1696,20 +2431,153 @@ mod tests {
     fn a_loaded_preset_is_unchanged_until_something_is_moved() {
         let mut app = App::new(None);
         let Ok(_) = &app.engine else { return };
-        let names: Vec<String> = app.presets_factory.iter().map(|p| p.name.clone()).collect();
+        let names: Vec<String> = app.banks[0].factory.iter().map(|p| p.name.clone()).collect();
         for name in &names {
-            app.load_preset(name);
-            assert!(!app.preset_changed(name), "{name} direkt nach dem Laden");
+            app.load_preset(PresetKind::Tube, name);
+            assert!(!app.preset_changed(PresetKind::Tube, name), "{name} direkt nach dem Laden");
         }
         let name = names[1].clone();
-        app.load_preset(&name);
+        app.load_preset(PresetKind::Tube, &name);
         if let Ok(engine) = &app.engine {
             engine.set_tube_stage_db(engine.tube_stage_db() + 3.0);
         }
-        assert!(app.preset_changed(&name));
-        app.load_preset(&name);
+        assert!(app.preset_changed(PresetKind::Tube, &name));
+        app.load_preset(PresetKind::Tube, &name);
         app.tolerance = (app.tolerance + 0.2).min(1.0);
-        assert!(app.preset_changed(&name), "Streuung geändert");
+        assert!(app.preset_changed(PresetKind::Tube, &name), "Streuung geändert");
+    }
+
+    /// Platten-, Röhren- und Gesamt-Presets: jedes berührt nur seine Strecke, das Gesamt-Preset beide.
+    #[test]
+    fn phono_tube_and_total_presets_touch_only_their_own_chain() {
+        let mut app = App::new(None);
+        let Ok(_) = &app.engine else { return };
+        // Platte: alle mitgelieferten laden, Röhre bleibt
+        let tube_before = (app.preamp.clone(), app.output.clone(), app.speaker.clone(), app.tolerance);
+        let names: Vec<String> = app.banks[1].factory.iter().map(|p| p.name.clone()).collect();
+        assert!(names.len() >= 5);
+        for name in &names {
+            app.load_preset(PresetKind::Phono, name);
+            assert!(!app.preset_changed(PresetKind::Phono, name), "{name} direkt nach dem Laden");
+            let text = app.banks[1].factory.iter().find(|p| &p.name == name).unwrap().text.clone();
+            let v = Values::parse(&text);
+            let Ok(engine) = &app.engine else { return };
+            assert_eq!(engine.phono_cartridge().name, v.text("phono_cart").unwrap(), "{name}");
+            assert_eq!(engine.phono_stylus().name, v.text("phono_stylus").unwrap(), "{name}");
+            assert_eq!(engine.phono_feature(PhonoFeature::Crosstalk), v.flag("phono_feat_crosstalk").unwrap(), "{name}");
+            assert_eq!(tube_before, (app.preamp.clone(), app.output.clone(), app.speaker.clone(), app.tolerance), "{name} änderte die Röhre");
+        }
+        // Röhre: ein Röhrenpreset lässt die Platte stehen
+        app.load_preset(PresetKind::Phono, &names[3]);
+        let phono_name = |app: &App| app.engine.as_ref().map(|e| (e.phono_cartridge().name.clone(), e.phono_position())).ok();
+        let before = phono_name(&app);
+        let tube_names: Vec<String> = app.banks[0].factory.iter().map(|p| p.name.clone()).collect();
+        app.load_preset(PresetKind::Tube, &tube_names[4]);
+        assert_eq!(before, phono_name(&app), "Röhrenpreset änderte die Platte");
+        // Gesamt: beide Teile kommen an, die Einzelpresets gelten dann nicht mehr als gewählt
+        let total: Vec<(String, String)> = app.banks[2].factory.iter().map(|p| (p.name.clone(), p.text.clone())).collect();
+        assert!(total.len() >= 5);
+        for (name, text) in &total {
+            app.load_preset(PresetKind::Total, name);
+            let v = Values::parse(text);
+            let Ok(engine) = &app.engine else { return };
+            assert_eq!(app.preamp, v.text("preamp").unwrap(), "{name}");
+            assert_eq!(engine.phono_cartridge().name, v.text("phono_cart").unwrap(), "{name}");
+            assert!((engine.phono_position() as f64 - v.num("phono_pos").unwrap()).abs() < 1e-6, "{name}");
+            assert!(!app.preset_changed(PresetKind::Total, name), "{name} direkt nach dem Laden");
+            assert_eq!(app.banks[2].current.as_deref(), Some(name.as_str()));
+            assert!(app.banks[0].current.is_none() && app.banks[1].current.is_none());
+        }
+        // Ein Einzelpreset danach macht das Gesamt-Preset zur eigenen Einstellung
+        app.load_preset(PresetKind::Phono, &names[0]);
+        assert!(app.banks[2].current.is_none());
+        // Verstellen einer Platten-Einstellung gilt für das Platten-Preset als Änderung, nicht für das der Röhre
+        app.load_preset(PresetKind::Tube, &tube_names[4]);
+        if let Ok(engine) = &app.engine {
+            engine.set_phono_position(0.77);
+        }
+        assert!(app.preset_changed(PresetKind::Phono, &names[1]) || app.preset_changed(PresetKind::Phono, &names[0]));
+        assert!(!app.preset_changed(PresetKind::Tube, &tube_names[4]));
+    }
+
+    /// Der Hörvergleich wechselt nur die gewählte Strecke; die andere bleibt, und danach gilt der Zustand von vorher.
+    #[test]
+    fn the_listening_comparison_switches_only_the_chosen_chain() {
+        let app = App::new(None);
+        let Ok(engine) = &app.engine else { return };
+        let state = || (!engine.phono_bypass(), !engine.tube_bypass());
+        engine.set_phono_bypass(false);
+        engine.set_tube_bypass(false);
+        abx_apply(engine, AbxScope::Phono, true);
+        assert_eq!(state(), (false, true), "Platte aus, Röhre bleibt an");
+        abx_apply(engine, AbxScope::Phono, false);
+        assert_eq!(state(), (true, true));
+        abx_apply(engine, AbxScope::Tube, true);
+        assert_eq!(state(), (true, false), "Röhre aus, Platte bleibt an");
+        abx_apply(engine, AbxScope::Both, true);
+        assert_eq!(state(), (false, false));
+        abx_apply(engine, AbxScope::Both, false);
+        assert_eq!(state(), (true, true));
+        // Einstellung bleibt als Text erhalten
+        for scope in [AbxScope::Phono, AbxScope::Tube, AbxScope::Both] {
+            let mut app = App::new(None);
+            app.apply_settings(&Values::parse(&format!("abx_scope = {}\n", scope.key())));
+            assert_eq!(app.abx_scope, scope);
+        }
+    }
+
+    /// Beim ersten Start: Vinyl Stage und Tube Stage an, alle drei Presets auf „Willkommen!“ und unverändert.
+    #[test]
+    fn the_first_start_has_both_stages_on_and_the_welcome_presets_selected() {
+        let app = App::new(None);
+        let Ok(engine) = &app.engine else { return };
+        assert!(!engine.phono_bypass() && !engine.tube_bypass());
+        for (kind, name) in [(PresetKind::Tube, START_TUBE), (PresetKind::Phono, START_PHONO), (PresetKind::Total, START_TOTAL)] {
+            assert_eq!(app.banks[kind.index()].current.as_deref(), Some(name), "{kind:?}");
+            assert!(app.banks[kind.index()].factory.iter().any(|p| p.name == name), "{name} fehlt");
+        }
+        // Die (hier leere) Einstellungsdatei darf die Start-Presets nicht löschen
+        let mut app = app;
+        app.apply_settings(&Values::parse(""));
+        for (kind, name) in [(PresetKind::Tube, START_TUBE), (PresetKind::Phono, START_PHONO), (PresetKind::Total, START_TOTAL)] {
+            assert_eq!(app.banks[kind.index()].current.as_deref(), Some(name), "nach leeren Einstellungen: {kind:?}");
+        }
+        assert!(!app.preset_changed(PresetKind::Tube, START_TUBE));
+        assert!(!app.preset_changed(PresetKind::Phono, START_PHONO));
+        assert!(!app.preset_changed(PresetKind::Total, START_TOTAL), "Gesamt-Start passt zu Platte und Röhre");
+    }
+
+    /// Der Gesamt-Bypass schaltet beide Strecken aus und stellt den Zustand von vorher wieder her.
+    #[test]
+    fn the_overall_bypass_restores_the_previous_state() {
+        let mut app = App::new(None);
+        let Ok(_) = &app.engine else { return };
+        let state = |app: &App| app.engine.as_ref().map(|e| (!e.phono_bypass(), !e.tube_bypass())).unwrap();
+        // nur die Röhre an
+        if let Ok(e) = &app.engine {
+            e.set_phono_bypass(true);
+            e.set_tube_bypass(false);
+        }
+        app.toggle_all_bypass();
+        assert_eq!(state(&app), (false, false));
+        app.toggle_all_bypass();
+        assert_eq!(state(&app), (false, true), "Zustand von vorher");
+        // beide an, aus, an
+        if let Ok(e) = &app.engine {
+            e.set_phono_bypass(false);
+        }
+        app.toggle_all_bypass();
+        assert_eq!(state(&app), (false, false));
+        app.toggle_all_bypass();
+        assert_eq!(state(&app), (true, true));
+        // Beide aus ohne gemerkten Zustand (etwa nach dem Start): zurück heißt beide an
+        if let Ok(e) = &app.engine {
+            e.set_phono_bypass(true);
+            e.set_tube_bypass(true);
+        }
+        app.bypass_saved = None;
+        app.toggle_all_bypass();
+        assert_eq!(state(&app), (true, true));
     }
 
     /// Jedes mitgelieferte Preset lässt sich laden, und die Werte kommen genau an (inklusive Kabel, Gegenkopplung, Schalter).
@@ -1717,18 +2585,18 @@ mod tests {
     fn every_factory_preset_loads_and_sets_what_it_says() {
         let mut app = App::new(None);
         let Ok(_) = &app.engine else { return };
-        let names: Vec<String> = app.presets_factory.iter().map(|p| p.name.clone()).collect();
+        let names: Vec<String> = app.banks[0].factory.iter().map(|p| p.name.clone()).collect();
         assert!(names.len() >= 9);
         for name in names {
-            app.load_preset(&name);
-            let text = app.presets_factory.iter().find(|p| p.name == name).unwrap().text.clone();
+            app.load_preset(PresetKind::Tube, &name);
+            let text = app.banks[0].factory.iter().find(|p| p.name == name).unwrap().text.clone();
             let v = Values::parse(&text);
             let Ok(engine) = &app.engine else { return };
             assert!(!app.status.is_empty() && !app.status.contains("Unbekannt"), "{name}: {}", app.status);
             assert_eq!(app.preamp, v.text("preamp").unwrap(), "{name}");
             assert_eq!(app.output, v.text("output").unwrap(), "{name}");
             assert_eq!(app.speaker, v.text("speaker").unwrap(), "{name}");
-            assert_eq!(app.preset_current.as_deref(), Some(name.as_str()));
+            assert_eq!(app.banks[0].current.as_deref(), Some(name.as_str()));
             assert!((app.tolerance - v.num("tolerance").unwrap()).abs() < 1e-9, "{name}");
             assert!((app.age - v.num("age").unwrap()).abs() < 1e-9, "{name}");
             assert_eq!(tube_dsp::speaker::CABLES[engine.cable()].0, v.text("cable").unwrap(), "{name}");
@@ -1800,5 +2668,95 @@ mod tests {
         assert!(engine.feature(Feature::InputNetwork) && engine.tube_dynamics());
         let default = engine.catalog().section(Slot::Preamp, &app.preamp).map_or(0.0, |p| p.default_drive_db) as f32;
         assert!((engine.tube_drive_db() - default - 2.0).abs() < 1e-5);
+    }
+
+    /// Die Phonostrecke startet an, Schalter und gewählte Strecke bleiben über die Einstellungsdatei erhalten.
+    #[test]
+    fn phono_switch_and_route_survive_the_settings_file() {
+        let mut app = App::new(None);
+        let Ok(engine) = &app.engine else { return };
+        assert!(!engine.phono_bypass(), "startet an");
+        assert!(app.route == Route::Tube);
+        app.apply_settings(&Values::parse("phono_on = false\n"));
+        let Ok(engine) = &app.engine else { return };
+        assert!(engine.phono_bypass());
+        app.apply_settings(&Values::parse("phono_on = true\nroute = phono\n"));
+        let Ok(engine) = &app.engine else { return };
+        assert!(!engine.phono_bypass());
+        assert!(app.route == Route::Phono);
+        let saved = settings::render(&[("phono_on", (!engine.phono_bypass()).to_string()), ("route", "phono".to_string())]);
+        assert!(saved.contains("phono_on = true") && saved.contains("route = phono"), "{saved}");
+        app.apply_settings(&Values::parse("phono_on = false\nroute = unsinn\n"));
+        let Ok(engine) = &app.engine else { return };
+        assert!(engine.phono_bypass());
+        assert!(app.route == Route::Phono, "ungültiger Wert ändert nichts");
+    }
+
+    /// Tonabnehmer, Last und Phono-Schalter gehören zu den Klangwerten (Presets, Einstellungsdatei) und kommen
+    /// beim Laden zurück; alte Dateien ohne diese Schlüssel lassen sie unverändert.
+    #[test]
+    fn phono_cartridge_load_and_switches_round_trip_through_sound_values() {
+        let mut app = App::new(None);
+        let Ok(engine) = &app.engine else { return };
+        let before = engine.phono_load();
+        app.apply_sound(&Values::parse("tolerance = 0.3\n"));
+        let Ok(engine) = &app.engine else { return };
+        assert_eq!(engine.phono_load(), before, "ohne Schlüssel unverändert");
+        app.apply_sound(&Values::parse("phono_cart = MM, hochinduktiv\nphono_load_ohm = 22000\nphono_load_pf = 450\nphono_feat_riaa = false\n"));
+        let Ok(engine) = &app.engine else { return };
+        assert_eq!(engine.phono_cartridge().name, "MM, hochinduktiv");
+        assert_eq!(engine.phono_load(), (22000.0, 450.0));
+        assert!(!engine.phono_feature(PhonoFeature::RiaaTolerance) && engine.phono_feature(PhonoFeature::CartridgeResonance));
+        let text = settings::render(&app.sound_pairs(engine));
+        assert!(text.contains("phono_cart = MM, hochinduktiv") && text.contains("phono_load_ohm = 22000") && text.contains("phono_feat_riaa = false"), "{text}");
+        // Nadel, Plattenposition und die Schalter der Verzerrungen
+        app.apply_sound(&Values::parse("phono_stylus = Sphärisch 18 µm\nphono_pos = 0.7\nphono_feat_tracing = false\nphono_feat_cartridge = false\n"));
+        let Ok(engine) = &app.engine else { return };
+        assert_eq!(engine.phono_stylus().name, "Sphärisch 18 µm");
+        assert!((engine.phono_position() - 0.7).abs() < 1e-6);
+        assert!(!engine.phono_feature(PhonoFeature::TracingDistortion) && !engine.phono_feature(PhonoFeature::CartridgeDistortion));
+        let text = settings::render(&app.sound_pairs(engine));
+        assert!(text.contains("phono_stylus = Sphärisch 18 µm") && text.contains("phono_pos = 0.7") && text.contains("phono_feat_tracing = false"), "{text}");
+        app.apply_sound(&Values::parse("phono_stylus = Gibt es nicht\nphono_pos = 5\n"));
+        let Ok(engine) = &app.engine else { return };
+        assert_eq!(engine.phono_stylus().name, "Sphärisch 18 µm");
+        assert_eq!(engine.phono_position(), 1.0, "auf den Bereich begrenzt");
+        // Störungen: anfangs an, Pegel und Schalter laufen durch die Einstellungsdatei
+        {
+            let Ok(engine) = &app.engine else { return };
+            for f in [PhonoFeature::Rumble, PhonoFeature::WowFlutter, PhonoFeature::Crackle, PhonoFeature::GrooveNoise] {
+                assert!(engine.phono_feature(f), "{f:?} ist anfangs an");
+            }
+            assert_eq!(engine.phono_level(PhonoLevel::WowPercent), PhonoLevel::WowPercent.default_value());
+        }
+        app.apply_sound(&Values::parse("phono_feat_noise = false\nphono_feat_wow = false\nphono_rumble_db = -45\nphono_wow_pct = 9\nphono_crackle_rate = 12\n"));
+        let Ok(engine) = &app.engine else { return };
+        assert!(engine.phono_feature(PhonoFeature::Rumble) && engine.phono_feature(PhonoFeature::Crackle) && !engine.phono_feature(PhonoFeature::GrooveNoise));
+        assert_eq!(engine.phono_level(PhonoLevel::RumbleDb), -45.0);
+        assert_eq!(engine.phono_level(PhonoLevel::WowPercent), PhonoLevel::WowPercent.range().1, "auf den Bereich begrenzt");
+        let text = settings::render(&app.sound_pairs(engine));
+        assert!(text.contains("phono_feat_rumble = true") && text.contains("phono_crackle_rate = 12") && text.contains("phono_feat_wow = false") && text.contains("phono_feat_noise = false"), "{text}");
+        // Schneidseite: Schwelle, Grenzfrequenz und Schalter
+        app.apply_sound(&Values::parse("phono_limiter = -8\nphono_bassmono = 220\nphono_feat_limiter = false\nphono_feat_crosstalk = false\n"));
+        let Ok(engine) = &app.engine else { return };
+        assert_eq!(engine.phono_limiter(), -8.0);
+        assert_eq!(engine.phono_bass_mono(), 220.0);
+        assert!(!engine.phono_feature(PhonoFeature::MasteringLimiter) && !engine.phono_feature(PhonoFeature::Crosstalk));
+        assert!(engine.phono_feature(PhonoFeature::BassMono) && engine.phono_feature(PhonoFeature::VerticalLimit));
+        assert!(engine.phono_separation(1000.0).0.is_infinite(), "ohne Übersprechen unendlich");
+        let text = settings::render(&app.sound_pairs(engine));
+        assert!(text.contains("phono_limiter = -8") && text.contains("phono_bassmono = 220") && text.contains("phono_feat_crosstalk = false"), "{text}");
+        app.apply_sound(&Values::parse("phono_limiter = -50\nphono_bassmono = 5\nphono_feat_crosstalk = true\n"));
+        let Ok(engine) = &app.engine else { return };
+        assert_eq!((engine.phono_limiter(), engine.phono_bass_mono()), (-12.0, 60.0), "auf den Bereich begrenzt");
+        let sep = engine.phono_separation(1000.0).0;
+        assert!(sep > 20.0 && sep < 40.0, "Kanaltrennung bei 1 kHz {sep} dB");
+        // MC: Last wird auf den Bereich des Tonabnehmers begrenzt, unbekannter Tonabnehmer ändert nichts
+        app.apply_sound(&Values::parse("phono_cart = Gibt es nicht\n"));
+        let Ok(engine) = &app.engine else { return };
+        assert_eq!(engine.phono_cartridge().name, "MM, hochinduktiv");
+        app.apply_sound(&Values::parse("phono_cart = MC, niedrige Impedanz\nphono_load_ohm = 47000\n"));
+        let Ok(engine) = &app.engine else { return };
+        assert_eq!(engine.phono_load().0, 1000.0, "auf den MC-Bereich begrenzt");
     }
 }

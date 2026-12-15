@@ -204,6 +204,86 @@ pub fn response_plot(ui: &mut Ui, size: Vec2, response: &[[f64; 2]], active: boo
     painter.add(Shape::line(points, Stroke::new(2.0, c.curve)));
 }
 
+/// Frequenzgang der Phonostrecke (Schneiden, Tonabnehmer, Entzerrung), bezogen auf 1 kHz: linker Kanal indigo,
+/// rechter türkis.
+pub fn phono_response_plot(ui: &mut Ui, size: Vec2, left: &[[f64; 2]], right: &[[f64; 2]], active: bool) {
+    const LO: f64 = -18.0;
+    const HI: f64 = 12.0;
+    let c = colors(ui, active);
+    let (rect, painter) = frame(ui, size, crate::i18n::t("Frequenzgang der Platte (bei 1 kHz = 0 dB)", "Frequency response of the record (at 1 kHz = 0 dB)"), &c);
+    let plot = Plot { rect, x: Axis::log(20.0, 20_000.0), y: Axis::linear(LO, HI) };
+    let font = FontId::monospace(10.0);
+    for f in [100.0, 1000.0, 10_000.0] {
+        painter.line_segment([plot.point(f, LO), plot.point(f, HI)], Stroke::new(0.5, c.grid));
+        let label = if f >= 1000.0 { format!("{} k", f / 1000.0) } else { format!("{f}") };
+        painter.text(plot.point(f, LO) + Vec2::new(3.0, -2.0), Align2::LEFT_BOTTOM, label, font.clone(), c.text);
+    }
+    for d in [-12.0, -6.0, 0.0, 6.0] {
+        let stroke = Stroke::new(if d == 0.0 { 1.0 } else { 0.5 }, c.grid);
+        painter.line_segment([plot.point(20.0, d), plot.point(20_000.0, d)], stroke);
+        painter.text(plot.point(20.0, d) + Vec2::new(3.0, -1.0), Align2::LEFT_BOTTOM, format!("{d:+}"), font.clone(), c.text);
+    }
+    let line = |curve: &[[f64; 2]]| -> Vec<Pos2> { curve.iter().map(|p| plot.point(p[0], p[1].clamp(LO, HI))).collect() };
+    painter.add(Shape::line(line(right), Stroke::new(1.5, if active { crate::theme::TEAL } else { c.reference })));
+    painter.add(Shape::line(line(left), Stroke::new(2.0, if active { crate::theme::ACCENT } else { c.curve })));
+    if !active {
+        painter.text(rect.center_top() + Vec2::new(0.0, 6.0), Align2::CENTER_TOP, crate::i18n::t("Platte aus", "Vinyl off"), font, c.text);
+    }
+}
+
+/// Abtastverzerrung (zweite Oberwelle in %) über der Plattenposition, eine Linie je Frequenz; die senkrechte Linie
+/// zeigt die eingestellte Position. Waagerecht: 0 = äußerste Rille, 1 = innerste; senkrecht logarithmisch.
+pub fn tracing_plot(ui: &mut Ui, size: Vec2, series: &[(String, Vec<[f64; 2]>)], position: f64, active: bool) {
+    const LO: f64 = 0.01;
+    const HI: f64 = 100.0;
+    let c = colors(ui, active);
+    let (rect, painter) = frame(ui, size, crate::i18n::t("Abtastverzerrung (H2) über der Plattenposition", "Tracing distortion (H2) over record position"), &c);
+    let plot = Plot { rect, x: Axis::linear(0.0, 1.0), y: Axis::log(LO, HI) };
+    let font = FontId::monospace(10.0);
+    for d in [0.1, 1.0, 10.0] {
+        painter.line_segment([plot.point(0.0, d), plot.point(1.0, d)], Stroke::new(0.5, c.grid));
+        painter.text(plot.point(0.0, d) + Vec2::new(3.0, -1.0), Align2::LEFT_BOTTOM, format!("{d} %"), font.clone(), c.text);
+    }
+    painter.text(plot.point(1.0, LO) + Vec2::new(-3.0, -2.0), Align2::RIGHT_BOTTOM, crate::i18n::t("innen", "inner"), font.clone(), c.text);
+    painter.text(plot.point(0.5, LO) + Vec2::new(0.0, -2.0), Align2::CENTER_BOTTOM, crate::i18n::t("außen", "outer"), font.clone(), c.text);
+    painter.line_segment([plot.point(position, LO), plot.point(position, HI)], Stroke::new(1.0, c.marker));
+    let palette = [crate::theme::ACCENT, crate::theme::TEAL, crate::theme::GOLD];
+    for (i, (label, curve)) in series.iter().enumerate() {
+        let color = if active { palette[i % palette.len()] } else { c.reference };
+        let points: Vec<Pos2> = curve.iter().map(|p| plot.point(p[0], p[1].clamp(LO, HI))).collect();
+        painter.add(Shape::line(points, Stroke::new(2.0, color)));
+        painter.text(rect.right_top() + Vec2::new(-5.0, 4.0 + 12.0 * i as f32), Align2::RIGHT_TOP, label, font.clone(), color);
+    }
+    if !active {
+        painter.text(rect.center_top() + Vec2::new(0.0, 6.0), Align2::CENTER_TOP, crate::i18n::t("Platte aus", "Vinyl off"), font, c.text);
+    }
+}
+
+/// Kanaltrennung (dB) über der Frequenz für beide Zielkanäle; je höher, desto besser getrennt.
+pub fn separation_plot(ui: &mut Ui, size: Vec2, left: &[[f64; 2]], right: &[[f64; 2]], active: bool) {
+    const LO: f64 = 0.0;
+    const HI: f64 = 60.0;
+    let c = colors(ui, active);
+    let (rect, painter) = frame(ui, size, crate::i18n::t("Kanaltrennung (dB)", "Channel separation (dB)"), &c);
+    let plot = Plot { rect, x: Axis::log(20.0, 20_000.0), y: Axis::linear(LO, HI) };
+    let font = FontId::monospace(10.0);
+    for f in [100.0, 1000.0, 10_000.0] {
+        painter.line_segment([plot.point(f, LO), plot.point(f, HI)], Stroke::new(0.5, c.grid));
+        let label = if f >= 1000.0 { format!("{} k", f / 1000.0) } else { format!("{f}") };
+        painter.text(plot.point(f, LO) + Vec2::new(3.0, -2.0), Align2::LEFT_BOTTOM, label, font.clone(), c.text);
+    }
+    for d in [10.0, 20.0, 30.0, 40.0, 50.0] {
+        painter.line_segment([plot.point(20.0, d), plot.point(20_000.0, d)], Stroke::new(0.5, c.grid));
+        painter.text(plot.point(20.0, d) + Vec2::new(3.0, -1.0), Align2::LEFT_BOTTOM, format!("{d:.0}"), font.clone(), c.text);
+    }
+    let line = |curve: &[[f64; 2]]| -> Vec<Pos2> { curve.iter().map(|p| plot.point(p[0], p[1].clamp(LO, HI))).collect() };
+    painter.add(Shape::line(line(right), Stroke::new(1.5, if active { crate::theme::TEAL } else { c.reference })));
+    painter.add(Shape::line(line(left), Stroke::new(2.0, if active { crate::theme::ACCENT } else { c.curve })));
+    if !active {
+        painter.text(rect.center_top() + Vec2::new(0.0, 6.0), Align2::CENTER_TOP, crate::i18n::t("Platte aus", "Vinyl off"), font, c.text);
+    }
+}
+
 /// Pegel in dB für eine Spitze (linear); 0 ergibt `None`.
 pub fn peak_to_dbfs(peak: f32) -> Option<f64> {
     (peak > 1e-4).then(|| 20.0 * (peak as f64).log10())

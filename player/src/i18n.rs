@@ -107,6 +107,15 @@ const NAMES: &[(&str, &str, &str)] = &[
     ("Breitbänder 8 Ω", "Full-range 8 Ω", "Single full-range driver: high resonance at 90 Hz, very large impedance swing (6.8 to 45 Ω). Reacts most strongly to the output resistance."),
     ("Standbox 4 Ω", "Floorstander 4 Ω", "Large floorstanding speaker: resonance at 35 Hz, low impedance (5.5 to 25 Ω) and larger inductance. Loads the amplifier more."),
     ("Zweiwege-Standbox 4 Ω", "Two-way floorstander 4 Ω", "Two-way speaker with a second-order crossover at about 2.5 kHz: 17 cm woofer (resonance 40 Hz, 5.8 Ω) and tweeter (5.5 Ω). The crossover makes the impedance ripple above 1 kHz and loads the amplifier differently from a single driver. Only the voltage at the speaker is computed, not the sound."),
+    // Tonabnehmer
+    ("MM, Standard", "MM, standard", "Moving-magnet cartridge with medium inductance (500 mH, 1.2 kΩ). At the usual termination of 47 kΩ and 200 pF (cable and input) the treble resonance around 10 kHz lifts the level by about 0.8 dB, and above it the level falls (about −3 dB at 20 kHz). More cable capacitance strengthens the resonance and moves it down. A generic type, not a specific model; the values are assumptions, the curve follows from the equivalent circuit."),
+    ("MM, hochinduktiv", "MM, high inductance", "Moving-magnet cartridge with high inductance (700 mH, 1.8 kΩ). Reacts more strongly to cable capacitance: at 47 kΩ and 300 pF about +1 dB at 7.5 kHz, then falling steeply (about −9 dB at 20 kHz). A generic type, the values are assumptions, the curve follows from the equivalent circuit."),
+    ("MC, niedrige Impedanz", "MC, low impedance", "Moving-coil cartridge with a very small coil (15 µH, 6 Ω). The resonance is far above the audible range, the frequency response is flat, and the load hardly changes it (Stereophile, MC measurement, 100 to 5 Ω); in the model the level at 20 kHz drops by about 0.1 dB at 5 Ω. The load mainly changes the level, which is matched at 1 kHz here. A generic type, the values are assumptions."),
+    ("MM, ungerade Oberwellen", "MM, odd harmonics", "Moving-magnet cartridge with the same electrical design as “MM, standard”, but different distortion: hardly any second harmonic, instead odd harmonics that increase clearly above about 10 cm/s groove velocity (1.5 % third harmonic at 20 cm/s). Modelled after a Stereophile measurement of a cartridge with this behaviour; the values are assumptions. It shows that “vinyl = even harmonics” does not hold for every cartridge."),
+    ("Sphärisch 18 µm", "Spherical 18 µm", "Spherical stylus (about 0.7 mil): fills the groove most coarsely and follows fine waves worst, the tracing distortion is greatest. The radius is a usual value for this type, not a measurement of a specific model."),
+    ("Elliptisch 8 µm", "Elliptical 8 µm", "Elliptically ground stylus: its radius along the groove is small (8 µm here), it follows the waves better and distorts much less than a spherical one. A usual value for this type, not a measurement of a specific model."),
+    ("Linienkontakt 4 µm", "Line contact 4 µm", "Stylus with line contact (Shibata or fine-line type): the radius along the groove is very small (4 µm here), the tracing distortion is the smallest. A usual value for this type, not a measurement of a specific model."),
+    ("MC, mittlere Impedanz", "MC, medium impedance", "Moving-coil cartridge with a somewhat larger coil (100 µH, 40 Ω). Flat frequency response like any MC, the load only affects the level. A generic type, the values are assumptions."),
     // Kabel
     ("Ideal (kein Kabel)", "Ideal (no cable)", ""),
     ("Lautsprecherkabel 2,5 mm², 3 m", "Speaker cable 2.5 mm², 3 m", ""),
@@ -124,6 +133,18 @@ const NAMES: &[(&str, &str, &str)] = &[
     ("Warm und gesättigt (Eintakt, stark angefahren)", "Warm and saturated (single-ended, driven hard)", "Single-ended amplifier run at its limit: high level, no feedback, bookshelf speaker with resonance. Soft saturation with a lot of second and third harmonic, compression on loud passages. Deliberately exaggerates so the tube colouration is clearly audible."),
     ("Gealterter Hi-Fi-Verstärker", "Aged hi-fi amplifier", "An old push-pull amplifier with tired tubes: strong ageing (less gain and current), large component tolerance, noticeable hum and noise, audible microphonics, bookshelf speaker, oxidised cable. Duller and more restless than when new."),
     ("Neutral (kaum Färbung)", "Neutral (hardly any colouration)", "Almost unchanged signal: a cathode follower as buffer stage, no transformer, ideal load, all components exactly equal. A reference for comparing; the other presets show what changes against it."),
+    ("Start-Preset Vinyl (Willkommen!)", "Start preset vinyl (Welcome!)", "The setting of the record at the first start: MM cartridge at 47 kΩ and 200 pF, elliptical stylus, outermost groove, limiter at −3 dB, bass below 150 Hz mono, all quirks and all disturbances on (rumble −60 dB, speed variation 0.1 %, crackle 4 impulses per second, groove noise −62 dB). The starting point for checking everything that was built; all numbers are assumptions."),
+    ("Start-Preset Gesamt (Willkommen!)", "Start preset overall (Welcome!)", "The setting at the first start, record and tube together: the tube start preset (ECC83 with two stages, EL34 push-pull, small bookshelf speaker) behind the record start preset (MM cartridge, elliptical stylus, all quirks and disturbances on). The starting point for checking everything that was built."),
+    ("Platte neutral (kaum Färbung)", "Vinyl neutral (hardly any colouration)", "All quirks of the record switched off: no limiter, no bass mono, no distortion, no crosstalk, exact equalisation. Only the flat frequency response of an MC cartridge remains. A reference for comparing."),
+    ("Typisches MM-System, elliptische Nadel", "Typical MM cartridge, elliptical stylus", "The normal case: MM cartridge at 47 kΩ and 200 pF, elliptical stylus, middle of the record. All quirks on: about 1 % second harmonic at moderate level, slight treble lift from the resonance, channel separation around 28 dB, bass below 150 Hz mono. Plus the disturbances of an ordinary turntable: faint rumble, 0.1 % speed variation, occasional crackle, fine hiss."),
+    ("Feines MC-System, Linienkontakt", "Fine MC cartridge, line-contact stylus", "A high-quality setup: MC cartridge with a line-contact stylus, on the outside of the record. Flat frequency response, little distortion, good channel separation, disturbances of a good turntable (faint rumble, 0.05 % speed variation, rare crackle, little hiss). Limiter and bass mono stay, they belong to the record."),
+    ("Alte Pressung, Innenrille", "Old pressing, inner groove", "A plain MM cartridge with a spherical stylus, on the inside of the record: audible distortion of the treble, a resonance with lift, weaker channel separation. Limiter at −6 dB, bass mono up to 250 Hz (small pressing). Rumble, speed variation (0.16 %), crackle and groove noise are on."),
+    ("Klirrender Tonabnehmer, laut gespielt", "Distorting cartridge, played loud", "The cartridge with odd harmonics (Stereophile measurement): only from about 10 cm/s, that is at loud music, a third harmonic is added. Elliptical stylus, middle of the record, with the disturbances of an ordinary turntable."),
+    ("Digital pur (kaum Färbung)", "Pure digital (hardly any colouration)", "Both chains at reference: neutral record and neutral tube. For comparing with the other combinations."),
+    ("Hi-Fi-Anlage der 1960er mit Platte", "1960s hi-fi system with a record", "Push-pull class AB amplifier with a typical MM cartridge: the classic set-up of turntable and tube amplifier."),
+    ("Warmer Plattenabend", "Warm record evening", "Single-ended amplifier driven hard, with a fine MC cartridge: soft and warm, but with little distortion from the record."),
+    ("Küchenradio mit alter Platte", "Kitchen radio with an old record", "Small tube radio with a worn pressing and a spherical stylus on the inner groove, with rumble, wavering pitch, crackle and noise."),
+    ("Gealterte Anlage", "Aged system", "Aged hi-fi amplifier with a distorting cartridge: everything that is audible on old systems, together."),
 ];
 
 /// Anzeigename eines Bausteins oder Presets: der englische, wenn Englisch gewählt ist und es einen gibt.
@@ -169,10 +190,18 @@ mod tests {
                 assert!(row.is_some_and(|r| !r.2.is_empty()), "keine englische Fassung für {}", s.name);
             }
         }
+        for c in phono_dsp::cartridges() {
+            let row = NAMES.iter().find(|(d, _, _)| *d == c.name);
+            assert!(row.is_some_and(|r| !r.2.is_empty()), "keine englische Fassung für Tonabnehmer {}", c.name);
+        }
+        for st in phono_dsp::styli() {
+            let row = NAMES.iter().find(|(d, _, _)| *d == st.name);
+            assert!(row.is_some_and(|r| !r.2.is_empty()), "keine englische Fassung für Nadel {}", st.name);
+        }
         for (name, _, _) in tube_dsp::speaker::CABLES.iter().map(|(n, c)| (*n, c, ())) {
             assert!(NAMES.iter().any(|(d, _, _)| *d == name), "kein englischer Name für Kabel {name}");
         }
-        for p in crate::presets::factory() {
+        for p in crate::presets::Kind::ALL.into_iter().flat_map(crate::presets::factory) {
             let row = NAMES.iter().find(|(d, _, _)| *d == p.name);
             assert!(row.is_some_and(|r| !r.2.is_empty()), "keine englische Fassung für Preset {}", p.name);
         }

@@ -23,6 +23,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use rubato::{Fft, FixedSync, Resampler};
 use symphonia::core::errors::Error as SymError;
 use crate::source::Source;
+use phono_dsp::{CartridgeSpec, PhonoFeature, PhonoLevel, PhonoModel, PhonoSettings, StylusSpec};
 use tube_dsp::{Catalog, Feature, Slot, TableCache, Tolerance, TubeModel};
 
 /// Rückmeldungen des Decoder-Threads. `generation` gehört zum `play`-Aufruf.
@@ -49,6 +50,23 @@ struct Shared {
     flush_ack: AtomicU64,
     /// Röhrenmodell umgehen (Bypass).
     tube_bypass: AtomicBool,
+    /// Phonostrecke umgehen (Bypass); sie startet umgangen.
+    phono_bypass: AtomicBool,
+    /// Index des Tonabnehmers im Katalog, Lastwiderstand (Ω) und Lastkapazität (pF) als f32-Bits.
+    phono_cart: AtomicU32,
+    phono_load_ohm: AtomicU32,
+    phono_load_pf: AtomicU32,
+    /// Index der Nadelform im Katalog und Plattenposition (0 = außen, 1 = innen, f32-Bits).
+    phono_stylus: AtomicU32,
+    phono_pos: AtomicU32,
+    phono_limiter: AtomicU32,
+    phono_bass: AtomicU32,
+    phono_levels: [AtomicU32; 4],
+    /// Bitmaske der eingeschalteten Phono-Eigenschaften (`PhonoFeature::index`).
+    phono_features: AtomicU32,
+    /// Bauteilstreuung (0 bis 1, f32-Bits) und Startwert der Zufallsreihe.
+    phono_tol: AtomicU32,
+    phono_seed: AtomicU64,
     /// Kathodenkondensatoren aktiv (wandernder Arbeitspunkt).
     /// Bitmaske der eingeschalteten Eigenschaften (`tube_dsp::Feature::index`), Standard alle an.
     features: AtomicU32,
@@ -91,6 +109,12 @@ struct Shared {
 /// Röhrenmodell im Decoder-Thread: liest die Regler und rechnet Stereo-Blöcke.
 /// Ein neues Modell (Schaltungswechsel) kommt über einen Kanal und wird übergeblendet.
 struct Dsp {
+    /// Phonostrecke: sitzt im Signalweg vor dem Röhrenmodell.
+    phono: PhonoModel,
+    phono_bypass: bool,
+    phono_cfg: PhonoCfg,
+    /// Eingang nach der Phonostrecke (Quelle für `model` und das einblendende Modell).
+    staged: Vec<f32>,
     model: TubeModel,
     incoming: Option<Box<TubeModel>>,
     models: Receiver<Box<TubeModel>>,
@@ -117,6 +141,59 @@ struct Dsp {
     interference: [f32; 3],
     /// An den Puffer übergebene Frames (für die Positionsanzeige).
     pushed: u64,
+}
+
+/// Einstellungen der Phonostrecke, wie der Audio-Thread sie aus `Shared` liest.
+#[derive(Clone, Copy, PartialEq)]
+struct PhonoCfg {
+    cart: u32,
+    load_ohm: u32,
+    load_pf: u32,
+    stylus: u32,
+    pos: u32,
+    limiter: u32,
+    bass: u32,
+    levels: [u32; 4],
+    features: u32,
+    tol: u32,
+    seed: u64,
+}
+
+impl PhonoCfg {
+    fn read(shared: &Shared) -> Self {
+        Self {
+            cart: shared.phono_cart.load(Ordering::Relaxed),
+            load_ohm: shared.phono_load_ohm.load(Ordering::Relaxed),
+            load_pf: shared.phono_load_pf.load(Ordering::Relaxed),
+            stylus: shared.phono_stylus.load(Ordering::Relaxed),
+            pos: shared.phono_pos.load(Ordering::Relaxed),
+            limiter: shared.phono_limiter.load(Ordering::Relaxed),
+            bass: shared.phono_bass.load(Ordering::Relaxed),
+            levels: std::array::from_fn(|i| shared.phono_levels[i].load(Ordering::Relaxed)),
+            features: shared.phono_features.load(Ordering::Relaxed),
+            tol: shared.phono_tol.load(Ordering::Relaxed),
+            seed: shared.phono_seed.load(Ordering::Relaxed),
+        }
+    }
+
+    /// Stellt `model` auf diese Einstellungen (ein Neuaufbau der Filter).
+    fn apply(&self, model: &mut PhonoModel) {
+        let list = phono_dsp::cartridges();
+        let spec = &list[(self.cart as usize).min(list.len() - 1)];
+        let styli = phono_dsp::styli();
+        model.configure(&PhonoSettings {
+            cartridge: spec,
+            load_ohm: f32::from_bits(self.load_ohm) as f64,
+            load_pf: f32::from_bits(self.load_pf) as f64,
+            stylus: &styli[(self.stylus as usize).min(styli.len() - 1)],
+            position: f32::from_bits(self.pos) as f64,
+            limiter_db: f32::from_bits(self.limiter) as f64,
+            bass_mono_hz: f32::from_bits(self.bass) as f64,
+            levels: self.levels.map(f32::from_bits),
+            tolerance: Tolerance::new(f32::from_bits(self.tol) as f64, self.seed),
+            features: self.features,
+        });
+    }
 }
 
 /// Pegel, ab dem eine Störung als ausgeschaltet gilt.
@@ -184,7 +261,16 @@ impl Dsp {
         model.set_stage_drive_db(stage_db as f64);
         model.set_speaker_mix(speaker_mix as f64);
         model.reset();
+        let phono_bypass = shared.phono_bypass.load(Ordering::Relaxed);
+        let mut phono = PhonoModel::new(sample_rate as f32);
+        let phono_cfg = PhonoCfg::read(&shared);
+        phono_cfg.apply(&mut phono);
+        phono.set_bypass(phono_bypass);
         Self {
+            phono,
+            phono_bypass,
+            phono_cfg,
+            staged: Vec::new(),
             model,
             incoming: None,
             models,
@@ -230,6 +316,18 @@ impl Dsp {
             flush_request: AtomicU64::new(0),
             flush_ack: AtomicU64::new(0),
             tube_bypass: AtomicBool::new(bypass),
+            phono_bypass: AtomicBool::new(true),
+            phono_cart: AtomicU32::new(0),
+            phono_load_ohm: AtomicU32::new((phono_dsp::cartridges()[0].load_ohm as f32).to_bits()),
+            phono_load_pf: AtomicU32::new((phono_dsp::cartridges()[0].load_pf as f32).to_bits()),
+            phono_stylus: AtomicU32::new(1),
+            phono_pos: AtomicU32::new(0.0f32.to_bits()),
+            phono_limiter: AtomicU32::new((phono_dsp::model::DEFAULT_LIMITER_DB as f32).to_bits()),
+            phono_bass: AtomicU32::new((phono_dsp::model::DEFAULT_BASS_MONO_HZ as f32).to_bits()),
+            phono_levels: PhonoLevel::ALL.map(|l| AtomicU32::new(l.default_value().to_bits())),
+            phono_features: AtomicU32::new(PhonoFeature::DEFAULT_MASK),
+            phono_tol: AtomicU32::new(0.0f32.to_bits()),
+            phono_seed: AtomicU64::new(1),
             features: AtomicU32::new(DEFAULT_FEATURES),
             shared_supply: AtomicBool::new(true),
             source_ohm: AtomicU32::new((tube_dsp::model::DEFAULT_SOURCE_OHM as f32).to_bits()),
@@ -268,6 +366,7 @@ impl Dsp {
 
     /// Neuer Titel mit leerem Puffer: Filterzustände löschen.
     fn reset(&mut self) {
+        self.phono.reset();
         self.model.reset();
         if let Some(m) = self.incoming.as_mut() {
             m.reset();
@@ -429,6 +528,23 @@ impl Dsp {
         }
 
         let started = Instant::now();
+        // Phonostrecke zuerst, dann das Röhrenmodell.
+        let phono_bypass = self.shared.phono_bypass.load(Ordering::Relaxed);
+        if phono_bypass != self.phono_bypass {
+            self.phono_bypass = phono_bypass;
+            self.phono.set_bypass(phono_bypass);
+        }
+        let phono_cfg = PhonoCfg::read(&self.shared);
+        if phono_cfg != self.phono_cfg {
+            self.phono_cfg = phono_cfg;
+            phono_cfg.apply(&mut self.phono);
+        }
+        let mut staged = std::mem::take(&mut self.staged);
+        staged.clear();
+        staged.extend_from_slice(input);
+        self.phono.process_interleaved(&mut staged);
+        let input: &[f32] = &staged;
+
         self.scratch.clear();
         self.scratch.extend_from_slice(input);
         self.model.process_interleaved(&mut self.scratch);
@@ -458,6 +574,7 @@ impl Dsp {
             self.shared.cpu_load.store((old + (load - old) * k).to_bits(), Ordering::Relaxed);
             self.shared.cpu_stamp.store(Self::now_ms(), Ordering::Relaxed);
         }
+        self.staged = staged;
         &self.scratch
     }
 }
@@ -478,6 +595,8 @@ pub struct Engine {
     /// Zweite Instanz nur für die Anzeige (Kennlinie und Frequenzgang), läuft im GUI-Thread.
     curve_model: RefCell<TubeModel>,
     response: RefCell<Vec<[f64; 2]>>,
+    /// Zweite Instanz der Phonostrecke nur für die Anzeige (Frequenzgang), läuft im GUI-Thread.
+    phono_curve: RefCell<PhonoModel>,
 }
 
 impl Engine {
@@ -503,6 +622,18 @@ impl Engine {
             flush_request: AtomicU64::new(0),
             flush_ack: AtomicU64::new(0),
             tube_bypass: AtomicBool::new(false),
+            phono_bypass: AtomicBool::new(true),
+            phono_cart: AtomicU32::new(0),
+            phono_load_ohm: AtomicU32::new((phono_dsp::cartridges()[0].load_ohm as f32).to_bits()),
+            phono_load_pf: AtomicU32::new((phono_dsp::cartridges()[0].load_pf as f32).to_bits()),
+            phono_stylus: AtomicU32::new(1),
+            phono_pos: AtomicU32::new(0.0f32.to_bits()),
+            phono_limiter: AtomicU32::new((phono_dsp::model::DEFAULT_LIMITER_DB as f32).to_bits()),
+            phono_bass: AtomicU32::new((phono_dsp::model::DEFAULT_BASS_MONO_HZ as f32).to_bits()),
+            phono_levels: PhonoLevel::ALL.map(|l| AtomicU32::new(l.default_value().to_bits())),
+            phono_features: AtomicU32::new(PhonoFeature::DEFAULT_MASK),
+            phono_tol: AtomicU32::new(0.0f32.to_bits()),
+            phono_seed: AtomicU64::new(1),
             features: AtomicU32::new(DEFAULT_FEATURES),
             shared_supply: AtomicBool::new(true),
             source_ohm: AtomicU32::new((tube_dsp::model::DEFAULT_SOURCE_OHM as f32).to_bits()),
@@ -552,6 +683,9 @@ impl Engine {
         curve_model.set_drive_db(default_drive as f64);
         let response = measure_response(&mut curve_model);
 
+        let mut phono_curve = PhonoModel::new(out_rate as f32);
+        PhonoCfg::read(&shared).apply(&mut phono_curve);
+
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
         let (model_tx, model_rx) = mpsc::channel();
@@ -579,6 +713,7 @@ impl Engine {
             out_rate,
             curve_model: RefCell::new(curve_model),
             response: RefCell::new(response),
+            phono_curve: RefCell::new(phono_curve),
         })
     }
 
@@ -681,6 +816,141 @@ impl Engine {
     /// Röhrenmodell umgehen (weich übergeblendet, Lautheit abgeglichen).
     pub fn set_tube_bypass(&self, bypass: bool) {
         self.shared.tube_bypass.store(bypass, Ordering::Relaxed);
+    }
+
+    /// Phonostrecke umgehen (weich übergeblendet). Sie sitzt vor dem Röhrenmodell und ist von ihm unabhängig.
+    pub fn set_phono_bypass(&self, bypass: bool) {
+        self.shared.phono_bypass.store(bypass, Ordering::Relaxed);
+    }
+
+    pub fn phono_bypass(&self) -> bool {
+        self.shared.phono_bypass.load(Ordering::Relaxed)
+    }
+
+    /// Die Anzeige-Instanz auf die Einstellungen im gemeinsamen Zustand bringen.
+    fn sync_phono_curve(&self) {
+        PhonoCfg::read(&self.shared).apply(&mut self.phono_curve.borrow_mut());
+    }
+
+    /// Tonabnehmer wählen (Index im Katalog `phono_dsp::cartridges`); Last auf dessen Voreinstellung.
+    pub fn set_phono_cartridge(&self, index: usize) {
+        let list = phono_dsp::cartridges();
+        let index = index.min(list.len() - 1);
+        self.shared.phono_cart.store(index as u32, Ordering::Relaxed);
+        self.shared.phono_load_ohm.store((list[index].load_ohm as f32).to_bits(), Ordering::Relaxed);
+        self.shared.phono_load_pf.store((list[index].load_pf as f32).to_bits(), Ordering::Relaxed);
+        self.sync_phono_curve();
+    }
+
+    pub fn phono_cartridge_index(&self) -> usize {
+        (self.shared.phono_cart.load(Ordering::Relaxed) as usize).min(phono_dsp::cartridges().len() - 1)
+    }
+
+    pub fn phono_cartridge(&self) -> &'static CartridgeSpec {
+        &phono_dsp::cartridges()[self.phono_cartridge_index()]
+    }
+
+    /// Last des Tonabnehmers: Widerstand in Ω und Kapazität (Kabel und Eingang) in pF, auf den Bereich des
+    /// gewählten Tonabnehmers begrenzt.
+    pub fn set_phono_load(&self, ohm: f32, pf: f32) {
+        let spec = self.phono_cartridge();
+        let (o, p) = (spec.load_ohm_range(), spec.load_pf_range());
+        self.shared.phono_load_ohm.store(ohm.clamp(o.0 as f32, o.1 as f32).to_bits(), Ordering::Relaxed);
+        self.shared.phono_load_pf.store(pf.clamp(p.0 as f32, p.1 as f32).to_bits(), Ordering::Relaxed);
+        self.sync_phono_curve();
+    }
+
+    pub fn phono_load(&self) -> (f32, f32) {
+        (f32::from_bits(self.shared.phono_load_ohm.load(Ordering::Relaxed)), f32::from_bits(self.shared.phono_load_pf.load(Ordering::Relaxed)))
+    }
+
+    /// Nadelform wählen (Index im Katalog `phono_dsp::styli`).
+    pub fn set_phono_stylus(&self, index: usize) {
+        self.shared.phono_stylus.store(index.min(phono_dsp::styli().len() - 1) as u32, Ordering::Relaxed);
+        self.sync_phono_curve();
+    }
+
+    pub fn phono_stylus_index(&self) -> usize {
+        (self.shared.phono_stylus.load(Ordering::Relaxed) as usize).min(phono_dsp::styli().len() - 1)
+    }
+
+    pub fn phono_stylus(&self) -> &'static StylusSpec {
+        &phono_dsp::styli()[self.phono_stylus_index()]
+    }
+
+    /// Plattenposition: 0 = äußerste Rille, 1 = innerste.
+    pub fn set_phono_position(&self, position: f32) {
+        self.shared.phono_pos.store(position.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        self.sync_phono_curve();
+    }
+
+    pub fn phono_position(&self) -> f32 {
+        f32::from_bits(self.shared.phono_pos.load(Ordering::Relaxed))
+    }
+
+    /// Schwelle des Mastering-Limiters in dBFS (−12 bis 0).
+    pub fn set_phono_limiter(&self, db: f32) {
+        self.shared.phono_limiter.store(db.clamp(-12.0, 0.0).to_bits(), Ordering::Relaxed);
+        self.sync_phono_curve();
+    }
+
+    pub fn phono_limiter(&self) -> f32 {
+        f32::from_bits(self.shared.phono_limiter.load(Ordering::Relaxed))
+    }
+
+    /// Grenzfrequenz des Bassmonos in Hz (60 bis 300).
+    pub fn set_phono_bass_mono(&self, hz: f32) {
+        self.shared.phono_bass.store(hz.clamp(60.0, 300.0).to_bits(), Ordering::Relaxed);
+        self.sync_phono_curve();
+    }
+
+    pub fn phono_bass_mono(&self) -> f32 {
+        f32::from_bits(self.shared.phono_bass.load(Ordering::Relaxed))
+    }
+
+    /// Pegel einer Störung (Bereich je nach Art, siehe [`PhonoLevel::range`]).
+    pub fn set_phono_level(&self, level: PhonoLevel, value: f32) {
+        self.shared.phono_levels[level.index()].store(level.clamp(value).to_bits(), Ordering::Relaxed);
+        self.sync_phono_curve();
+    }
+
+    pub fn phono_level(&self, level: PhonoLevel) -> f32 {
+        f32::from_bits(self.shared.phono_levels[level.index()].load(Ordering::Relaxed))
+    }
+
+    /// Kanaltrennung beider Zielkanäle bei `f`, in dB (unendlich, wenn das Übersprechen aus ist).
+    pub fn phono_separation(&self, f: f64) -> (f64, f64) {
+        let c = self.phono_curve.borrow();
+        (c.separation_db(0, f), c.separation_db(1, f))
+    }
+
+    pub fn set_phono_feature(&self, feature: PhonoFeature, on: bool) {
+        let bit = 1u32 << feature.index();
+        if on {
+            self.shared.phono_features.fetch_or(bit, Ordering::Relaxed);
+        } else {
+            self.shared.phono_features.fetch_and(!bit, Ordering::Relaxed);
+        }
+        self.sync_phono_curve();
+    }
+
+    pub fn phono_feature(&self, feature: PhonoFeature) -> bool {
+        self.shared.phono_features.load(Ordering::Relaxed) & (1 << feature.index()) != 0
+    }
+
+    /// Bauteilstreuung (0 bis 1) und Startwert: dieselben Werte wie für die Röhrenstrecke.
+    pub fn set_phono_tolerance(&self, amount: f64, seed: u64) {
+        self.shared.phono_tol.store((amount.clamp(0.0, 1.0) as f32).to_bits(), Ordering::Relaxed);
+        self.shared.phono_seed.store(seed, Ordering::Relaxed);
+        self.sync_phono_curve();
+    }
+
+    /// Frequenzgang der Phonostrecke (linker und rechter Kanal) auf den Frequenzen von [`response_frequencies`], in dB.
+    pub fn phono_response(&self) -> (Vec<[f64; 2]>, Vec<[f64; 2]>) {
+        let model = self.phono_curve.borrow();
+        let freqs = response_frequencies();
+        let curve = |ch: usize| freqs.iter().map(|&f| [f, model.response_db(ch, f)]).collect();
+        (curve(0), curve(1))
     }
 
     /// Kathodenkondensatoren ein- oder ausschalten (Gedächtnis der Röhrenstufen).
@@ -1463,6 +1733,43 @@ mod tests {
         let b1 = tone_level(&bypassed, 1000.0, 48000.0);
         let b2 = tone_level(&bypassed, 2000.0, 48000.0);
         assert!(20.0 * (b2 / b1).log10() < -60.0, "Bypass darf nicht verzerren");
+    }
+
+    /// Phonostrecke und Röhre umgangen: Die Ausgabe ist das Eingangssignal, nur verzögert (Bit für Bit gleich),
+    /// und zwar um mindestens die Verzögerung der Phonostrecke.
+    #[test]
+    fn bypassed_chains_only_delay_the_signal() {
+        let input: Vec<f32> = (0..9600).flat_map(|i| { let x = (i as f32 * 0.13).sin() * 0.4; [x, x * 0.7] }).collect();
+        let (mut dsp, _tx) = Dsp::with(48000, true, 0.0);
+        let mut out = Vec::new();
+        for block in input.chunks(960) {
+            out.extend_from_slice(dsp.process_chunk(block));
+        }
+        let latency = dsp.phono.latency_samples();
+        let shift = (0..400).find(|&k| out[2 * k..2 * k + 2000] == input[..2000]).expect("verzögerte Kopie");
+        assert!(shift >= latency, "Verzögerung {shift} Frames, Phonostrecke allein {latency}");
+    }
+
+    /// Mit der Phonostrecke an und einem Tonabnehmer mit Resonanz klingt es anders; im Bypass nicht.
+    #[test]
+    fn phono_chain_on_changes_the_treble_and_off_does_not() {
+        let tone = |f: f32| -> Vec<f32> { (0..24000).flat_map(|i| { let x = (i as f32 * 2.0 * std::f32::consts::PI * f / 48000.0).sin() * 0.1; [x, x] }).collect() };
+        let level = |dsp: &mut Dsp, f: f32| {
+            let mut out = Vec::new();
+            for block in tone(f).chunks(960) {
+                out.extend_from_slice(dsp.process_chunk(block));
+            }
+            let body: Vec<f64> = out[24000..].iter().step_by(2).map(|&v| v as f64).collect();
+            10.0 * (body.iter().map(|v| v * v).sum::<f64>() / body.len() as f64).log10()
+        };
+        let (mut dsp, _tx) = Dsp::with(48000, true, 0.0);
+        dsp.shared.phono_cart.store(1, Ordering::Relaxed);
+        dsp.shared.phono_load_pf.store(500.0f32.to_bits(), Ordering::Relaxed);
+        let off = level(&mut dsp, 7000.0) - level(&mut dsp, 1000.0);
+        dsp.shared.phono_bypass.store(false, Ordering::Relaxed);
+        let on = level(&mut dsp, 7000.0) - level(&mut dsp, 1000.0);
+        assert!(off.abs() < 0.05, "aus: {off} dB");
+        assert!(on > 1.5, "an: {on} dB");
     }
 
     /// Schaltungswechsel mitten im Signal: kein Knacken, danach gilt die neue Schaltung.
