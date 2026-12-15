@@ -1,0 +1,63 @@
+# Baut die fertigen Programme für macOS (Apple Silicon), Linux und Windows und hängt sie an das GitHub-Release.
+# Start: beim Setzen eines Tags v* (das Release wird angelegt, falls es fehlt) oder von Hand (Actions > release >
+# Run workflow, Tag eintragen; die Dateien ersetzen dann gleichnamige am Release).
+# Die Programme sind nicht signiert: macOS und Windows warnen beim ersten Start (siehe README).
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag des Releases, z. B. v0.2.0"
+        required: true
+permissions:
+  contents: write
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, name: macos-arm64 }
+          - { os: ubuntu-latest, name: linux-x86_64 }
+          - { os: windows-latest, name: windows-x86_64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: "Linux-Systembibliotheken (Audio, Dateidialog)"
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libgtk-3-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+      - name: macOS packen
+        if: runner.os == 'macOS'
+        run: |
+          sh scripts/bundle_macos.sh
+          ditto -c -k --keepParent "dist/TIU Audio Player.app" "TIU-Audio-Player-${{ matrix.name }}.zip"
+      - name: Linux packen
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --release -p player
+          mkdir -p pkg/TIU-Audio-Player
+          cp target/release/player pkg/TIU-Audio-Player/tiu-audio-player
+          cp README.md README.de.md LICENSE-MIT LICENSE-APACHE pkg/TIU-Audio-Player/
+          tar -C pkg -czf "TIU-Audio-Player-${{ matrix.name }}.tar.gz" TIU-Audio-Player
+      - name: Windows packen
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --release -p player
+          New-Item -ItemType Directory -Force pkg/TIU-Audio-Player | Out-Null
+          Copy-Item target/release/player.exe pkg/TIU-Audio-Player/TIU-Audio-Player.exe
+          Copy-Item README.md, README.de.md, LICENSE-MIT, LICENSE-APACHE pkg/TIU-Audio-Player/
+          Compress-Archive -Path pkg/TIU-Audio-Player -DestinationPath "TIU-Audio-Player-${{ matrix.name }}.zip" -Force
+      - name: Ans Release hängen
+        shell: bash
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "tiu-audio-player" --notes "Release $TAG"
+          gh release upload "$TAG" TIU-Audio-Player-${{ matrix.name }}.* --clobber
