@@ -235,3 +235,5 @@ Später möglich: Röhren-Phonovorstufe aus den vorhandenen Stufen, MC-Übertrag
 (Grundeinstellung später von −3 auf −5 dB gesenkt.)
 
 **Titel als Wasserzeichen (16. Dez. 2026):** Der Titel des laufenden Stücks steht groß, fett (doppelt gezeichnet) und mittig als blasses Wasserzeichen hinter der Wellenform (`waveform::seek_bar`, Parameter `title`); zu lange Titel werden verkleinert.
+
+**Vorbereitung Release 0.2.1 (16. Dez. 2026):** Version 0.2.1 (player/Cargo.toml, Website-Metadaten). Enthält: Presetwechsel-Fix der Platte, True-Peak-Ausgangs-Limiter mit Warnlampe, feste Ausgangsreserve (−5 dB), Lautheitsabgleich der Platte, Titel als Wasserzeichen und normierte RMS-Wellenform.

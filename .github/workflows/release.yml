@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag des Releases, z. B. v0.2.0"
+        description: "Tag des Releases, z. B. v0.2.1"
         required: true
 permissions:
   contents: write
