@@ -59,6 +59,8 @@ This is a **prototype**. The model follows its equations and is tested against t
 
 **macOS (Apple Silicon):** download `TIU-Audio-Player-macos-arm64.zip` from the [latest release](https://github.com/Marduk4all/tiu-audio-player/releases/latest), unzip, and open the app. It is only ad-hoc signed: on the first start use right-click, then *Open*.
 
+**Windows (64-bit) and Linux (x86_64):** download `TIU-Audio-Player-windows-x86_64.zip` or `TIU-Audio-Player-linux-x86_64.tar.gz` from the same release and unpack it. The packages are unsigned (Windows may warn: *More info*, *Run anyway*) and not yet tested by us on real machines. On Linux you may need `chmod +x tiu-audio-player`.
+
 **From source (macOS, Linux, Windows):**
 
 ```bash
@@ -84,7 +86,7 @@ The documentation is written in German. The full development log with all measur
 
 ## Roadmap
 
-Not built yet: tonearm resonance, an MC step-up transformer, a phono preamp from parts (tube or transistor) and mistracking of the stylus. Packages for Linux and Windows are built by a release workflow (`.github/workflows/release.yml`) and attached to the release; they are unsigned and not yet tested on those systems.
+Not built yet: tonearm resonance, an MC step-up transformer, a phono preamp from parts (tube or transistor) and mistracking of the stylus. Test the Linux and Windows packages on real machines (they are built by `.github/workflows/release.yml`, unsigned).
 
 ## License
 
