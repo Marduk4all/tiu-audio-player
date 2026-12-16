@@ -247,3 +247,5 @@ Später möglich: Röhren-Phonovorstufe aus den vorhandenen Stufen, MC-Übertrag
 **MC-Übertrager (Stufe 3, 16. Dez. 2026):** Wählbar beim MC: ideal (Voreinstellung), 1:10, 1:20, 1:30 (`phono-dsp/src/sut.rs`); Abschluss 47 kΩ/n², Hochpass aus der Primärinduktivität, Höhenfilter aus Streuinduktivität und Kapazitäten, Kernverzerrung aus dem Fluss. Die Vorstufe sieht die hochtransformierte Spannung. In den Presets: 1:10 bei „MC fein“ und „warmer Abend“. Ungeprüft: Klang im Hörtest. Offen: Transistorstufe.
 
 **Transistor-Phonovorstufe (16. Dez. 2026):** Vierte Bauart der Vorstufe: zwei Stufen an 24 V mit exponentiellen Kennlinien, RIAA in der Gegenkopplung, Schleife per Newton über den Ausgang gelöst (`phono-dsp/src/preamp.rs`). Presets unverändert. Ungeprüft: Klang im Hörtest.
+
+**Release 0.3.0 (16. Dez. 2026):** Tonarmresonanz und Plattenschlag, Phonovorstufe aus Bauteilen (Röhre passiv oder mit Gegenkopplung, Transistor), MC-Übertrager, Fix der wachsenden Seitenleiste. Konzept für die Oberfläche mit Quellen und drei Spalten: docs/08-konzept-oberflaeche.md (noch nicht gebaut).
