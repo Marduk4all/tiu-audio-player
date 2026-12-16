@@ -41,6 +41,7 @@ Du wählst einen Ordner mit Musik. Der Player spielt ihn ab und schickt den Klan
 
 ## Hören, dann prüfen
 
+- **Dateien und Bibliothek:** in drei Spalten durch Ordner stöbern oder sie in eine Bibliothek aufnehmen, die nach den Tags sortiert (Künstler, Album, Titel), mit Künstlersuche; dazu Warteschlange und M3U-Playlists. Die Bibliothek bleibt auf deinem Rechner.
 - **Vinyl Stage, Tube Stage und Bypass:** Platte und Röhre lassen sich getrennt ein- und ausschalten, oder beide zusammen mit **Bypass**, mit abgeglichener Lautheit in jeder Kombination (die Plattenstrecke führt langsam mit der Musik nach), damit nicht automatisch die lautere Fassung gewinnt.
 - **Schutz am Ausgang:** eine feste Ausgangsreserve (Grundeinstellung −5 dB) und ein True-Peak-Limiter als letzte Stufe. Eine Warnlampe erscheint nur, solange der Limiter arbeitet.
 - **Wellenform:** die RMS-Form des Titels, auf die lauteste Stelle skaliert, mit dem Titel als Wasserzeichen.
