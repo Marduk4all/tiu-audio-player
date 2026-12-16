@@ -90,7 +90,7 @@ Der Regler „Bauteilstreuung“ gilt für beide Strecken. Auf der Platte streue
 
 ## 7.5  Tests
 
-63 Tests in `phono-dsp` (plus Tests in `player`): RIAA-Gegenkurve exakt (Paar kürzt sich auf 10⁻⁹ dB), Frequenzgänge gegen die analytische Kurve (0,1 bis 0,15 dB), Abtastverzerrung gegen die Formel (8 %), Klirr gegen die Zielwerte (5 %), Kanaltrennung durch die ganze Strecke bei 1 und 8 kHz für alle Tonabnehmer, Limiter-Schwelle, Bass mono (über 30 dB bei 50 Hz gegenphasig), Vertikalbegrenzung, Mono-Durchgang, Pegel der Störungen (Rumpeln auf 1,5 dB, Rauschen auf 0,5 dB), Knisterdichte, Gleichlaufweg und Sprungfreiheit, Latenz und Bypass. Rechenaufwand (Release, alles an, 8×): etwa 9 % eines Kerns (von Hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
+65 Tests in `phono-dsp` (plus Tests in `player`): RIAA-Gegenkurve exakt (Paar kürzt sich auf 10⁻⁹ dB), Frequenzgänge gegen die analytische Kurve (0,1 bis 0,15 dB), Abtastverzerrung gegen die Formel (8 %), Klirr gegen die Zielwerte (5 %), Kanaltrennung durch die ganze Strecke bei 1 und 8 kHz für alle Tonabnehmer, Limiter-Schwelle, Bass mono (über 30 dB bei 50 Hz gegenphasig), Vertikalbegrenzung, Mono-Durchgang, Pegel der Störungen (Rumpeln auf 1,5 dB, Rauschen auf 0,5 dB), Knisterdichte, Gleichlaufweg und Sprungfreiheit, Latenz und Bypass. Rechenaufwand (Release, alles an, 8×): etwa 9 % eines Kerns (von Hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
 
 ## 7.6  Grenzen
 
@@ -101,6 +101,6 @@ Der Regler „Bauteilstreuung“ gilt für beide Strecken. Auf der Platte streue
 - Die Phono-Vorstufe ist ein idealer Entzerrer mit Bauteiltoleranz, keine Röhren- oder Transistorstufe; der MC-Übertrager (Step-up) fehlt.
 - Der Gleichlauf wirkt auf das Signal vor der Röhre wie jede andere Verzögerung; die Strecke ist nicht auf die Tonhöhe der Musik abgestimmt.
 
-## Lautheitsabgleich
+## 7.7  Lautheitsabgleich
 
 Wie beim Röhrenmodell gleicht die Platte ihre Lautheit an den Bypass an, damit sich „Platte an“ und „aus“ bei gleicher Lautstärke vergleichen lassen. Der Abgleich ist ein fester Gain, der bei jeder Änderung neu berechnet wird (Tonabnehmer, Last, Streuung, Schalter) und weich nachläuft. Er bestimmt den Effektivwert von Musik aus dem Frequenzgang der ganzen Strecke, mit gleicher Energie je Oktave zwischen 60 Hz und 10 kHz. Eine Höhenresonanz hebt die Lautheit also etwas, und der Gain senkt sie wieder. Dazu kommt eine langsame Nachführung (Zeitkonstante etwa 4 s, höchstens ±3 dB): Sie gleicht Verluste aus, die vom Programm abhängen, vor allem das Abschwächen breiter Bässe durch Bassmono und das Übersprechen. Gemessen an echter Musik betrug dieser Verlust bis zu 0,9 dB; mit der Nachführung bleibt er unter 0,2 dB. Bei sehr leiser Musik (unter etwa −45 dBFS effektiv) ruht sie, sonst würde das Rillenrauschen mitgemessen. Nicht berücksichtigt sind Verzerrung, Rauschen, Rumpeln und Knistern sowie der Mastering-Limiter; bei −20 dBFS ist ihr Einfluss klein. Ein Test misst alle vier Kombinationen von Platte und Röhre (an/aus) mit Musik gleicher Oktavenenergie: Die Abweichung liegt unter 0,1 dB.

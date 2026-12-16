@@ -51,7 +51,7 @@ Abgeleitet aus den Quellen (nicht als Ganzes belegt):
 - Der Lautheitsabgleich ist Pflicht: Sonst entscheidet die Lautstärke.
 - Es fehlen Referenzmessungen an echten Geräten. Ohne sie bleibt „klingt richtig“ eine Hörmeinung (siehe [Grenzen](06-grenzen.md)).
 
-## 2.x  Platte: was die Forschung sagt, und was nicht
+## 2.6  Platte: was die Forschung sagt, und was nicht
 
 Für die Phono-Strecke ([Kapitel 7](07-phono.md)) wurde eine Literaturliste ausgewertet. Auch hier gilt: Die Quellen belegen meist die **Größenordnung** einer Wirkung, nicht die Zahlen, die im Modell stehen. Gesehen wurden nur die genannten Texte und Zusammenfassungen, keine Vollfassungen der AES-Arbeiten.
 

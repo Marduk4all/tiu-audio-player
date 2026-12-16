@@ -17,9 +17,9 @@
 
 <p align="center">
   <a href="https://github.com/Marduk4all/tiu-audio-player/releases/latest"><b>⬇ Download the latest release</b></a> ·
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="docs/01-signalweg.md">Signal path</a> ·
-  <a href="docs/02-forschung.md">Research and sources</a> ·
+  <a href="docs/en/README.md">Documentation</a> ·
+  <a href="docs/en/01-signal-path.md">Signal path</a> ·
+  <a href="docs/en/02-research.md">Research and sources</a> ·
   <a href="#quick-start">Quick start</a>
 </p>
 
@@ -37,11 +37,13 @@ You pick a folder of music. The player plays it and, if you like, runs the sound
 - **Cable, crossover and speaker:** the amplifier sees a real load network, so the frequency response follows the speaker impedance.
 - **Imperfections:** component tolerance (each channel gets slightly different parts), tube ageing, warm-up, heater hum, microphonics, hum and noise.
 - **8× oversampling** as an option, for less aliasing at hard overdrive.
-- **Vinyl chain (new in 0.2):** an optional record in front of the tube: mastering limiter, bass mono, cutting curve, stylus tracing distortion, cartridge (MM and MC, with load and cable), channel crosstalk, RIAA equalisation and, if you like, rumble, wow and flutter, crackle and groove noise. Own switches, presets and a graph of channel separation, separate from the tube side.
+- **Vinyl chain:** an optional record in front of the tube: mastering limiter, bass mono, cutting curve, stylus tracing distortion, cartridge (MM and MC, with load and cable), channel crosstalk, RIAA equalisation and, if you like, rumble, wow and flutter, crackle and groove noise. Own switches, presets and a graph of channel separation, separate from the tube side.
 
 ## Hear it, then check it
 
-- **Vinyl, tube sound and bypass:** vinyl and tube can be switched on and off separately, or both at once with **Bypass**, with matched loudness, so the louder version does not win by default.
+- **Vinyl, tube sound and bypass:** vinyl and tube can be switched on and off separately, or both at once with **Bypass**, with matched loudness in every combination (the record chain also follows the music slowly), so the louder version does not win by default.
+- **Output protection:** a fixed output headroom (−5 dB by default) and a true-peak limiter as the last stage. A warning lamp appears only while the limiter works.
+- **Waveform:** the RMS shape of the track, scaled to its loudest point, with the title as a watermark.
 - **Blind test (ABX):** you choose to compare vinyl, tube or both. A is without, B is with, X is one of them at random. After your rounds the player tells you whether you did better than guessing.
 - **Live graphs:** for the tube side transfer curve, frequency response and the harmonics H2 to H9 with total distortion; for the vinyl side frequency response, tracing distortion over the record position and channel separation.
 - **Presets:** separate presets for the tube side (ten) and the vinyl side (five), plus **overall presets** that set both at once (five). The ten tube presets are built-in sound presets for well-known amplifier designs (single-ended Class A, Williamson-style push-pull, 1960s class AB hi-fi, guitar-combo style, small tube radio, clean tube preamp, warm and saturated, aged, neutral) and your own, saved as text files.
@@ -53,7 +55,7 @@ You pick a folder of music. The player plays it and, if you like, runs the sound
 
 ## Honest about what it is
 
-This is a **prototype**. The model follows its equations and is tested against them, but most component values are estimates from typical data sheets, and nothing has been measured against a real amplifier. The presets approximate *design types*, not specific devices. The literature does not show that tubes sound warmer for one clear reason; it names three mechanisms (overload behaviour, high output impedance, low-order distortion), and the player models them separately so you can hear each one. See [Research and sources](docs/02-forschung.md) and [Limits](docs/06-grenzen.md).
+This is a **prototype**. The model follows its equations and is tested against them, but most component values are estimates from typical data sheets, and nothing has been measured against a real amplifier. The presets approximate *design types*, not specific devices. The literature does not show that tubes sound warmer for one clear reason; it names three mechanisms (overload behaviour, high output impedance, low-order distortion), and the player models them separately so you can hear each one. See [Research and sources](docs/en/02-research.md) and [Limits](docs/en/06-limits.md).
 
 ## Quick start
 
@@ -74,15 +76,15 @@ Open a folder (or drop it into the window), click a track, and switch **Vinyl St
 
 | | |
 |---|---|
-| [Signal path](docs/01-signalweg.md) | Every stage from input to speaker with formulas, values and measurements |
-| [Research and sources](docs/02-forschung.md) | The studies behind the model and which part answers which finding |
-| [Usage](docs/03-bedienung.md) | Window, tabs, controls, blind test |
-| [Presets](docs/04-presets.md) | Tube, vinyl and overall presets, own presets, file format |
-| [Technology and tests](docs/05-technik.md) | Architecture, build, command-line tool |
-| [Limits and outlook](docs/06-grenzen.md) | What is missing |
-| [Vinyl chain](docs/07-phono.md) | The record in front of the tube: mastering, groove, cartridge, disturbances |
+| [Signal path](docs/en/01-signal-path.md) | Every stage from input to speaker with formulas, values and measurements |
+| [Research and sources](docs/en/02-research.md) | The studies behind the model and which part answers which finding |
+| [Usage](docs/en/03-usage.md) | Window, tabs, controls, blind test |
+| [Presets](docs/en/04-presets.md) | Tube, vinyl and overall presets, own presets, file format |
+| [Technology and tests](docs/en/05-technology.md) | Architecture, build, command-line tool |
+| [Limits and outlook](docs/en/06-limits.md) | What is missing |
+| [Vinyl chain](docs/en/07-vinyl.md) | The record in front of the tube: mastering, groove, cartridge, disturbances |
 
-The documentation is written in German. The full development log with all measurements is in [PLAN.md](PLAN.md).
+The documentation is in English ([docs/en](docs/en/README.md)) and [German](docs/en/README.md). The full development log (German) with all measurements is in [PLAN.md](PLAN.md).
 
 ## Roadmap
 

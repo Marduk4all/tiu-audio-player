@@ -11,11 +11,11 @@ Beim ersten Start sind **Vinyl Stage und Tube Stage an**, und alle drei Presets 
 
 ## 3.2  Aufbau des Fensters
 
-- **Oben, erste Zeile:** in der Mitte die Schalter **„Vinyl Stage: an/aus“**, **„Tube Stage: an/aus“** und **„Bypass“** (beide Strecken zusammen aus, noch einmal drücken stellt den Zustand von vorher wieder her), das „?“ für Hilfetexte, die **CPU-Anzeige** und rechts der Schalter für das Klang-Panel.
+- **Oben, erste Zeile:** in der Mitte die Schalter **„Vinyl Stage: an/aus“**, **„Tube Stage: an/aus“** und **„Bypass“** (beide Strecken zusammen aus, noch einmal drücken stellt den Zustand von vorher wieder her), das „?“ für Hilfetexte, die **CPU-Anzeige**, daneben bei Bedarf die rote Lampe **„LIMIT“** (nur solange der Ausgangs-Limiter eingreift) und rechts der Schalter für das Klang-Panel.
 - **Oben, zweite Zeile:** links „Ordner öffnen …“ und „Datei öffnen …“, rechts das **Gesamt-Preset** (eine Kombination aus Platte und Röhre) mit „Speichern …“.
 - **Mitte:** Titelliste (sortiert nach Album, CD-Nummer, Tracknummer; Spalten entfallen bei schmalem Fenster).
 - **Grafikzeile** (folgt der gewählten Strecke, die Höhe lässt sich am Griff darüber ziehen): bei der **Röhre** Kennlinie (Eingang gegen Ausgang, gestrichelt die Referenz ohne Röhre, Pegelspitzen live), Frequenzgang (Kleinsignal) und Oberwellen (H2 bis H9 mit Klirr); bei der **Platte** Frequenzgang der Platte, Abtastverzerrung (H2) über der Plattenposition und Kanaltrennung.
-- **Unten:** Wellenform (Klick oder Ziehen springt), Zurück, Play/Pause, Weiter, Zeit.
+- **Unten:** Wellenform (die RMS-Form, auf die lauteste Stelle des Titels skaliert, mit dem Titel als Wasserzeichen; Klick oder Ziehen springt), Zurück, Play/Pause, Weiter, Zeit.
 - **Rechts:** das Klang-Panel. Oben der Umschalter **Platte | Röhre**, der die Strecke wählt (türkis = Platte, indigo = Röhre); darunter die Reiter **Klang**, **Feinheiten** und **Hörtest**. Die Grafikzeile folgt der gewählten Strecke. Die Platte ist in [Kapitel 7](07-phono.md) beschrieben.
 
 Tastatur: Leertaste = Play/Pause, Pfeile links/rechts = 5 s springen.
@@ -53,6 +53,7 @@ Alle Eigenheiten echter Geräte, in der Reihenfolge des Signals, jede einzeln ab
 | 7  Lautsprecher | Lautsprecherkabel (Auswahl) |
 | 8  Störungen | Brummen, Rauschen, Netzfrequenz 50/60 Hz |
 | Anzeige | Messfenster 0,1 bis 1 s, Höhen von Grafiken und Wellenform |
+| Ausgang | Ausgangsreserve −12 bis 0 dB (Grundeinstellung −5 dB), True-Peak-Limiter; wirkt auf beide Strecken und den Bypass ([1.14](01-signalweg.md#114--ausgangsreserve-und-limiter-true-peak)) |
 
 Hinweis: Streuung und Alter wirken nach dem Loslassen des Reglers, weil die Schaltung dann neu gebaut wird.
 
@@ -83,4 +84,4 @@ Beim Beenden schreibt der Player `settings.txt`:
 - Linux: `~/.config/AudioTubePlayer/`
 - Windows: `%APPDATA%\AudioTubePlayer\`
 
-Gespeichert sind Klangwerte beider Strecken, Schalter, die Namen der drei Presets, ob Platte und Röhre an sind, die gewählte Strecke, die Wahl im Hörtest, Oversampling, Panels, Höhen, Reiter, Fenstergröße und -lage, zuletzt geöffneter Ordner und zuletzt gespielter Titel (markiert, aber nicht gestartet). Nicht gespeichert: Abspielposition. Eine fehlerhafte Datei wird übersprungen; Löschen der Datei stellt die Start-Presets wieder her (beide Strecken an).
+Gespeichert sind Klangwerte beider Strecken, Schalter, die Namen der drei Presets, ob Platte und Röhre an sind, die gewählte Strecke, die Wahl im Hörtest, Oversampling, Ausgangsreserve und Limiter, Panels, Höhen, Reiter, Fenstergröße und -lage, zuletzt geöffneter Ordner und zuletzt gespielter Titel (markiert, aber nicht gestartet). Nicht gespeichert: Abspielposition. Eine fehlerhafte Datei wird übersprungen; Löschen der Datei stellt die Start-Presets wieder her (beide Strecken an).

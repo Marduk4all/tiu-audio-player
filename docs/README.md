@@ -1,5 +1,7 @@
 # TIU Audio Player – Dokumentation
 
+[English](en/README.md) · **Deutsch**
+
 Der TIU Audio Player spielt Musik über ein Modell einer Schallplatte (optional) und eines Röhrenverstärkers. Diese Dokumentation beschreibt vor allem den **simulierten Signalweg**: was gerechnet wird, nach welchen Formeln, mit welchen Werten, was gemessen wurde und was bewusst fehlt.
 
 | Seite | Inhalt |

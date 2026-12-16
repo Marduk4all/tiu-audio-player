@@ -37,11 +37,13 @@ Du wählst einen Ordner mit Musik. Der Player spielt ihn ab und schickt den Klan
 - **Kabel, Weiche und Lautsprecher:** Der Verstärker sieht ein echtes Lastnetzwerk, der Frequenzgang folgt also der Impedanz des Lautsprechers.
 - **Eigenheiten echter Geräte:** Bauteilstreuung (jeder Kanal bekommt etwas andere Teile), Röhrenalter, Aufwärmphase, Heizungsbrummen, Mikrofonie, Brummen und Rauschen.
 - **8-faches Oversampling** als Option, für weniger Aliasing bei harter Übersteuerung.
-- **Phono-Strecke (neu in 0.2):** eine zuschaltbare Schallplatte vor der Röhre: Mastering-Limiter, Bass mono, Schneidkennlinie, Abtastverzerrung der Nadel, Tonabnehmer (MM und MC, mit Last und Kabel), Übersprechen, RIAA-Entzerrung und auf Wunsch Rumpeln, Gleichlauf (Wow und Flutter), Knistern und Rillenrauschen. Eigene Schalter, Presets und eine Grafik der Kanaltrennung, getrennt von der Röhrenseite.
+- **Phono-Strecke:** eine zuschaltbare Schallplatte vor der Röhre: Mastering-Limiter, Bass mono, Schneidkennlinie, Abtastverzerrung der Nadel, Tonabnehmer (MM und MC, mit Last und Kabel), Übersprechen, RIAA-Entzerrung und auf Wunsch Rumpeln, Gleichlauf (Wow und Flutter), Knistern und Rillenrauschen. Eigene Schalter, Presets und eine Grafik der Kanaltrennung, getrennt von der Röhrenseite.
 
 ## Hören, dann prüfen
 
-- **Vinyl Stage, Tube Stage und Bypass:** Platte und Röhre lassen sich getrennt ein- und ausschalten, oder beide zusammen mit **Bypass**, mit abgeglichener Lautheit, damit nicht automatisch die lautere Fassung gewinnt.
+- **Vinyl Stage, Tube Stage und Bypass:** Platte und Röhre lassen sich getrennt ein- und ausschalten, oder beide zusammen mit **Bypass**, mit abgeglichener Lautheit in jeder Kombination (die Plattenstrecke führt langsam mit der Musik nach), damit nicht automatisch die lautere Fassung gewinnt.
+- **Schutz am Ausgang:** eine feste Ausgangsreserve (Grundeinstellung −5 dB) und ein True-Peak-Limiter als letzte Stufe. Eine Warnlampe erscheint nur, solange der Limiter arbeitet.
+- **Wellenform:** die RMS-Form des Titels, auf die lauteste Stelle skaliert, mit dem Titel als Wasserzeichen.
 - **Blindtest (ABX):** Du wählst, ob Platte, Röhre oder beide verglichen werden. A ist ohne, B mit, X ist zufällig eines von beiden. Nach deinen Durchgängen sagt der Player, ob du besser als Raten warst.
 - **Live-Grafiken:** bei der Röhre Kennlinie, Frequenzgang und die Oberwellen H2 bis H9 mit Gesamtklirr; bei der Platte Frequenzgang, Abtastverzerrung über der Plattenposition und Kanaltrennung.
 - **Presets:** getrennte Presets für die Röhre (zehn) und die Platte (fünf), dazu **Gesamt-Presets**, die beide zugleich setzen (fünf). Die zehn Röhren-Presets sind mitgelieferte Klang-Presets für bekannte Bauarten (Eintakt Klasse A, Gegentakt nach Williamson-Art, Klasse-AB-Hi-Fi der 1960er, Gitarren-Combo-Art, kleines Röhrenradio, saubere Röhrenvorstufe, warm und gesättigt, gealtert, neutral) und eigene, als Textdateien gespeichert.
@@ -82,7 +84,7 @@ Ordner öffnen (oder ins Fenster ziehen), einen Titel anklicken und **Vinyl Stag
 | [Grenzen und Ausblick](docs/06-grenzen.md) | Was fehlt |
 | [Phono-Strecke](docs/07-phono.md) | Die Platte vor der Röhre: Mastering, Rille, Tonabnehmer, Störungen |
 
-Den vollständigen Entwicklungsverlauf mit allen Messwerten enthält [PLAN.md](PLAN.md).
+Die Dokumentation gibt es auch [auf Englisch](docs/en/README.md). Den vollständigen Entwicklungsverlauf mit allen Messwerten enthält [PLAN.md](PLAN.md).
 
 ## Ausblick
 

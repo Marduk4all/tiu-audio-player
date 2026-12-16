@@ -2,7 +2,7 @@
 
 Ein Preset fasst alle Klangeinstellungen unter einem Namen zusammen: Vorstufe, Endstufe, Lautsprecher, Kabel, Streuung, Alter, Zufallsreihe, Pegel, Lautsprecher-Mix, Quellwiderstand, Gegenkopplung, Presence, gemeinsames Netzteil, Mikrofonie, Brummen, Rauschen und alle Schalter der Feinheiten.
 
-**Nicht enthalten:** Vinyl Stage und Tube Stage an/aus, Bypass, Oversampling-Faktor, Netzfrequenz, Anzeigeeinstellungen.
+**Nicht enthalten:** Vinyl Stage und Tube Stage an/aus, Bypass, Oversampling-Faktor, Netzfrequenz, Ausgangsreserve und Limiter, Anzeigeeinstellungen.
 
 ## 4.1  Mitgelieferte Presets
 
@@ -62,8 +62,8 @@ Es gibt drei Arten von Presets. Ein **Röhren-Preset** (die zehn oben) setzt nur
 | Art | Mitgeliefert | Eigene Presets |
 |---|---|---|
 | Röhre | 10 (siehe oben) | Ordner `presets` |
-| Platte | Platte neutral · Typisches MM-System · Feines MC-System · Alte Pressung, Innenrille · Klirrender Tonabnehmer | Ordner `presets_phono` |
-| Gesamt | Digital pur · Hi-Fi-Anlage der 1960er mit Platte · Warmer Plattenabend · Küchenradio mit alter Platte · Gealterte Anlage | Ordner `presets_total` |
+| Platte | Start-Preset Vinyl (Willkommen!) · Platte neutral · Typisches MM-System · Feines MC-System · Alte Pressung, Innenrille · Klirrender Tonabnehmer | Ordner `presets_phono` |
+| Gesamt | Start-Preset Gesamt (Willkommen!) · Digital pur · Hi-Fi-Anlage der 1960er mit Platte · Warmer Plattenabend · Küchenradio mit alter Platte · Gealterte Anlage | Ordner `presets_total` |
 
 Die Ordner liegen neben `settings.txt`. Ein Platten-Preset enthält Tonabnehmer, Nadel, Plattenposition, Limiter-Schwelle, Bass-mono-Grenze, Last, die Schalter und die Pegel der Störungen (`phono_cart`, `phono_stylus`, `phono_pos`, `phono_limiter`, `phono_bassmono`, `phono_load_ohm`, `phono_load_pf`, `phono_feat_*`, `phono_rumble_db`, `phono_wow_pct`, `phono_crackle_rate`, `phono_noise_db`). Nicht enthalten ist, ob die Platte an ist.
 
