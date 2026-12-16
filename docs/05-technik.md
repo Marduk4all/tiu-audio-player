@@ -42,6 +42,7 @@ Zentrale Eigenschaft: Jede Funktion ist ein eigener `Feature`-Schalter (`Stage::
 | `cutside.rs` | Mastering-Limiter, Bass mono, Vertikalbegrenzung, Übersprechen |
 | `groove.rs` | Rillengeschwindigkeit, Abtastverzerrung der Nadel, Plattenposition |
 | `cartridge.rs` | Tonabnehmer als LCR-Netz mit Last, Klirr, Kennwerte aus TOML |
+| `preamp.rs` | Röhren-Phonovorstufe aus Bauteilen (passiv oder mit Gegenkopplung) |
 | `riaa.rs` | Schneidkennlinie und Entzerrung (exakte Zeitkonstanten, bilinear) |
 | `disturb.rs` | Rumpeln, Rillenrauschen, Knistern, Gleichlauf (Wow und Flutter) |
 | `biquad.rs` | Filterbausteine |
@@ -54,13 +55,13 @@ Die Platte nutzt `tube-dsp` für Oversampler (8×), Zufallsstreuung (`tolerance`
 ```bash
 cargo build --release
 cargo test --release --workspace      # dauert über 100 s, Preset-Tests etwa 50 s
-cargo test --release -p phono-dsp cpu -- --ignored --nocapture   # Rechenlast der Platte (etwa 10 % eines Kerns)
+cargo test --release -p phono-dsp cpu -- --ignored --nocapture   # Rechenlast der Platte (etwa 11 bis 17 % eines Kerns)
 scripts/bundle_macos.sh               # dist/TIU Audio Player.app
 ```
 
 Die Tests prüfen Messwerte gegen erwartete Werte (zum Beispiel Frequenzgang gegen Spannungsteiler auf 0,25 dB, Gegenprobe mit komplexer Rechnung auf 0,15 dB, Glattheit der Kennlinien, Stabilität der Gegenkopplung mit Impuls und lauter Musik, Bitgleichheit bei ausgeschalteten Funktionen). Format-Tests mit echten Dateien brauchen `ffmpeg`. Die CI (`.github/workflows/ci.yml`) baut und testet auf macOS, Linux und Windows. Der Workflow `.github/workflows/release.yml` baut beim Setzen eines Tags `v*` (oder von Hand) die Programme für macOS (Apple Silicon), Linux und Windows und hängt sie ans GitHub-Release; sie sind nicht signiert.
 
-Stand der Tests (0.2.1): 69 in `phono-dsp` (dazu eine Zeitmessung, nur von Hand), 76 und 80 in `tube-dsp` (Bibliothek und Presets), 56 in der Player-Bibliothek, 13 im Programm, 7 Formattests.
+Stand der Tests (0.2.1): 75 in `phono-dsp` (dazu eine Zeitmessung, nur von Hand), 76 und 80 in `tube-dsp` (Bibliothek und Presets), 56 in der Player-Bibliothek, 14 im Programm, 7 Formattests.
 
 ## 5.4  Kommandozeilenwerkzeug
 

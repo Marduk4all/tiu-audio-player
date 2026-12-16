@@ -27,6 +27,7 @@ use crate::cartridge::{CartridgeParts, CartridgeSpec, cartridges, filter as cart
 use crate::disturb::{Disturbance, Wow};
 use crate::cutside::{CutStereo, Crosstalk, Limiter, leak_from_db, separation_db};
 use crate::groove::{self, CartridgeDistortion, StylusSpec, Tracing, styli};
+use crate::preamp::{self, PhonoPreamp, PreampParts, TubePreamp};
 use crate::riaa::{self, RiaaParts};
 
 /// Zeit des Überblendens beim Umschalten in Sekunden.
@@ -67,7 +68,13 @@ pub enum PhonoFeature {
     CartridgeResonance,
     /// Tonarm: Resonanz der Armmasse gegen die Nadelaufhängung (Hochpass bei etwa 10 Hz mit Überhöhung).
     TonearmResonance,
-    /// Phonovorstufe: Toleranz der Bauteile der RIAA-Entzerrung.
+    /// Röhrenvorstufe: Eingangskapazität (Miller) zusätzlich zur Last des Tonabnehmers.
+    InputCapacitance,
+    /// Röhrenvorstufe: Eingangsrauschen.
+    PreampNoise,
+    /// Röhrenvorstufe: nichtlineare Kennlinie der Röhren.
+    PreampDistortion,
+    /// Phonovorstufe: Toleranz der Bauteile der RIAA-Entzerrung (und der Röhren).
     RiaaTolerance,
     /// Störung: Plattenschlag (Welligkeit der Platte, sehr tief).
     Warp,
@@ -139,7 +146,7 @@ impl PhonoLevel {
 }
 
 impl PhonoFeature {
-    pub const ALL: [PhonoFeature; 14] = [
+    pub const ALL: [PhonoFeature; 17] = [
         PhonoFeature::MasteringLimiter,
         PhonoFeature::BassMono,
         PhonoFeature::VerticalLimit,
@@ -148,6 +155,9 @@ impl PhonoFeature {
         PhonoFeature::CartridgeDistortion,
         PhonoFeature::CartridgeResonance,
         PhonoFeature::TonearmResonance,
+        PhonoFeature::InputCapacitance,
+        PhonoFeature::PreampNoise,
+        PhonoFeature::PreampDistortion,
         PhonoFeature::RiaaTolerance,
         PhonoFeature::Warp,
         PhonoFeature::Rumble,
@@ -178,6 +188,8 @@ pub struct PhonoSettings<'a> {
     pub load_ohm: f64,
     pub load_pf: f64,
     pub stylus: &'a StylusSpec,
+    /// Bauart der Phonovorstufe.
+    pub preamp: PhonoPreamp,
     /// Plattenposition: 0 = äußerste Rille, 1 = innerste.
     pub position: f64,
     /// Schwelle des Mastering-Limiters in dBFS und Grenzfrequenz des Bassmonos in Hz.
@@ -197,7 +209,7 @@ pub const DEFAULT_BASS_MONO_HZ: f64 = 150.0;
 impl<'a> PhonoSettings<'a> {
     /// Last des Tonabnehmers wie voreingestellt, elliptische Nadel, äußerste Rille, keine Streuung, alles an.
     pub fn defaults(cartridge: &'a CartridgeSpec) -> Self {
-        Self { cartridge, load_ohm: cartridge.load_ohm, load_pf: cartridge.load_pf, stylus: &styli()[1], position: 0.0, limiter_db: DEFAULT_LIMITER_DB, bass_mono_hz: DEFAULT_BASS_MONO_HZ, levels: PhonoLevel::ALL.map(PhonoLevel::default_value), tolerance: Tolerance::NONE, features: PhonoFeature::DEFAULT_MASK }
+        Self { cartridge, load_ohm: cartridge.load_ohm, load_pf: cartridge.load_pf, stylus: &styli()[1], preamp: PhonoPreamp::Ideal, position: 0.0, limiter_db: DEFAULT_LIMITER_DB, bass_mono_hz: DEFAULT_BASS_MONO_HZ, levels: PhonoLevel::ALL.map(PhonoLevel::default_value), tolerance: Tolerance::NONE, features: PhonoFeature::DEFAULT_MASK }
     }
 }
 
@@ -207,6 +219,9 @@ struct Channel {
     trace: Tracing,
     cartd: CartridgeDistortion,
     play: [Biquad; 3],
+    pre: TubePreamp,
+    /// Zustand des Rauschgenerators der Röhrenvorstufe.
+    noise_state: u64,
     cart: Biquad,
     arm: Biquad,
     /// Verzögerter Direktweg für den Bypass.
@@ -223,6 +238,9 @@ pub struct PhonoModel {
     load_ohm: f64,
     load_pf: f64,
     stylus: StylusSpec,
+    preamp: PhonoPreamp,
+    /// Amplitude des Vorstufenrauschens (gleichverteilt, in Vollaussteuerung) je Abtastwert.
+    preamp_noise: f64,
     position: f64,
     limiter_db: f64,
     bass_mono_hz: f64,
@@ -278,19 +296,25 @@ impl PhonoModel {
             trace: Tracing::new(),
             cartd: CartridgeDistortion::new(fs_os),
             play: riaa::playback(riaa::TAU, fs_os),
+            pre: TubePreamp::new(fs_os),
+            noise_state: 0x2545_F491_4F6C_DD1D,
             cart: Biquad::identity(),
             arm: Biquad::identity(),
             delay: vec![0.0; latency],
             pos: 0,
         };
+        let mut second = channel();
+        second.noise_state = 0x9E37_79B9_7F4A_7C15;
         let mut m = Self {
             fs,
             fs_os,
-            channels: [channel(), channel()],
+            channels: [channel(), second],
             load_ohm: spec.load_ohm,
             load_pf: spec.load_pf,
             cartridge: spec,
             stylus: styli()[1].clone(),
+            preamp: PhonoPreamp::Ideal,
+            preamp_noise: 0.0,
             position: 0.0,
             limiter_db: DEFAULT_LIMITER_DB,
             bass_mono_hz: DEFAULT_BASS_MONO_HZ,
@@ -350,6 +374,7 @@ impl PhonoModel {
             ch.cut.iter_mut().chain(ch.play.iter_mut()).for_each(Biquad::reset);
             ch.cart.reset();
             ch.arm.reset();
+            ch.pre.reset();
             ch.trace.reset();
             ch.cartd.reset();
         }
@@ -366,6 +391,7 @@ impl PhonoModel {
         self.load_ohm = settings.load_ohm;
         self.load_pf = settings.load_pf;
         self.stylus = settings.stylus.clone();
+        self.preamp = settings.preamp;
         self.position = settings.position.clamp(0.0, 1.0);
         self.limiter_db = settings.limiter_db;
         self.bass_mono_hz = settings.bass_mono_hz;
@@ -392,6 +418,13 @@ impl PhonoModel {
         let tol = Tolerance { seed: self.tolerance.seed ^ SEED_SALT, ..self.tolerance };
         let on = |f: PhonoFeature| self.features & (1 << f.index()) != 0;
         let speed = groove::groove_speed(self.position);
+        let extra_pf = if on(PhonoFeature::InputCapacitance) { self.preamp.input_capacitance_pf() } else { 0.0 };
+        // Gleichverteiltes weißes Rauschen: Effektivwert = Amplitude / √3, verteilt bis zur halben Rechenrate.
+        self.preamp_noise = if self.preamp != PhonoPreamp::Ideal && on(PhonoFeature::PreampNoise) {
+            preamp::NOISE_V / preamp::FULL_SCALE_V * (3.0 * self.fs_os / 2.0 / 20_000.0).sqrt()
+        } else {
+            0.0
+        };
         let level = |l: PhonoLevel| self.levels[l.index()];
         // Ein Arm für beide Kanäle: die Streuung kommt aus der ersten Zufallsreihe (am Ende gezogen).
         let mut arm_f0 = 0.0;
@@ -401,13 +434,16 @@ impl PhonoModel {
             let mut j = Jitter::new(tol, i);
             // Reihenfolge der Zufallszahlen ist fest, egal welche Eigenschaften an sind.
             let riaa_parts = RiaaParts::nominal().jittered(&mut j);
-            let cart_parts = CartridgeParts::new(&self.cartridge, self.load_pf, &mut j);
+            let cart_parts = CartridgeParts::new(&self.cartridge, self.load_pf + extra_pf, &mut j);
             let (radius_factor, h2_factor, h3_factor) = (j.factor(STYLUS_SIGMA), j.factor(DISTORTION_SIGMA), j.factor(DISTORTION_SIGMA));
             let leak_factor = j.factor(LEAK_SIGMA);
             let (rumble_factor, noise_factor) = (j.factor(RUMBLE_SIGMA), j.factor(NOISE_SIGMA));
             rumble_amp[i] = rumble_factor;
             noise_amp[i] = noise_factor;
             let (mass_factor, compliance_factor) = (j.factor(ARM_MASS_SIGMA), j.factor(COMPLIANCE_SIGMA));
+            let pre_parts = PreampParts::jittered(&mut j);
+            let pre_parts = if on(PhonoFeature::RiaaTolerance) { pre_parts } else { PreampParts::NOMINAL };
+            ch.pre.set(self.preamp, pre_parts, on(PhonoFeature::PreampDistortion));
             if i == 0 {
                 arm_f0 = arm::resonance_hz(level(PhonoLevel::ArmMassG) as f64 * mass_factor, level(PhonoLevel::Compliance) as f64 * compliance_factor);
             }
@@ -460,7 +496,8 @@ impl PhonoModel {
     /// Frequenzgang der ganzen Strecke (Schneiden, Tonabnehmer, Tonarm, Entzerrung) für `channel` bei `f` in dB.
     pub fn response_db(&self, channel: usize, f: f64) -> f64 {
         let ch = &self.channels[channel.min(1)];
-        let m: f64 = ch.cut.iter().chain(ch.play.iter()).map(|s| s.magnitude(f, self.fs_os)).product::<f64>() * ch.cart.magnitude(f, self.fs_os) * ch.arm.magnitude(f, self.fs_os);
+        let eq = if self.preamp == PhonoPreamp::Ideal { ch.play.iter().map(|s| s.magnitude(f, self.fs_os)).product() } else { ch.pre.magnitude(f) };
+        let m: f64 = ch.cut.iter().map(|s| s.magnitude(f, self.fs_os)).product::<f64>() * eq * ch.cart.magnitude(f, self.fs_os) * ch.arm.magnitude(f, self.fs_os);
         20.0 * m.log10()
     }
 
@@ -536,8 +573,19 @@ impl PhonoModel {
                     }
                     // Der Arm wirkt auf alles, was die Nadel abtastet (Musik und Störungen)
                     *y = ch.arm.process(*y);
-                    for s in ch.play.iter_mut() {
-                        *y = s.process(*y);
+                    if self.preamp == PhonoPreamp::Ideal {
+                        for s in ch.play.iter_mut() {
+                            *y = s.process(*y);
+                        }
+                    } else {
+                        if self.preamp_noise > 0.0 {
+                            ch.noise_state ^= ch.noise_state << 13;
+                            ch.noise_state ^= ch.noise_state >> 7;
+                            ch.noise_state ^= ch.noise_state << 17;
+                            // Beide Kanäle haben eigene Folgen (verschiedene Startwerte)
+                            *y += ((ch.noise_state >> 11) as f64 / (1u64 << 52) as f64 - 1.0) * self.preamp_noise;
+                        }
+                        *y = ch.pre.process(*y);
                     }
                 }
                 buf_l[i] = l;
@@ -1270,5 +1318,53 @@ mod tests {
         let tail = out.len() - 2 * 48_000 * 4;
         let diff = 20.0 * (rms(&out[tail..]) / rms(&signal[tail..])).log10();
         assert!(diff.abs() < 0.3, "Lautheitsunterschied {diff:.2} dB");
+    }
+    #[test]
+    fn tube_preamp_types_keep_level_and_curve_and_lower_the_resonance() {
+        let spec = cartridges()[0].clone();
+        let run = |preamp: PhonoPreamp, features: u32| {
+            let mut s = PhonoSettings::defaults(&spec);
+            s.preamp = preamp;
+            s.features = features;
+            let mut m = test_model();
+            m.configure(&s);
+            m.set_bypass(false);
+            m
+        };
+        let base = only(&[PhonoFeature::CartridgeResonance, PhonoFeature::RiaaTolerance]);
+        for preamp in [PhonoPreamp::TubePassive, PhonoPreamp::TubeFeedback] {
+            let (ideal, tube) = (run(PhonoPreamp::Ideal, base), run(preamp, base));
+            for f in [100.0, 1000.0, 5000.0] {
+                let d = tube.response_db(0, f) - ideal.response_db(0, f);
+                assert!(d.abs() < 1.0, "{preamp:?} {f} Hz: {d} dB");
+            }
+            // Millerkapazität: die Höhenresonanz sinkt, bei 15 kHz bleibt weniger übrig
+            let miller = run(preamp, base | only(&[PhonoFeature::InputCapacitance]));
+            assert!(miller.response_db(0, 18_000.0) < tube.response_db(0, 18_000.0) - 0.3, "{preamp:?}");
+            // Ein Ton kommt mit etwa dem Pegel der idealen Entzerrung heraus
+            let mut all = run(preamp, PhonoFeature::ALL_MASK & !PhonoFeature::DISTURBANCE_MASK);
+            let mut x = tone(1000.0, 48_000, 0.2);
+            all.process_interleaved(&mut x);
+            assert!((level_db(&x) - level_db(&tone(1000.0, 48_000, 0.2))).abs() < 1.0, "{preamp:?}: {}", level_db(&x));
+        }
+    }
+
+    #[test]
+    fn preamp_noise_is_low_and_has_its_own_switch() {
+        let spec = cartridges()[0].clone();
+        let noise = |features: u32| {
+            let mut s = PhonoSettings::defaults(&spec);
+            s.preamp = PhonoPreamp::TubePassive;
+            s.features = features;
+            let mut m = test_model();
+            m.configure(&s);
+            m.set_bypass(false);
+            let mut x = vec![0.0f32; 96_000];
+            m.process_interleaved(&mut x);
+            level_db(&x)
+        };
+        let on = noise(only(&[PhonoFeature::PreampNoise]));
+        assert!(on > -90.0 && on < -55.0, "{on} dB");
+        assert!(noise(0) < -150.0);
     }
 }

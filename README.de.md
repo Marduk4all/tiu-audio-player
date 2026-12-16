@@ -37,7 +37,7 @@ Du wählst einen Ordner mit Musik. Der Player spielt ihn ab und schickt den Klan
 - **Kabel, Weiche und Lautsprecher:** Der Verstärker sieht ein echtes Lastnetzwerk, der Frequenzgang folgt also der Impedanz des Lautsprechers.
 - **Eigenheiten echter Geräte:** Bauteilstreuung (jeder Kanal bekommt etwas andere Teile), Röhrenalter, Aufwärmphase, Heizungsbrummen, Mikrofonie, Brummen und Rauschen.
 - **8-faches Oversampling** als Option, für weniger Aliasing bei harter Übersteuerung.
-- **Phono-Strecke:** eine zuschaltbare Schallplatte vor der Röhre: Mastering-Limiter, Bass mono, Schneidkennlinie, Abtastverzerrung der Nadel, Tonabnehmer (MM und MC, mit Last und Kabel), Übersprechen, RIAA-Entzerrung und auf Wunsch Rumpeln, Gleichlauf (Wow und Flutter), Knistern und Rillenrauschen. Eigene Schalter, Presets und eine Grafik der Kanaltrennung, getrennt von der Röhrenseite.
+- **Phono-Strecke:** eine zuschaltbare Schallplatte vor der Röhre: Mastering-Limiter, Bass mono, Schneidkennlinie, Abtastverzerrung der Nadel, Tonabnehmer (MM und MC, mit Last und Kabel), Übersprechen, RIAA-Entzerrung (ideal oder als Röhrenvorstufe aus Bauteilen) und auf Wunsch Rumpeln, Gleichlauf (Wow und Flutter), Knistern und Rillenrauschen. Eigene Schalter, Presets und eine Grafik der Kanaltrennung, getrennt von der Röhrenseite.
 
 ## Hören, dann prüfen
 
@@ -88,7 +88,7 @@ Die Dokumentation gibt es auch [auf Englisch](docs/en/README.md). Den vollständ
 
 ## Ausblick
 
-Noch nicht gebaut: MC-Übertrager, eine Phono-Vorstufe aus Bauteilen (Röhre oder Transistor) und Springen der Nadel. Die Pakete für Linux und Windows auf echten Rechnern testen (gebaut von `.github/workflows/release.yml`, nicht signiert).
+Noch nicht gebaut: MC-Übertrager, eine Transistor-Phonovorstufe und Springen der Nadel. Die Pakete für Linux und Windows auf echten Rechnern testen (gebaut von `.github/workflows/release.yml`, nicht signiert).
 
 ## Lizenz
 

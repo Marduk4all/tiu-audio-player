@@ -9,6 +9,7 @@
 //! * [`arm`]: Tonarmresonanz
 //! * [`biquad`]: Filter zweiter Ordnung, Entwurf aus analogen Polynomen
 //! * [`riaa`]: Vorverzerrung und Entzerrung
+//! * [`preamp`]: Röhren-Phonovorstufe aus Bauteilen
 //! * [`cutside`]: Mastering-Limiter, Bassmono, Vertikalbegrenzung, Kanaltrennung
 //! * [`groove`]: Nadel in der Rille (Abtastverzerrung) und Klirr des Tonabnehmers
 //! * [`cartridge`]: Ersatzschaltbild und Katalog der Tonabnehmer
@@ -21,8 +22,10 @@ pub mod cutside;
 pub mod disturb;
 pub mod groove;
 pub mod model;
+pub mod preamp;
 pub mod riaa;
 
 pub use cartridge::{CartridgeSpec, Kind, cartridges};
 pub use groove::{StylusSpec, styli};
 pub use model::{PhonoFeature, PhonoLevel, PhonoModel, PhonoSettings};
+pub use preamp::PhonoPreamp;

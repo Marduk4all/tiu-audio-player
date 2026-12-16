@@ -78,6 +78,22 @@ impl Biquad {
         self.y = [0.0; 2];
     }
 
+    /// Komplexer Frequenzgang (Real-, Imaginärteil) bei `f` Hz für Abtastrate `fs`.
+    pub fn response(&self, f: f64, fs: f64) -> (f64, f64) {
+        let w = 2.0 * PI * f / fs;
+        let (c1, s1, c2, s2) = (w.cos(), w.sin(), (2.0 * w).cos(), (2.0 * w).sin());
+        let (nr, ni) = (self.b[0] + self.b[1] * c1 + self.b[2] * c2, -(self.b[1] * s1 + self.b[2] * s2));
+        let (dr, di) = (1.0 + self.a[0] * c1 + self.a[1] * c2, -(self.a[0] * s1 + self.a[1] * s2));
+        let q = dr * dr + di * di;
+        ((nr * dr + ni * di) / q, (ni * dr - nr * di) / q)
+    }
+
+    /// Aufteilung für implizite Rechnung: Der nächste Ausgang ist `b0·x + rest`.
+    #[inline]
+    pub fn split(&self) -> (f64, f64) {
+        (self.b[0], self.b[1] * self.x[0] + self.b[2] * self.x[1] - self.a[0] * self.y[0] - self.a[1] * self.y[1])
+    }
+
     /// Betrag des Frequenzgangs bei `f` Hz für Abtastrate `fs`.
     pub fn magnitude(&self, f: f64, fs: f64) -> f64 {
         let w = 2.0 * PI * f / fs;

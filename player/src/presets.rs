@@ -167,7 +167,7 @@ mod tests {
     fn phono_and_total_presets_have_the_right_keys_and_existing_parts() {
         let carts = phono_dsp::cartridges();
         let styli = phono_dsp::styli();
-        let all_keys = ["phono_cart", "phono_stylus", "phono_pos", "phono_limiter", "phono_bassmono", "phono_feat_limiter", "phono_feat_bassmono", "phono_feat_vertical", "phono_feat_crosstalk", "phono_feat_tracing", "phono_feat_cartridge", "phono_feat_resonance", "phono_feat_riaa", "phono_feat_rumble", "phono_feat_wow", "phono_feat_crackle", "phono_feat_noise", "phono_rumble_db", "phono_wow_pct", "phono_crackle_rate", "phono_noise_db", "phono_feat_arm", "phono_feat_warp", "phono_warp_mm", "phono_arm_mass", "phono_compliance"];
+        let all_keys = ["phono_cart", "phono_stylus", "phono_pos", "phono_limiter", "phono_bassmono", "phono_feat_limiter", "phono_feat_bassmono", "phono_feat_vertical", "phono_feat_crosstalk", "phono_feat_tracing", "phono_feat_cartridge", "phono_feat_resonance", "phono_feat_riaa", "phono_feat_rumble", "phono_feat_wow", "phono_feat_crackle", "phono_feat_noise", "phono_rumble_db", "phono_wow_pct", "phono_crackle_rate", "phono_noise_db", "phono_feat_arm", "phono_feat_warp", "phono_warp_mm", "phono_arm_mass", "phono_compliance", "phono_preamp", "phono_feat_incap", "phono_feat_prenoise", "phono_feat_predist"];
         for kind in [Kind::Phono, Kind::Total] {
             let list = factory(kind);
             assert!(list.len() >= 5);

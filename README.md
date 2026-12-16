@@ -37,7 +37,7 @@ You pick a folder of music. The player plays it and, if you like, runs the sound
 - **Cable, crossover and speaker:** the amplifier sees a real load network, so the frequency response follows the speaker impedance.
 - **Imperfections:** component tolerance (each channel gets slightly different parts), tube ageing, warm-up, heater hum, microphonics, hum and noise.
 - **8× oversampling** as an option, for less aliasing at hard overdrive.
-- **Vinyl chain:** an optional record in front of the tube: mastering limiter, bass mono, cutting curve, stylus tracing distortion, cartridge (MM and MC, with load and cable), channel crosstalk, RIAA equalisation and, if you like, rumble, wow and flutter, crackle and groove noise. Own switches, presets and a graph of channel separation, separate from the tube side.
+- **Vinyl chain:** an optional record in front of the tube: mastering limiter, bass mono, cutting curve, stylus tracing distortion, cartridge (MM and MC, with load and cable), channel crosstalk, RIAA equalisation (ideal or as a tube preamp built from parts) and, if you like, rumble, wow and flutter, crackle and groove noise. Own switches, presets and a graph of channel separation, separate from the tube side.
 
 ## Hear it, then check it
 
@@ -88,7 +88,7 @@ The documentation is in English ([docs/en](docs/en/README.md)) and [German](docs
 
 ## Roadmap
 
-Not built yet: an MC step-up transformer, a phono preamp from parts (tube or transistor) and mistracking of the stylus. Test the Linux and Windows packages on real machines (they are built by `.github/workflows/release.yml`, unsigned).
+Not built yet: an MC step-up transformer, a transistor phono preamp and mistracking of the stylus. Test the Linux and Windows packages on real machines (they are built by `.github/workflows/release.yml`, unsigned).
 
 ## License
 

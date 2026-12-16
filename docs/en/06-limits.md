@@ -13,7 +13,7 @@
 
 ## 6.2  Vinyl chain
 
-The vinyl chain is built ([chapter 7](07-vinyl.md), which also lists its limits). As on the tube side, levels, characteristic values and curves are assumptions; usually only the order of magnitude is supported (sources in [Research](02-research.md)). Not built yet: MC step-up transformer, a phono preamp from parts (tube or transistor), mistracking. The interface of the vinyl chain is only tested automatically for its logic.
+The vinyl chain is built ([chapter 7](07-vinyl.md), which also lists its limits). As on the tube side, levels, characteristic values and curves are assumptions; usually only the order of magnitude is supported (sources in [Research](02-research.md)). Not built yet: MC step-up transformer, transistor phono preamp, mistracking. The interface of the vinyl chain is only tested automatically for its logic.
 
 ## 6.3  Other open points
 

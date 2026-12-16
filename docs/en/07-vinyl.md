@@ -62,7 +62,26 @@ The distortion figures refer to 5 cm/s (second harmonic) and 20 cm/s (third). Wi
 
 ### Phono preamp
 
-RIAA equalisation from three R-C networks (C = 10 nF; R = 318 kΩ, 31.8 kΩ, 7.5 kΩ), normalised to 0 dB at 1 kHz. Spread with the slider *Component tolerance*: resistors 1 %, capacitors 3 %. The cutting curve is the exact inverse of the equalisation with nominal values. Such an inverse has, in digital form, a pole at half the calculation rate that never decays (a step in the signal would start a lasting oscillation there, which made the record permanently far too loud when a preset was changed during playback). The roots at z = −1 in both equalisation and cutting curve are therefore at z = −0.999 (decay 2.6 ms at 384 kHz); in the audible range this changes the response by less than 0.02 dB. The cutting curve is exact, the equalisation is not; a small deviation from the counter-curve remains, different per channel.
+Selectable under Details: **Ideal** (default), **Tube, passive RIAA** or **Tube, RIAA in the feedback**.
+
+**Ideal.** RIAA equalisation from three R-C networks (C = 10 nF; R = 318 kΩ, 31.8 kΩ, 7.5 kΩ), normalised to 0 dB at 1 kHz. Spread with the slider *Component tolerance*: resistors 1 %, capacitors 3 %. The cutting curve is the exact inverse of the equalisation with nominal values. Such an inverse has, in digital form, a pole at half the calculation rate that never decays (a step in the signal would start a lasting oscillation there, which made the record permanently far too loud when a preset was changed during playback). The roots at z = −1 in both equalisation and cutting curve are therefore at z = −0.999 (decay 2.6 ms at 384 kHz); in the audible range this changes the response by less than 0.02 dB. The cutting curve is exact, the equalisation is not; a small deviation from the counter-curve remains, different per channel.
+
+**Tube.** Two triodes (ECC83-like, 250 V, 100 kΩ plate resistor, −1.5 V). The input follows from the full scale of the groove: 20 cm/s peak corresponds to 20 mV (MM, 5 mV at 5 cm/s). All values are assumptions.
+
+| Type | Network (standard values) | Deviation from RIAA (nominal) | Second harmonic at 5 mV, 1 kHz |
+|---|---|---|---|
+| **Passive** | between the stages: 220 kΩ in series, 30 kΩ + 10 nF and 3.6 nF to ground | up to +0.3 dB (100 to 400 Hz) | about 0.16 % |
+| **Feedback** | from the output to the cathode (2.2 kΩ): 1 MΩ ‖ 3.3 nF in series with 82 kΩ ‖ 910 pF | −0.7 dB at 40 Hz, +0.2 dB at 16 kHz | below 0.001 % |
+
+The deviation with feedback comes from the finite gain and from the fact that a non-inverting amplifier cannot fall below 1. The loop is solved per sample without delay.
+
+Three switches, only with a tube preamp:
+
+- **Input capacitance of the tube:** Miller capacitance on top of the load capacitance (about 105 pF passive, about 50 pF with feedback). With MM the treble resonance drops.
+- **Preamp noise:** 1.5 µV rms at the input (20 kHz bandwidth), before the equalisation.
+- **Tube distortion:** the curved characteristic; off, the tubes amplify linearly.
+
+The switch **Equalisation deviation** applies here too: resistors (1 %), capacitors (3 %), amplification factor (4 %) and transconductance (8 %) of both tubes then spread per channel.
 
 ### Tonearm
 
@@ -95,7 +114,7 @@ The slider *Component tolerance* applies to both chains. On the record side thes
 
 ## 7.5  Tests
 
-69 tests in `phono-dsp` (plus tests in `player`): RIAA counter-curve exact (the pair cancels to 10⁻⁹ dB), frequency responses against the analytic curve (0.1 to 0.15 dB), tracing distortion against the formula (8 %), distortion against the targets (5 %), channel separation through the whole chain at 1 and 8 kHz for all cartridges, limiter threshold, bass mono (over 30 dB at 50 Hz out of phase), vertical limit, mono pass-through, disturbance levels (rumble within 1.5 dB, noise within 0.5 dB), crackle density, wow path and freedom from jumps, latency and bypass, changing settings during playback, loudness matching. Computing load (release, everything on, 8×): about 10 % of a core (by hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
+75 tests in `phono-dsp` (plus tests in `player`): RIAA counter-curve exact (the pair cancels to 10⁻⁹ dB), frequency responses against the analytic curve (0.1 to 0.15 dB), tracing distortion against the formula (8 %), distortion against the targets (5 %), channel separation through the whole chain at 1 and 8 kHz for all cartridges, limiter threshold, bass mono (over 30 dB at 50 Hz out of phase), vertical limit, mono pass-through, disturbance levels (rumble within 1.5 dB, noise within 0.5 dB), crackle density, wow path and freedom from jumps, latency and bypass, changing settings during playback, loudness matching. Computing load (release, everything on, 8×): about 11 % of a core, with the tube preamp 13 % passive and 17 % with feedback (by hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
 
 ## 7.6  Limits
 
@@ -103,7 +122,7 @@ The slider *Component tolerance* applies to both chains. On the record side thes
 - The tracing distortion is an approximation for small to medium distortion; mistracking (skipping) is missing.
 - Cutting is simplified: no treble limit from the behaviour of the cutter, no preview of the master, no groove-spacing control (advance and variable pitch).
 - The tonearm resonance has a fixed damping and is the same for both directions of movement. No footfall, no feedback from the speaker, no warp or eccentricity beyond wow and flutter, no static charge, no equalisation curves other than RIAA.
-- The phono preamp is an ideal equaliser with component tolerance, not a tube or transistor stage; the MC step-up transformer is missing.
+- The tube preamp has fixed operating points: no grid current, no mains hum, no microphonics, no power supply of its own. MC cartridges are calculated as if an ideal transformer sat in front; the real MC step-up transformer and a transistor stage are missing.
 - Wow and flutter act on the signal before the tube like any other delay; the chain is not tuned to the pitch of the music.
 
 ## 7.7  Loudness matching

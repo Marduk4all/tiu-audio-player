@@ -9,7 +9,7 @@ use player::curves::{self, WindowMeter};
 use player::engine::{Engine, Event};
 use player::i18n::{self, t};
 use player::tf;
-use phono_dsp::{PhonoFeature, PhonoLevel};
+use phono_dsp::{PhonoFeature, PhonoLevel, PhonoPreamp};
 use tube_dsp::{Catalog, Feature, Slot, Tolerance};
 use player::library::{is_audio_file, scan_folder, Track};
 use player::presets::{self, Kind as PresetKind, Preset};
@@ -141,7 +141,10 @@ const PHONO_LEVEL_KEYS: [(&str, PhonoLevel); 7] = [
     ("phono_compliance", PhonoLevel::Compliance),
 ];
 
-const PHONO_FEATURE_KEYS: [(&str, PhonoFeature); 14] = [
+const PHONO_FEATURE_KEYS: [(&str, PhonoFeature); 17] = [
+    ("phono_feat_incap", PhonoFeature::InputCapacitance),
+    ("phono_feat_prenoise", PhonoFeature::PreampNoise),
+    ("phono_feat_predist", PhonoFeature::PreampDistortion),
     ("phono_feat_arm", PhonoFeature::TonearmResonance),
     ("phono_feat_warp", PhonoFeature::Warp),
     ("phono_feat_rumble", PhonoFeature::Rumble),
@@ -720,6 +723,7 @@ impl App {
         if let Some(i) = v.text("phono_stylus").and_then(|n| phono_dsp::styli().iter().position(|c| c.name == n)) {
             engine.set_phono_stylus(i);
         }
+        if let Some(x) = v.text("phono_preamp").and_then(PhonoPreamp::from_key) { engine.set_phono_preamp(x); }
         if let Some(x) = v.num("phono_pos") { engine.set_phono_position(x as f32); }
         if let Some(x) = v.num("phono_limiter") { engine.set_phono_limiter(x as f32); }
         if let Some(x) = v.num("phono_bassmono") { engine.set_phono_bass_mono(x as f32); }
@@ -774,6 +778,10 @@ impl App {
             ("phono_load_pf", engine.phono_load().1.to_string()),
             ("phono_stylus", engine.phono_stylus().name.clone()),
             ("phono_pos", engine.phono_position().to_string()),
+            ("phono_preamp", engine.phono_preamp().key().to_string()),
+            ("phono_feat_incap", engine.phono_feature(PhonoFeature::InputCapacitance).to_string()),
+            ("phono_feat_prenoise", engine.phono_feature(PhonoFeature::PreampNoise).to_string()),
+            ("phono_feat_predist", engine.phono_feature(PhonoFeature::PreampDistortion).to_string()),
             ("phono_limiter", engine.phono_limiter().to_string()),
             ("phono_bassmono", engine.phono_bass_mono().to_string()),
             ("phono_feat_limiter", engine.phono_feature(PhonoFeature::MasteringLimiter).to_string()),
@@ -1612,6 +1620,62 @@ impl App {
         hint(ui, &tf!("Abtastverzerrung (zweite Oberwelle) bei 5 kHz und 5 cm/s: etwa {} %.", "Tracing distortion (second harmonic) at 5 kHz and 5 cm/s: about {} %.", i18n::num(hd2, if hd2 < 1.0 { 2 } else { 1 })));
     }
 
+    /// Eingangskapazität der Röhrenvorstufe in pF, die zur eingestellten Last dazukommt.
+    fn preamp_pf(engine: &Engine) -> f64 {
+        if engine.phono_feature(PhonoFeature::InputCapacitance) { engine.phono_preamp().input_capacitance_pf() } else { 0.0 }
+    }
+
+    /// Bauart der Phonovorstufe und, bei Röhren, ihre Eigenheiten (Reiter Feinheiten).
+    fn phono_preamp_controls(ui: &mut egui::Ui, engine: &Engine) {
+        let name = |p: PhonoPreamp| match p {
+            PhonoPreamp::Ideal => t("Ideal (rechnerisch)", "Ideal (mathematical)"),
+            PhonoPreamp::TubePassive => t("Röhre, passive RIAA", "Tube, passive RIAA"),
+            PhonoPreamp::TubeFeedback => t("Röhre, RIAA in der Gegenkopplung", "Tube, RIAA in the feedback"),
+        };
+        let mut preamp = engine.phono_preamp();
+        egui::ComboBox::from_id_salt("phono_preamp").selected_text(name(preamp)).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
+            for p in PhonoPreamp::ALL {
+                ui.selectable_value(&mut preamp, p, name(p));
+            }
+        });
+        if preamp != engine.phono_preamp() {
+            engine.set_phono_preamp(preamp);
+        }
+        hint(ui, match preamp {
+            PhonoPreamp::Ideal => t("Die Entzerrung wird genau gerechnet, ohne Verstärkerstufen.", "The equalisation is computed exactly, without amplifier stages."),
+            PhonoPreamp::TubePassive => t("Zwei Trioden, dazwischen das Entzerrnetzwerk aus Widerständen und Kondensatoren mit Normwerten. Die Kurve liegt wenige Zehntel dB neben RIAA.", "Two triodes with the equalisation network of standard-value resistors and capacitors between them. The curve is a few tenths of a dB off RIAA."),
+            PhonoPreamp::TubeFeedback => t("Das Netzwerk führt vom Ausgang auf die erste Röhre zurück. Das senkt den Klirr, die Kurve fällt aber im Tiefbass etwas ab (etwa −0,7 dB bei 40 Hz).", "The network feeds back from the output to the first tube. This lowers distortion, but the curve drops a little in the deep bass (about −0.7 dB at 40 Hz)."),
+        });
+        if preamp == PhonoPreamp::Ideal {
+            return;
+        }
+        ui.add_space(2.0);
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::InputCapacitance,
+            t("Eingangskapazität der Röhre", "Input capacitance of the tube"),
+            t("Die Röhre belastet den Tonabnehmer zusätzlich (Millerkapazität)", "The tube loads the cartridge in addition (Miller capacitance)"),
+            &tf!("Die erste Röhre wirkt wie ein weiterer Kondensator am Tonabnehmer, hier {} pF zusätzlich zur eingestellten Lastkapazität. Beim MM sinkt dadurch die Höhenresonanz.", "The first tube acts like another capacitor on the cartridge, here {} pF on top of the set load capacitance. With MM this lowers the treble resonance.", i18n::num(preamp.input_capacitance_pf(), 0)),
+        );
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::PreampNoise,
+            t("Rauschen der Vorstufe", "Preamp noise"),
+            t("Rauschen der ersten Röhre", "Noise of the first tube"),
+            t("Etwa 1,5 µV am Eingang (Annahme), rund 80 dB unter Vollaussteuerung. Die Entzerrung hebt den tiefen Anteil an.", "About 1.5 µV at the input (assumption), some 80 dB below full scale. The equalisation lifts the low part."),
+        );
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::PreampDistortion,
+            t("Verzerrung der Röhren", "Tube distortion"),
+            t("Gekrümmte Kennlinie der beiden Trioden", "Curved characteristic of the two triodes"),
+            t("Vor allem die zweite Oberwelle, bei normalen Pegeln unter 1 %. Aus: die Röhren verstärken gerade.", "Mainly the second harmonic, below 1 % at normal levels. Off: the tubes amplify linearly."),
+        );
+    }
+
     /// Abschluss mit Last (Reiter Feinheiten, unter der Resonanz).
     fn phono_load_controls(ui: &mut egui::Ui, engine: &Engine) {
         let spec = engine.phono_cartridge();
@@ -1646,7 +1710,7 @@ impl App {
             engine.set_phono_cartridge(index);
         }
         // Berechnete Resonanz (Nennwerte, ohne Streuung)
-        let parts = phono_dsp::cartridge::CartridgeParts { l: spec.inductance_h, r: spec.resistance_ohm, c: engine.phono_load().1 as f64 * 1e-12 };
+        let parts = phono_dsp::cartridge::CartridgeParts { l: spec.inductance_h, r: spec.resistance_ohm, c: (engine.phono_load().1 as f64 + Self::preamp_pf(engine)) * 1e-12 };
         let load = engine.phono_load().0 as f64;
         let text = if mc {
             t("Resonanz weit über dem Hörbereich.", "Resonance far above the audible range.").to_string()
@@ -1803,12 +1867,13 @@ impl App {
         ui.add_space(4.0);
 
         player::theme::heading(ui, t("Phonovorstufe (RIAA)", "Phono stage (RIAA)"));
+        Self::phono_preamp_controls(ui, engine);
         Self::phono_feature_box(
             ui,
             engine,
             PhonoFeature::RiaaTolerance,
             t("Abweichung der Entzerrung", "Equalisation deviation"),
-            t("Toleranz der Widerstände und Kondensatoren der RIAA-Entzerrung", "Tolerance of the resistors and capacitors of the RIAA equalisation"),
+            t("Toleranz der Widerstände und Kondensatoren der RIAA-Entzerrung, bei Röhren auch der Röhren", "Tolerance of the resistors and capacitors of the RIAA equalisation, with tubes also of the tubes"),
             t("Die Schneidkennlinie ist genau, die Entzerrung besteht aus Bauteilen mit Toleranz (Annahme: Widerstände 1 %, Kondensatoren 3 %). Dadurch bleibt eine kleine Abweichung von der Gegenkurve, je Kanal anders. Aus: Entzerrung exakt.", "The cutting curve is exact, the equalisation consists of parts with tolerance (assumption: resistors 1 %, capacitors 3 %). A small deviation from the counter-curve remains, different per channel. Off: exact equalisation."),
         );
     }
@@ -2488,7 +2553,10 @@ mod tests {
         for lang in [i18n::Lang::De, i18n::Lang::En] {
             i18n::set(lang);
             for tab in [Tab::Sound, Tab::Details, Tab::Test] {
-                for route in [Route::Tube, Route::Phono, Route::Tube] {
+                for (route, preamp) in [(Route::Tube, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::TubeFeedback), (Route::Tube, PhonoPreamp::Ideal)] {
+                    if let Ok(engine) = &app.engine {
+                        engine.set_phono_preamp(preamp);
+                    }
                     app.tab = tab;
                     app.route = route;
                     let mut widths = Vec::new();

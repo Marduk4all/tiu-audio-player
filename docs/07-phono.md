@@ -62,7 +62,26 @@ Die Klirrwerte beziehen sich auf 5 cm/s (zweite Oberwelle) bzw. 20 cm/s (dritte)
 
 ### Phonovorstufe
 
-RIAA-Entzerrung aus drei R-C-Gliedern (C = 10 nF; R = 318 kΩ, 31,8 kΩ, 7,5 kΩ), bei 1 kHz auf 0 dB normiert. Streuung am Regler „Bauteilstreuung“: Widerstände 1 %, Kondensatoren 3 %. Die Schneidkennlinie ist die exakte Umkehrung der Entzerrung mit Nennwerten. Weil eine solche Umkehrung digital einen Pol bei der halben Rechenrate hat, der nie abklingt (ein Sprung im Signal würde dort eine dauerhafte Schwingung anregen, was beim Wechsel eines Presets während der Wiedergabe die Platte dauerhaft viel zu laut machte), liegen die Wurzeln bei z = −1 in Entzerrung und Schneidkennlinie bei z = −0,999 (Abklingzeit 2,6 ms bei 384 kHz); im Hörbereich ändert das den Frequenzgang um weniger als 0,02 dB. Die Schneidkennlinie ist genau, die Entzerrung nicht; es bleibt eine kleine Abweichung von der Gegenkurve, je Kanal anders.
+In den Feinheiten wählbar: **Ideal** (Voreinstellung), **Röhre, passive RIAA** oder **Röhre, RIAA in der Gegenkopplung**.
+
+**Ideal.** RIAA-Entzerrung aus drei R-C-Gliedern (C = 10 nF; R = 318 kΩ, 31,8 kΩ, 7,5 kΩ), bei 1 kHz auf 0 dB normiert. Streuung am Regler „Bauteilstreuung“: Widerstände 1 %, Kondensatoren 3 %. Die Schneidkennlinie ist die exakte Umkehrung der Entzerrung mit Nennwerten. Weil eine solche Umkehrung digital einen Pol bei der halben Rechenrate hat, der nie abklingt (ein Sprung im Signal würde dort eine dauerhafte Schwingung anregen, was beim Wechsel eines Presets während der Wiedergabe die Platte dauerhaft viel zu laut machte), liegen die Wurzeln bei z = −1 in Entzerrung und Schneidkennlinie bei z = −0,999 (Abklingzeit 2,6 ms bei 384 kHz); im Hörbereich ändert das den Frequenzgang um weniger als 0,02 dB. Die Schneidkennlinie ist genau, die Entzerrung nicht; es bleibt eine kleine Abweichung von der Gegenkurve, je Kanal anders.
+
+**Röhre.** Zwei Trioden (ECC83-ähnlich, 250 V, 100 kΩ Anodenwiderstand, −1,5 V). Der Eingang folgt aus der Vollaussteuerung der Rille: 20 cm/s Spitze entsprechen 20 mV (MM, 5 mV bei 5 cm/s). Alle Werte sind Annahmen.
+
+| Bauart | Netzwerk (Normwerte) | Abweichung von RIAA (Nennwerte) | Zweite Oberwelle bei 5 mV, 1 kHz |
+|---|---|---|---|
+| **Passiv** | zwischen den Stufen: 220 kΩ längs, 30 kΩ + 10 nF und 3,6 nF gegen Masse | bis +0,3 dB (100 bis 400 Hz) | etwa 0,16 % |
+| **Gegenkopplung** | vom Ausgang auf die Kathode (2,2 kΩ): 1 MΩ ‖ 3,3 nF in Reihe mit 82 kΩ ‖ 910 pF | −0,7 dB bei 40 Hz, +0,2 dB bei 16 kHz | unter 0,001 % |
+
+Die Abweichung bei der Gegenkopplung entsteht aus der endlichen Verstärkung und daraus, dass ein nicht invertierender Verstärker nicht unter 1 fällt. Die Schleife wird je Abtastwert ohne Verzögerung gelöst.
+
+Drei Schalter, nur bei Röhrenvorstufe:
+
+- **Eingangskapazität der Röhre:** Millerkapazität zusätzlich zur Lastkapazität (passiv etwa 105 pF, in der Gegenkopplung etwa 50 pF). Beim MM sinkt die Höhenresonanz.
+- **Rauschen der Vorstufe:** 1,5 µV effektiv am Eingang (20 kHz Bandbreite), vor der Entzerrung.
+- **Verzerrung der Röhren:** die gekrümmte Kennlinie; aus verstärken die Röhren gerade.
+
+Der Schalter **Abweichung der Entzerrung** gilt auch hier: Dann streuen Widerstände (1 %), Kondensatoren (3 %), Verstärkungsfaktor (4 %) und Steilheit (8 %) beider Röhren je Kanal.
 
 ### Tonarm
 
@@ -95,7 +114,7 @@ Der Regler „Bauteilstreuung“ gilt für beide Strecken. Auf der Platte streue
 
 ## 7.5  Tests
 
-69 Tests in `phono-dsp` (plus Tests in `player`): RIAA-Gegenkurve exakt (Paar kürzt sich auf 10⁻⁹ dB), Frequenzgänge gegen die analytische Kurve (0,1 bis 0,15 dB), Abtastverzerrung gegen die Formel (8 %), Klirr gegen die Zielwerte (5 %), Kanaltrennung durch die ganze Strecke bei 1 und 8 kHz für alle Tonabnehmer, Limiter-Schwelle, Bass mono (über 30 dB bei 50 Hz gegenphasig), Vertikalbegrenzung, Mono-Durchgang, Pegel der Störungen (Rumpeln auf 1,5 dB, Rauschen auf 0,5 dB), Knisterdichte, Gleichlaufweg und Sprungfreiheit, Latenz und Bypass. Rechenaufwand (Release, alles an, 8×): etwa 10 % eines Kerns (von Hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
+75 Tests in `phono-dsp` (plus Tests in `player`): RIAA-Gegenkurve exakt (Paar kürzt sich auf 10⁻⁹ dB), Frequenzgänge gegen die analytische Kurve (0,1 bis 0,15 dB), Abtastverzerrung gegen die Formel (8 %), Klirr gegen die Zielwerte (5 %), Kanaltrennung durch die ganze Strecke bei 1 und 8 kHz für alle Tonabnehmer, Limiter-Schwelle, Bass mono (über 30 dB bei 50 Hz gegenphasig), Vertikalbegrenzung, Mono-Durchgang, Pegel der Störungen (Rumpeln auf 1,5 dB, Rauschen auf 0,5 dB), Knisterdichte, Gleichlaufweg und Sprungfreiheit, Latenz und Bypass. Rechenaufwand (Release, alles an, 8×): etwa 11 % eines Kerns, mit Röhrenvorstufe passiv 13 %, in der Gegenkopplung 17 % (von Hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
 
 ## 7.6  Grenzen
 
@@ -103,7 +122,7 @@ Der Regler „Bauteilstreuung“ gilt für beide Strecken. Auf der Platte streue
 - Die Abtastverzerrung ist eine Näherung für kleine bis mittlere Verzerrung; Mistracking (Springen) fehlt.
 - Das Schneiden ist vereinfacht: kein Höhenlimit durch das Schneidstichel-Verhalten, keine Vorabtastung des Masters, keine Rillenabstandsregelung („Advance“ und variable Rillenbreite).
 - Die Tonarmresonanz hat eine feste Dämpfung und ist für beide Bewegungsrichtungen gleich. Kein Fußbodentrittschall, keine Rückkopplung vom Lautsprecher, kein Verzug oder Exzentrizität über Gleichlauf hinaus, keine elektrostatische Aufladung, keine Entzerrung nach anderen Kurven als RIAA.
-- Die Phono-Vorstufe ist ein idealer Entzerrer mit Bauteiltoleranz, keine Röhren- oder Transistorstufe; der MC-Übertrager (Step-up) fehlt.
+- Die Röhrenvorstufe hat feste Arbeitspunkte: keine Gitterströme, kein Netzbrummen, keine Mikrofonie, kein eigenes Netzteil. MC-Tonabnehmer werden gerechnet, als säße ein idealer Übertrager davor; der echte MC-Übertrager und eine Transistorstufe fehlen.
 - Der Gleichlauf wirkt auf das Signal vor der Röhre wie jede andere Verzögerung; die Strecke ist nicht auf die Tonhöhe der Musik abgestimmt.
 
 ## 7.7  Lautheitsabgleich
