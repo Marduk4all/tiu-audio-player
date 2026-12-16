@@ -12,7 +12,7 @@
 [English](README.md) · **Deutsch** · [Website](https://marduk4all.github.io/tiu-audio-player/de/)
 
 <p align="center">
-  <img src="docs/images/gui-main-de.png" width="860" alt="TIU Audio Player mit den Schaltern Vinyl Stage und Tube Stage, Gesamt-Preset, Titelliste, Röhren-Klang-Panel, Kennlinie, Frequenzgang, Oberwellen und Wellenform">
+  <img src="docs/images/gui-main-de.png" width="860" alt="TIU Audio Player mit den Schaltern Vinyl Stage und Tube Stage, Gesamt-Preset, Bibliotheksspalten mit Warteschlange, Röhren-Klang-Panel, Kennlinie, Frequenzgang, Oberwellen und Wellenform">
 </p>
 
 <p align="center">

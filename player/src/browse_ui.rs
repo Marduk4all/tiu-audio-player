@@ -15,6 +15,8 @@ use player::{tf, waveform};
 
 use super::App;
 
+const SCROLL_FRAMES: u8 = 10;
+
 /// Inhalt der drei Spalten zu einer Auswahl.
 struct Loaded {
     groups: Vec<String>,
@@ -33,8 +35,9 @@ pub struct Browser {
     filter: String,
     /// Zuletzt gespielte Datei, nach dem Start in Spalte 3 markiert.
     mark: Option<PathBuf>,
-    /// Die Auswahl und `mark` einmal ins Bild rücken, sobald alles gelesen ist.
-    scroll: bool,
+    /// Noch so viele Bilder lang die Auswahl und `mark` ins Bild rücken, sobald alles gelesen ist: in den ersten
+    /// Bildern nach dem Start stehen die Höhen der Leisten noch nicht fest.
+    scroll: u8,
     job: Option<(Arc<AtomicBool>, Receiver<Loaded>)>,
 }
 
@@ -44,7 +47,7 @@ impl Browser {
     }
 
     fn new(source: Arc<dyn MediaSource>) -> Self {
-        let mut b = Self { source, group: None, sub: None, groups: Vec::new(), subs: Vec::new(), list: Vec::new(), filter: String::new(), mark: None, scroll: false, job: None };
+        let mut b = Self { source, group: None, sub: None, groups: Vec::new(), subs: Vec::new(), list: Vec::new(), filter: String::new(), mark: None, scroll: 0, job: None };
         b.reload();
         b
     }
@@ -71,7 +74,7 @@ impl Browser {
     fn reveal(&mut self, path: &Path) {
         if let Some((group, sub)) = self.source.locate(path) {
             (self.group, self.sub) = (group, sub);
-            (self.mark, self.scroll) = (Some(path.to_path_buf()), true);
+            (self.mark, self.scroll) = (Some(path.to_path_buf()), SCROLL_FRAMES);
             self.reload();
         }
     }
@@ -396,7 +399,7 @@ impl App {
             });
             return None;
         };
-        let scroll = browser.scroll && !browser.loading();
+        let scroll = browser.scroll > 0 && !browser.loading();
         // Markiert: der laufende Titel, nach dem Start der zuletzt gespielte
         let marked = self.current.and_then(|i| self.tracks.get(i)).map(|t| t.path.as_path()).or(browser.mark.as_deref());
         let at = marked.and_then(|p| browser.list.iter().position(|t| t.path == p));
@@ -453,7 +456,8 @@ impl App {
             });
         });
         if scroll {
-            browser.scroll = false;
+            browser.scroll -= 1;
+            ui.ctx().request_repaint();
         }
         action
     }
@@ -690,13 +694,13 @@ mod tests {
         for _ in 0..200 {
             ctx.run_ui(egui::RawInput::default(), |ui| app.central(ui));
             let b = app.browser.as_mut().unwrap();
-            if !b.poll() && !b.scroll {
+            if !b.poll() && b.scroll == 0 {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         let b = app.browser.as_ref().unwrap();
-        assert_eq!((b.group.as_deref(), b.sub.as_deref(), b.list.len(), b.scroll), (Some("Jazz"), Some("Miles"), 1, false));
+        assert_eq!((b.group.as_deref(), b.sub.as_deref(), b.list.len(), b.scroll), (Some("Jazz"), Some("Miles"), 1, 0));
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
