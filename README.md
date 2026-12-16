@@ -70,7 +70,7 @@ cargo run --release -p player
 scripts/bundle_macos.sh      # macOS app in dist/
 ```
 
-Open a folder (or drop it into the window), click a track, and switch **Vinyl Stage** and **Tube Stage** on and off. Formats: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF. The interface is in English or German, chosen from the system language and switchable with the flags at the top.
+Open a folder (or drop it into the window) and browse it in three columns, or add it to the **Library**, which sorts your tracks by their tags (artist, album, track). Double-click a track, and switch **Vinyl Stage** and **Tube Stage** on and off. Formats: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF. The interface is in English or German, chosen from the system language and switchable with the flags at the top.
 
 ## Documentation
 

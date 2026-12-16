@@ -70,7 +70,7 @@ cargo run --release -p player
 scripts/bundle_macos.sh      # macOS-App in dist/
 ```
 
-Ordner öffnen (oder ins Fenster ziehen), einen Titel anklicken und **Vinyl Stage** und **Tube Stage** ein- und ausschalten. Formate: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF.
+Ordner öffnen (oder ins Fenster ziehen) und in drei Spalten darin stöbern, oder ihn in die **Bibliothek** aufnehmen, die nach den Tags sortiert (Künstler, Album, Titel). Einen Titel doppelklicken und **Vinyl Stage** und **Tube Stage** ein- und ausschalten. Formate: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF.
 
 ## Dokumentation
 

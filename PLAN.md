@@ -253,3 +253,5 @@ Später möglich: Röhren-Phonovorstufe aus den vorhandenen Stufen, MC-Übertrag
 **Oberfläche, Schritt 1 (16. Dez. 2026):** Drei Spalten (Ordner, Unterordner, Titel) über der Warteschlange, Unterordner rekursiv im Hintergrund, M3U laden und speichern (`player/src/browse.rs`, `browse_ui.rs`). Damit entfällt die frühere Grenze „keine Playlists, keine Unterordner“. Ungeprüft: Bedienung in der laufenden App.
 
 **Bibliothek nach Tags (16. Dez. 2026):** Quellenumschalter „Dateien | Bibliothek“, Index mit Künstler → Album → Titel (`player/src/index.rs`), gemerkt als `library.tsv` ohne Datenbank; SQLite ist dafür vorerst nicht nötig. Offen: Suche, Genre und Jahr.
+
+**Release 0.4.0 (16. Dez. 2026):** Drei Spalten mit Warteschlange und M3U, Bibliothek nach Tags mit Künstlersuche, ein „Öffnen …“-Menü, neu geordnete Leisten, Spalten beim Start beim letzten Titel. Offen: Screenshots erneuern, Radio, Navidrome.
