@@ -42,6 +42,7 @@ Central property: every function has its own `Feature` switch (`Stage::set_featu
 | `cutside.rs` | Mastering limiter, bass mono, vertical limit, crosstalk |
 | `groove.rs` | Groove velocity, stylus tracing distortion, record position |
 | `cartridge.rs` | Cartridge as an LCR network with load, distortion, values from TOML |
+| `sut.rs` | MC step-up transformer (bandwidth, core) |
 | `preamp.rs` | Tube phono preamp from parts (passive or with feedback) |
 | `riaa.rs` | Cutting curve and equalisation (exact time constants, bilinear) |
 | `disturb.rs` | Rumble, groove noise, crackle, wow and flutter |

@@ -42,6 +42,9 @@ pub struct CartridgeSpec {
     pub load_ohm: f64,
     pub load_pf: f64,
     /// Klirr bei 5 cm/s Rillengeschwindigkeit: zweite Oberwelle in Prozent (ohne die Abtastverzerrung der Nadel).
+    /// Ausgangsspannung bei 5 cm/s in mV (nur für MC am Übertrager gebraucht).
+    #[serde(default)]
+    pub output_mv: f64,
     #[serde(default)]
     pub h2_percent: f64,
     /// Dritte Oberwelle in Prozent bei 20 cm/s (ungerader Anteil) und Schwelle in cm/s, ab der er einsetzt. 0 = kein

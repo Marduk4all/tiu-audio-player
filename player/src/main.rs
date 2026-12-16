@@ -9,7 +9,7 @@ use player::curves::{self, WindowMeter};
 use player::engine::{Engine, Event};
 use player::i18n::{self, t};
 use player::tf;
-use phono_dsp::{PhonoFeature, PhonoLevel, PhonoPreamp};
+use phono_dsp::{PhonoFeature, PhonoLevel, PhonoPreamp, StepUp};
 use tube_dsp::{Catalog, Feature, Slot, Tolerance};
 use player::library::{is_audio_file, scan_folder, Track};
 use player::presets::{self, Kind as PresetKind, Preset};
@@ -141,7 +141,9 @@ const PHONO_LEVEL_KEYS: [(&str, PhonoLevel); 7] = [
     ("phono_compliance", PhonoLevel::Compliance),
 ];
 
-const PHONO_FEATURE_KEYS: [(&str, PhonoFeature); 17] = [
+const PHONO_FEATURE_KEYS: [(&str, PhonoFeature); 19] = [
+    ("phono_feat_sutband", PhonoFeature::TransformerResponse),
+    ("phono_feat_sutcore", PhonoFeature::TransformerCore),
     ("phono_feat_incap", PhonoFeature::InputCapacitance),
     ("phono_feat_prenoise", PhonoFeature::PreampNoise),
     ("phono_feat_predist", PhonoFeature::PreampDistortion),
@@ -724,6 +726,7 @@ impl App {
             engine.set_phono_stylus(i);
         }
         if let Some(x) = v.text("phono_preamp").and_then(PhonoPreamp::from_key) { engine.set_phono_preamp(x); }
+        if let Some(x) = v.text("phono_sut").and_then(StepUp::from_key) { engine.set_phono_step_up(x); }
         if let Some(x) = v.num("phono_pos") { engine.set_phono_position(x as f32); }
         if let Some(x) = v.num("phono_limiter") { engine.set_phono_limiter(x as f32); }
         if let Some(x) = v.num("phono_bassmono") { engine.set_phono_bass_mono(x as f32); }
@@ -779,6 +782,9 @@ impl App {
             ("phono_stylus", engine.phono_stylus().name.clone()),
             ("phono_pos", engine.phono_position().to_string()),
             ("phono_preamp", engine.phono_preamp().key().to_string()),
+            ("phono_sut", engine.phono_step_up().key().to_string()),
+            ("phono_feat_sutband", engine.phono_feature(PhonoFeature::TransformerResponse).to_string()),
+            ("phono_feat_sutcore", engine.phono_feature(PhonoFeature::TransformerCore).to_string()),
             ("phono_feat_incap", engine.phono_feature(PhonoFeature::InputCapacitance).to_string()),
             ("phono_feat_prenoise", engine.phono_feature(PhonoFeature::PreampNoise).to_string()),
             ("phono_feat_predist", engine.phono_feature(PhonoFeature::PreampDistortion).to_string()),
@@ -1625,6 +1631,59 @@ impl App {
         if engine.phono_feature(PhonoFeature::InputCapacitance) { engine.phono_preamp().input_capacitance_pf() } else { 0.0 }
     }
 
+    /// Ob der MC-Übertrager im Signalweg liegt.
+    fn transformer_active(engine: &Engine) -> bool {
+        engine.phono_step_up() != StepUp::None && engine.phono_cartridge().kind == phono_dsp::Kind::Mc
+    }
+
+    /// MC-Übertrager: Verhältnis und, wenn er wirkt, seine Eigenheiten (Reiter Feinheiten).
+    fn phono_transformer_controls(ui: &mut egui::Ui, engine: &Engine) {
+        let name = |s: StepUp| match s {
+            StepUp::None => t("Ideal (ohne Nachbildung)", "Ideal (not modelled)").to_string(),
+            s => format!("1:{:.0}", s.ratio()),
+        };
+        let spec = engine.phono_cartridge();
+        let mc = spec.kind == phono_dsp::Kind::Mc;
+        let mut step_up = engine.phono_step_up();
+        ui.add_enabled_ui(mc, |ui| {
+            egui::ComboBox::from_id_salt("phono_sut").selected_text(name(step_up)).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
+                for s in StepUp::ALL {
+                    ui.selectable_value(&mut step_up, s, name(s));
+                }
+            });
+        });
+        if step_up != engine.phono_step_up() {
+            engine.set_phono_step_up(step_up);
+        }
+        if !mc {
+            hint(ui, t("Nur für MC-Tonabnehmer. Ein MM braucht keinen Übertrager.", "For MC cartridges only. An MM cartridge needs no transformer."));
+            return;
+        }
+        if step_up == StepUp::None {
+            hint(ui, t("Der MC wird so gerechnet, als säße ein idealer Übertrager vor der Vorstufe.", "The MC cartridge is computed as if an ideal transformer sat in front of the phono stage."));
+            return;
+        }
+        let ohm = step_up.reflected_ohm();
+        hint(ui, &tf!("Er hebt die kleine MC-Spannung auf das Niveau eines MM-Eingangs. Der Tonabnehmer sieht als Abschluss 47 kΩ/n², hier {} Ω; der Regler „Lastwiderstand“ ruht. Ein größeres Verhältnis bringt weniger Rauschen, aber mehr Aussteuerung und Kernverzerrung.", "It raises the small MC voltage to the level of an MM input. The cartridge sees 47 kΩ/n² as its load, here {} Ω; the “load resistance” slider rests. A higher ratio gives less noise but more drive and core distortion.", i18n::num(ohm, 0)));
+        ui.add_space(2.0);
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::TransformerResponse,
+            t("Bandgrenzen des Übertragers", "Bandwidth of the transformer"),
+            t("Abfall im Tiefbass und Verhalten an der oberen Grenze", "Roll-off in the deep bass and behaviour at the upper limit"),
+            t("Unten begrenzt die Induktivität der Primärwicklung, oben Streuinduktivität und Kapazitäten. Ein niederohmiger Tonabnehmer hebt die Höhen leicht an, ein hochohmiger an 1:30 verliert sie (Werte angenommen).", "The inductance of the primary winding limits the bottom, leakage inductance and capacitances the top. A low-impedance cartridge lifts the treble slightly, a high-impedance one at 1:30 loses it (assumed values)."),
+        );
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::TransformerCore,
+            t("Kernverzerrung", "Core distortion"),
+            t("Der Eisenkern ist bei tiefen Tönen nicht linear", "The iron core is not linear at low notes"),
+            t("Ungerade Oberwellen, die zu tiefen Frequenzen, hohen Pegeln und großem Verhältnis stark zunehmen. Oberhalb von 100 Hz praktisch unhörbar.", "Odd harmonics that grow strongly towards low frequencies, high levels and a high ratio. Practically inaudible above 100 Hz."),
+        );
+    }
+
     /// Bauart der Phonovorstufe und, bei Röhren, ihre Eigenheiten (Reiter Feinheiten).
     fn phono_preamp_controls(ui: &mut egui::Ui, engine: &Engine) {
         let name = |p: PhonoPreamp| match p {
@@ -1693,9 +1752,12 @@ impl App {
         let (mut ohm, mut pf) = engine.phono_load();
         let (o, p) = (spec.load_ohm_range(), spec.load_pf_range());
         let fmt_ohm = |v: f64, _: std::ops::RangeInclusive<usize>| if v >= 1000.0 { format!("{} kΩ", i18n::num(v / 1000.0, if v >= 10_000.0 { 0 } else { 1 })) } else { format!("{v:.0} Ω") };
-        ui.label(t("Lastwiderstand", "Load resistance"));
-        let r_ohm = wide_slider(ui, egui::Slider::new(&mut ohm, o.0 as f32..=o.1 as f32).logarithmic(true).custom_formatter(fmt_ohm));
-        r_ohm.on_hover_text(t("Widerstand am Eingang der Phonovorstufe. MM üblich 47 kΩ", "Resistance at the input of the phono stage. Usual for MM: 47 kΩ"));
+        let transformer = Self::transformer_active(engine);
+        ui.add_enabled_ui(!transformer, |ui| {
+            ui.label(t("Lastwiderstand", "Load resistance"));
+            let r_ohm = wide_slider(ui, egui::Slider::new(&mut ohm, o.0 as f32..=o.1 as f32).logarithmic(true).custom_formatter(fmt_ohm));
+            r_ohm.on_hover_text(t("Widerstand am Eingang der Phonovorstufe. MM üblich 47 kΩ", "Resistance at the input of the phono stage. Usual for MM: 47 kΩ"));
+        });
         let mut cap_changed = false;
         ui.add_enabled_ui(!mc, |ui| {
             ui.label(t("Lastkapazität (Kabel und Eingang)", "Load capacitance (cable and input)"));
@@ -1712,7 +1774,9 @@ impl App {
         // Berechnete Resonanz (Nennwerte, ohne Streuung)
         let parts = phono_dsp::cartridge::CartridgeParts { l: spec.inductance_h, r: spec.resistance_ohm, c: (engine.phono_load().1 as f64 + Self::preamp_pf(engine)) * 1e-12 };
         let load = engine.phono_load().0 as f64;
-        let text = if mc {
+        let text = if transformer {
+            tf!("Mit Übertrager ist der Abschluss {} Ω.", "With the transformer the load is {} Ω.", i18n::num(engine.phono_step_up().reflected_ohm(), 0))
+        } else if mc {
             t("Resonanz weit über dem Hörbereich.", "Resonance far above the audible range.").to_string()
         } else {
             match phono_dsp::cartridge::peak_hz(&parts, load) {
@@ -1864,6 +1928,10 @@ impl App {
             t("Auch eine saubere Platte rauscht, weil die Nadel die Oberfläche der Rille abtastet. Das Rauschen ist vor der Entzerrung weiß und klingt danach dunkler; die Platte erreicht etwa 70 dB Dynamik (phys.org). Zu etwa 30 % in beiden Kanälen gleich.", "Even a clean record hisses because the stylus follows the surface of the groove. The noise is white before the equalisation and sounds darker afterwards; a record reaches about 70 dB of dynamic range (phys.org). About 30 % is the same in both channels."),
         );
         Self::phono_level_control(ui, engine, PhonoFeature::GrooveNoise, PhonoLevel::NoiseDb, t("Rauschpegel", "Noise level"), t("Effektivwert vor der Entzerrung, 0 dB = Vollaussteuerung", "RMS before the equalisation, 0 dB = full scale"));
+        ui.add_space(4.0);
+
+        player::theme::heading(ui, t("MC-Übertrager", "MC step-up transformer"));
+        Self::phono_transformer_controls(ui, engine);
         ui.add_space(4.0);
 
         player::theme::heading(ui, t("Phonovorstufe (RIAA)", "Phono stage (RIAA)"));
@@ -2556,6 +2624,10 @@ mod tests {
                 for (route, preamp) in [(Route::Tube, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::TubeFeedback), (Route::Tube, PhonoPreamp::Ideal)] {
                     if let Ok(engine) = &app.engine {
                         engine.set_phono_preamp(preamp);
+                        if preamp == PhonoPreamp::TubeFeedback {
+                            engine.set_phono_cartridge(2);
+                            engine.set_phono_step_up(StepUp::R30);
+                        }
                     }
                     app.tab = tab;
                     app.route = route;

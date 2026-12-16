@@ -10,6 +10,7 @@
 //! * [`biquad`]: Filter zweiter Ordnung, Entwurf aus analogen Polynomen
 //! * [`riaa`]: Vorverzerrung und Entzerrung
 //! * [`preamp`]: Röhren-Phonovorstufe aus Bauteilen
+//! * [`sut`]: MC-Übertrager
 //! * [`cutside`]: Mastering-Limiter, Bassmono, Vertikalbegrenzung, Kanaltrennung
 //! * [`groove`]: Nadel in der Rille (Abtastverzerrung) und Klirr des Tonabnehmers
 //! * [`cartridge`]: Ersatzschaltbild und Katalog der Tonabnehmer
@@ -24,8 +25,10 @@ pub mod groove;
 pub mod model;
 pub mod preamp;
 pub mod riaa;
+pub mod sut;
 
 pub use cartridge::{CartridgeSpec, Kind, cartridges};
 pub use groove::{StylusSpec, styli};
 pub use model::{PhonoFeature, PhonoLevel, PhonoModel, PhonoSettings};
 pub use preamp::PhonoPreamp;
+pub use sut::StepUp;

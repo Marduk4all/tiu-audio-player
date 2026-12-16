@@ -13,6 +13,7 @@ File
   → Groove:     tracing distortion (stylus) → crosstalk
   → Cartridge:  distortion → resonance with load
   → Disturbances injected: rumble, groove noise, crackle   (wow and flutter already act at the input)
+  → MC step-up transformer (MC only, selectable)
   → Phono preamp: RIAA equalisation
   → Tube chain
 ```
@@ -59,6 +60,19 @@ Equivalent circuit `H(s) = 1/(1 + R/Rl + s(L/Rl + R·C) + s²·L·C)` with coil 
 The distortion figures refer to 5 cm/s (second harmonic) and 20 cm/s (third). With an elliptical stylus at −12 dBFS and 1 kHz this gives about 1 % second harmonic in total. The distortion is an even part `c₂·v²` (made DC-free by a 10 Hz high-pass) and an odd part `c₃·v·e(v)²` with a soft threshold.
 
 **Crosstalk.** Each channel receives a share of the other, at 1 kHz with the value of the table, larger towards high frequencies (second high-pass at 6 kHz; the curve is an assumption). The normalisation keeps a mono signal at the same level. The graph *Channel separation* shows the calculated curve per channel.
+
+### MC step-up transformer
+
+MC only, selectable under Details: **Ideal** (default, not modelled), **1:10**, **1:20** or **1:30**. The cartridge sees 47 kΩ/n² as its load (470 Ω, 118 Ω, 52 Ω); the slider *Load resistance* then rests. Output voltage of the MC (assumption): 0.3 mV (low) and 0.5 mV (medium impedance) at 5 cm/s. The preamp sees the stepped-up voltage: with tubes a higher ratio gives less noise and more drive.
+
+Secondary side (the same for all ratios): 200 H, leakage inductance 20 mH, winding capacitance 150 pF, 800 Ω; primary winding 1 Ω. All values are assumptions.
+
+| Switch | Effect | Examples |
+|---|---|---|
+| **Bandwidth** | bottom: high-pass from the primary inductance (200 H/n²) and the resistance in front; top: second-order low-pass from coil, leakage inductance and capacitances | lower corner 0.5 Hz (1:10) to 4 Hz (1:30, 6 Ω); at 20 kHz +0.8 dB (6 Ω), at 40 Ω +0.9 dB (1:10) and −2 dB (1:30) |
+| **Core distortion** | the magnetising current grows with the square of the flux, its voltage drop gives odd harmonics | third harmonic at 20 Hz and −19 dB: 0.02 % (1:10), 1.4 % (1:30); below 0.01 % at 200 Hz |
+
+With *Equalisation deviation*, inductances (10 %), winding capacitance (5 %) and resistance (3 %) spread per channel.
 
 ### Phono preamp
 
@@ -122,7 +136,8 @@ The slider *Component tolerance* applies to both chains. On the record side thes
 - The tracing distortion is an approximation for small to medium distortion; mistracking (skipping) is missing.
 - Cutting is simplified: no treble limit from the behaviour of the cutter, no preview of the master, no groove-spacing control (advance and variable pitch).
 - The tonearm resonance has a fixed damping and is the same for both directions of movement. No footfall, no feedback from the speaker, no warp or eccentricity beyond wow and flutter, no static charge, no equalisation curves other than RIAA.
-- The tube preamp has fixed operating points: no grid current, no mains hum, no microphonics, no power supply of its own. MC cartridges are calculated as if an ideal transformer sat in front; the real MC step-up transformer and a transistor stage are missing.
+- The tube preamp has fixed operating points: no grid current, no mains hum, no microphonics, no power supply of its own. Without a selected transformer, MC cartridges are calculated as if an ideal one sat in front; a transistor stage is missing.
+- The MC step-up transformer has no noise of its own, no hysteresis and no remanence.
 - Wow and flutter act on the signal before the tube like any other delay; the chain is not tuned to the pitch of the music.
 
 ## 7.7  Loudness matching

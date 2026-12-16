@@ -66,6 +66,7 @@ Hinweis: Streuung und Alter wirken nach dem Loslassen des Reglers, weil die Scha
 | Rille und Nadel | Abtastverzerrung, Plattenposition von außen nach innen, Übersprechen |
 | Tonabnehmer und Arm | Klirr, Resonanz mit Last und Kabel, Abschluss (Widerstand, Kapazität), Tonarmresonanz (effektive Masse, Nachgiebigkeit) |
 | Laufwerk und Rille (Störungen) | Plattenschlag, Rumpeln, Gleichlauf (Wow und Flutter), Knistern, Rillenrauschen, je mit Pegel oder Höhe |
+| MC-Übertrager (nur MC) | ideal, 1:10, 1:20, 1:30; Bandgrenzen, Kernverzerrung |
 | Phonovorstufe (RIAA) | Bauart (ideal, Röhre passiv, Röhre mit Gegenkopplung); bei Röhre Eingangskapazität, Rauschen, Verzerrung; Entzerrung mit Bauteiltoleranz |
 
 ## 3.5  Reiter „Hörtest“ (ABX)

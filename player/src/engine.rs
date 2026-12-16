@@ -24,7 +24,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use rubato::{Fft, FixedSync, Resampler};
 use symphonia::core::errors::Error as SymError;
 use crate::source::Source;
-use phono_dsp::{CartridgeSpec, PhonoFeature, PhonoLevel, PhonoModel, PhonoPreamp, PhonoSettings, StylusSpec};
+use phono_dsp::{CartridgeSpec, PhonoFeature, PhonoLevel, PhonoModel, PhonoPreamp, PhonoSettings, StepUp, StylusSpec};
 use tube_dsp::{Catalog, Feature, Slot, TableCache, Tolerance, TubeModel};
 
 /// Rückmeldungen des Decoder-Threads. `generation` gehört zum `play`-Aufruf.
@@ -61,6 +61,8 @@ struct Shared {
     phono_stylus: AtomicU32,
     /// Bauart der Phonovorstufe (Index in `PhonoPreamp::ALL`).
     phono_preamp: AtomicU32,
+    /// MC-Übertrager (Index in `StepUp::ALL`).
+    phono_sut: AtomicU32,
     phono_pos: AtomicU32,
     phono_limiter: AtomicU32,
     phono_bass: AtomicU32,
@@ -166,6 +168,7 @@ struct PhonoCfg {
     load_pf: u32,
     stylus: u32,
     preamp: u32,
+    sut: u32,
     pos: u32,
     limiter: u32,
     bass: u32,
@@ -183,6 +186,7 @@ impl PhonoCfg {
             load_pf: shared.phono_load_pf.load(Ordering::Relaxed),
             stylus: shared.phono_stylus.load(Ordering::Relaxed),
             preamp: shared.phono_preamp.load(Ordering::Relaxed),
+            sut: shared.phono_sut.load(Ordering::Relaxed),
             pos: shared.phono_pos.load(Ordering::Relaxed),
             limiter: shared.phono_limiter.load(Ordering::Relaxed),
             bass: shared.phono_bass.load(Ordering::Relaxed),
@@ -204,6 +208,7 @@ impl PhonoCfg {
             load_pf: f32::from_bits(self.load_pf) as f64,
             stylus: &styli[(self.stylus as usize).min(styli.len() - 1)],
             preamp: PhonoPreamp::ALL[(self.preamp as usize).min(PhonoPreamp::ALL.len() - 1)],
+            step_up: StepUp::ALL[(self.sut as usize).min(StepUp::ALL.len() - 1)],
             position: f32::from_bits(self.pos) as f64,
             limiter_db: f32::from_bits(self.limiter) as f64,
             bass_mono_hz: f32::from_bits(self.bass) as f64,
@@ -343,6 +348,7 @@ impl Dsp {
             phono_load_pf: AtomicU32::new((phono_dsp::cartridges()[0].load_pf as f32).to_bits()),
             phono_stylus: AtomicU32::new(1),
             phono_preamp: AtomicU32::new(0),
+            phono_sut: AtomicU32::new(0),
             phono_pos: AtomicU32::new(0.0f32.to_bits()),
             phono_limiter: AtomicU32::new((phono_dsp::model::DEFAULT_LIMITER_DB as f32).to_bits()),
             phono_bass: AtomicU32::new((phono_dsp::model::DEFAULT_BASS_MONO_HZ as f32).to_bits()),
@@ -675,6 +681,7 @@ impl Engine {
             phono_load_pf: AtomicU32::new((phono_dsp::cartridges()[0].load_pf as f32).to_bits()),
             phono_stylus: AtomicU32::new(1),
             phono_preamp: AtomicU32::new(0),
+            phono_sut: AtomicU32::new(0),
             phono_pos: AtomicU32::new(0.0f32.to_bits()),
             phono_limiter: AtomicU32::new((phono_dsp::model::DEFAULT_LIMITER_DB as f32).to_bits()),
             phono_bass: AtomicU32::new((phono_dsp::model::DEFAULT_BASS_MONO_HZ as f32).to_bits()),
@@ -961,6 +968,15 @@ impl Engine {
 
     pub fn phono_preamp(&self) -> PhonoPreamp {
         PhonoPreamp::ALL[(self.shared.phono_preamp.load(Ordering::Relaxed) as usize).min(PhonoPreamp::ALL.len() - 1)]
+    }
+
+    pub fn set_phono_step_up(&self, step_up: StepUp) {
+        self.shared.phono_sut.store(step_up as u32, Ordering::Relaxed);
+        self.sync_phono_curve();
+    }
+
+    pub fn phono_step_up(&self) -> StepUp {
+        StepUp::ALL[(self.shared.phono_sut.load(Ordering::Relaxed) as usize).min(StepUp::ALL.len() - 1)]
     }
 
     pub fn phono_stylus_index(&self) -> usize {

@@ -42,6 +42,7 @@ Zentrale Eigenschaft: Jede Funktion ist ein eigener `Feature`-Schalter (`Stage::
 | `cutside.rs` | Mastering-Limiter, Bass mono, Vertikalbegrenzung, Übersprechen |
 | `groove.rs` | Rillengeschwindigkeit, Abtastverzerrung der Nadel, Plattenposition |
 | `cartridge.rs` | Tonabnehmer als LCR-Netz mit Last, Klirr, Kennwerte aus TOML |
+| `sut.rs` | MC-Übertrager (Bandgrenzen, Kern) |
 | `preamp.rs` | Röhren-Phonovorstufe aus Bauteilen (passiv oder mit Gegenkopplung) |
 | `riaa.rs` | Schneidkennlinie und Entzerrung (exakte Zeitkonstanten, bilinear) |
 | `disturb.rs` | Rumpeln, Rillenrauschen, Knistern, Gleichlauf (Wow und Flutter) |

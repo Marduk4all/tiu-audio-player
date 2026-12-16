@@ -13,6 +13,7 @@ Datei
   → Rille:      Abtastverzerrung (Nadel) → Übersprechen
   → Tonabnehmer: Klirr → Resonanz mit Last
   → Störungen eingespeist: Rumpeln, Rillenrauschen, Knistern   (Gleichlauf wirkt schon am Eingang)
+  → MC-Übertrager (nur MC, wählbar)
   → Phonovorstufe: RIAA-Entzerrung
   → Röhrenstrecke
 ```
@@ -59,6 +60,19 @@ Ersatzschaltbild `H(s) = 1/(1 + R/Rl + s(L/Rl + R·C) + s²·L·C)` mit Spulenin
 Die Klirrwerte beziehen sich auf 5 cm/s (zweite Oberwelle) bzw. 20 cm/s (dritte). Mit elliptischer Nadel bei −12 dBFS und 1 kHz ergibt das zusammen etwa 1 % zweite Oberwelle. Der Klirr ist ein gerader Anteil `c₂·v²` (gleichstromfrei durch einen Hochpass bei 10 Hz) und ein ungerader `c₃·v·e(v)²` mit weicher Schwelle.
 
 **Übersprechen.** Je Zielkanal kommt ein Anteil des anderen dazu, bei 1 kHz mit dem Wert der Tabelle, zu hohen Frequenzen größer (zweiter Hochpass bei 6 kHz, der Verlauf ist eine Annahme). Die Normierung hält ein Monosignal auf gleichem Pegel. Die Grafik „Kanaltrennung“ zeigt den berechneten Verlauf je Kanal.
+
+### MC-Übertrager
+
+Nur beim MC, in den Feinheiten wählbar: **Ideal** (Voreinstellung, ohne Nachbildung), **1:10**, **1:20** oder **1:30**. Der Tonabnehmer sieht als Abschluss 47 kΩ/n² (470 Ω, 118 Ω, 52 Ω); der Regler „Lastwiderstand“ ruht dann. Ausgangsspannung des MC (Annahme): 0,3 mV (niedrige) und 0,5 mV (mittlere Impedanz) bei 5 cm/s. Die Vorstufe sieht die hochtransformierte Spannung: Bei der Röhrenvorstufe bringt ein größeres Verhältnis weniger Rauschen und mehr Aussteuerung.
+
+Sekundärseite (für alle Verhältnisse gleich): 200 H, Streuinduktivität 20 mH, Wicklungskapazität 150 pF, 800 Ω; Primärwicklung 1 Ω. Alle Werte sind Annahmen.
+
+| Schalter | Wirkung | Beispiele |
+|---|---|---|
+| **Bandgrenzen** | unten Hochpass aus Primärinduktivität (200 H/n²) und Widerstand davor; oben Tiefpass zweiter Ordnung aus Spule, Streuinduktivität und Kapazitäten | untere Grenze 0,5 Hz (1:10) bis 4 Hz (1:30, 6 Ω); bei 20 kHz +0,8 dB (6 Ω), bei 40 Ω +0,9 dB (1:10) und −2 dB (1:30) |
+| **Kernverzerrung** | Magnetisierungsstrom wächst mit dem Quadrat des Flusses, sein Spannungsabfall ergibt ungerade Oberwellen | dritte Oberwelle bei 20 Hz und −19 dB: 0,02 % (1:10), 1,4 % (1:30); bei 200 Hz unter 0,01 % |
+
+Mit „Abweichung der Entzerrung“ streuen Induktivitäten (10 %), Wicklungskapazität (5 %) und Widerstand (3 %) je Kanal.
 
 ### Phonovorstufe
 
@@ -122,7 +136,8 @@ Der Regler „Bauteilstreuung“ gilt für beide Strecken. Auf der Platte streue
 - Die Abtastverzerrung ist eine Näherung für kleine bis mittlere Verzerrung; Mistracking (Springen) fehlt.
 - Das Schneiden ist vereinfacht: kein Höhenlimit durch das Schneidstichel-Verhalten, keine Vorabtastung des Masters, keine Rillenabstandsregelung („Advance“ und variable Rillenbreite).
 - Die Tonarmresonanz hat eine feste Dämpfung und ist für beide Bewegungsrichtungen gleich. Kein Fußbodentrittschall, keine Rückkopplung vom Lautsprecher, kein Verzug oder Exzentrizität über Gleichlauf hinaus, keine elektrostatische Aufladung, keine Entzerrung nach anderen Kurven als RIAA.
-- Die Röhrenvorstufe hat feste Arbeitspunkte: keine Gitterströme, kein Netzbrummen, keine Mikrofonie, kein eigenes Netzteil. MC-Tonabnehmer werden gerechnet, als säße ein idealer Übertrager davor; der echte MC-Übertrager und eine Transistorstufe fehlen.
+- Die Röhrenvorstufe hat feste Arbeitspunkte: keine Gitterströme, kein Netzbrummen, keine Mikrofonie, kein eigenes Netzteil. Ohne gewählten Übertrager werden MC-Tonabnehmer gerechnet, als säße ein idealer davor; eine Transistorstufe fehlt.
+- Der MC-Übertrager hat kein Eigenrauschen, keine Hysterese und keine Restmagnetisierung.
 - Der Gleichlauf wirkt auf das Signal vor der Röhre wie jede andere Verzögerung; die Strecke ist nicht auf die Tonhöhe der Musik abgestimmt.
 
 ## 7.7  Lautheitsabgleich

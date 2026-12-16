@@ -5,6 +5,7 @@ inductance_h = 0.000015
 resistance_ohm = 6.0
 load_ohm = 100.0
 load_pf = 100.0
+output_mv = 0.3
 h2_percent = 0.4
 separation_db = 30.0
 separation_hf_db = 22.0
