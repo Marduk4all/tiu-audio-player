@@ -1,6 +1,6 @@
 # Konzept: Oberfläche mit Quellen und drei Spalten
 
-Entwurf vom 16. Dez. 2026, noch nicht gebaut.
+Entwurf vom 16. Dez. 2026. Gebaut sind Bauschritt 1 (Spalten und Warteschlange für „Dateien“, M3U) und aus Schritt 3 die Bibliothek nach Tags mit Quellenumschalter und Künstlersuche; noch ohne Radio, Navidrome, ⌘-Tasten, Pfeiltasten in den Spalten und Suche über alle Spalten.
 
 ## Grundidee
 

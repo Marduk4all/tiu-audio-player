@@ -11,14 +11,18 @@ Beim ersten Start sind **Vinyl Stage und Tube Stage an**, und alle drei Presets 
 
 ## 3.2  Aufbau des Fensters
 
-- **Oben, erste Zeile:** in der Mitte die Schalter **„Vinyl Stage: an/aus“**, **„Tube Stage: an/aus“** und **„Bypass“** (beide Strecken zusammen aus, noch einmal drücken stellt den Zustand von vorher wieder her), das „?“ für Hilfetexte, die **CPU-Anzeige**, daneben bei Bedarf die rote Lampe **„LIMIT“** (nur solange der Ausgangs-Limiter eingreift) und rechts der Schalter für das Klang-Panel.
-- **Oben, zweite Zeile:** links „Ordner öffnen …“ und „Datei öffnen …“, rechts das **Gesamt-Preset** (eine Kombination aus Platte und Röhre) mit „Speichern …“.
+- **Titelzeile:** neben dem Namen die Schalter **„Vinyl Stage: an/aus“**, **„Tube Stage: an/aus“** und **„Bypass“** (beide Strecken zusammen aus, noch einmal drücken stellt den Zustand von vorher wieder her), das „?“ für Hilfetexte, die **CPU-Anzeige** und bei Bedarf die rote Lampe **„LIMIT“** (nur solange der Ausgangs-Limiter eingreift); bei schmalem Fenster stehen sie darunter. Rechts Website und Sprache.
+- **Darunter:** links Zurück, Play/Pause, Weiter, die Zeit und der laufende Titel, rechts das **Gesamt-Preset** (eine Kombination aus Platte und Röhre) mit „Speichern …“.
 - **Mitte:** Titelliste (sortiert nach Album, CD-Nummer, Tracknummer; Spalten entfallen bei schmalem Fenster).
 - **Grafikzeile** (folgt der gewählten Strecke, die Höhe lässt sich am Griff darüber ziehen): bei der **Röhre** Kennlinie (Eingang gegen Ausgang, gestrichelt die Referenz ohne Röhre, Pegelspitzen live), Frequenzgang (Kleinsignal) und Oberwellen (H2 bis H9 mit Klirr); bei der **Platte** Frequenzgang der Platte, Abtastverzerrung (H2) über der Plattenposition und Kanaltrennung.
-- **Unten:** Wellenform (die RMS-Form, auf die lauteste Stelle des Titels skaliert, mit dem Titel als Wasserzeichen; Klick oder Ziehen springt), Zurück, Play/Pause, Weiter, Zeit.
+- **Unten:** Wellenform (die RMS-Form, auf die lauteste Stelle des Titels skaliert, mit „Interpret - Titel“ als Wasserzeichen; Klick oder Ziehen springt), darunter links der Schalter für die Grafiken, rechts der für das Klang-Panel, dazwischen bei Bedarf eine Meldung.
 - **Rechts:** das Klang-Panel. Oben der Umschalter **Platte | Röhre**, der die Strecke wählt (türkis = Platte, indigo = Röhre); darunter die Reiter **Klang**, **Feinheiten** und **Hörtest**. Die Grafikzeile folgt der gewählten Strecke. Die Platte ist in [Kapitel 7](07-phono.md) beschrieben.
 
 Tastatur: Leertaste = Play/Pause, Pfeile links/rechts = 5 s springen.
+
+**Spalten und Warteschlange (nach 0.3.0).** Nach „Ordner öffnen“ stehen in der Mitte drei Spalten: Ordner, Unterordner und Titel; „Alle“ fasst zusammen, tiefere Ebenen zählen zum Unterordner. Doppelklick auf einen Titel spielt ab dort und ersetzt die Warteschlange durch die angezeigte Liste. Rechtsklick: abspielen, als Nächstes, anhängen; „Alle anhängen“ nimmt die ganze Liste. Darunter die **Warteschlange**: Klick spielt, Rechtsklick entfernt, „Speichern …“ und „Playlist öffnen …“ für M3U/M3U8. M3U-Dateien lassen sich auch ins Fenster ziehen. Die Warteschlange bleibt nach dem Beenden erhalten.
+
+**Bibliothek (nach 0.3.0).** Über den Spalten wechselt man zwischen **Dateien** und **Bibliothek**; jede merkt sich ihre Auswahl. Bei „Dateien“ steht daneben „Öffnen …“ (Menü: Datei, Ordner, Playlist; eine Datei kommt allein in die Warteschlange, ein Ordner in die Spalten). „Ordner hinzufügen …“ liest die Tags aller Titel darunter; die Spalten sind dann Künstler (Albumkünstler, sonst Künstler), Album und Titel. Neben „Künstler“ sucht ein Feld in den Namen. Beim Start stehen die Spalten wieder dort, wo der zuletzt gespielte Titel liegt, und er ist markiert. „Neu einlesen“ öffnet nur neue und geänderte Dateien, „Entfernen“ nimmt einen Ordner aus der Bibliothek (die Dateien bleiben). Ein gerade nicht erreichbarer Ordner behält seine Einträge. Gemerkt wird die Bibliothek in `library.tsv` neben den Einstellungen.
 
 ## 3.3  Reiter „Klang“
 

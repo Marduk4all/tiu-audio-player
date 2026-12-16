@@ -249,3 +249,7 @@ Später möglich: Röhren-Phonovorstufe aus den vorhandenen Stufen, MC-Übertrag
 **Transistor-Phonovorstufe (16. Dez. 2026):** Vierte Bauart der Vorstufe: zwei Stufen an 24 V mit exponentiellen Kennlinien, RIAA in der Gegenkopplung, Schleife per Newton über den Ausgang gelöst (`phono-dsp/src/preamp.rs`). Presets unverändert. Ungeprüft: Klang im Hörtest.
 
 **Release 0.3.0 (16. Dez. 2026):** Tonarmresonanz und Plattenschlag, Phonovorstufe aus Bauteilen (Röhre passiv oder mit Gegenkopplung, Transistor), MC-Übertrager, Fix der wachsenden Seitenleiste. Konzept für die Oberfläche mit Quellen und drei Spalten: docs/08-konzept-oberflaeche.md (noch nicht gebaut).
+
+**Oberfläche, Schritt 1 (16. Dez. 2026):** Drei Spalten (Ordner, Unterordner, Titel) über der Warteschlange, Unterordner rekursiv im Hintergrund, M3U laden und speichern (`player/src/browse.rs`, `browse_ui.rs`). Damit entfällt die frühere Grenze „keine Playlists, keine Unterordner“. Ungeprüft: Bedienung in der laufenden App.
+
+**Bibliothek nach Tags (16. Dez. 2026):** Quellenumschalter „Dateien | Bibliothek“, Index mit Künstler → Album → Titel (`player/src/index.rs`), gemerkt als `library.tsv` ohne Datenbank; SQLite ist dafür vorerst nicht nötig. Offen: Suche, Genre und Jahr.

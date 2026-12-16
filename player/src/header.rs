@@ -19,8 +19,13 @@ pub struct Images {
     flags: Option<[egui::TextureHandle; 2]>,
 }
 
+/// Platz für die Website und die Flaggen rechts.
+const LINKS_WIDTH: f32 = 230.0;
+
 /// Zeichnet die Kopfzeile; gibt die neu gewählte Sprache zurück, wenn jemand eine Flagge angeklickt hat.
-pub fn header(ui: &mut egui::Ui, images: &mut Images) -> Option<Lang> {
+/// `middle` braucht `width` und steht zwischen Titel und Links; ist das Fenster zu schmal, in einer eigenen Zeile darunter.
+pub fn header(ui: &mut egui::Ui, images: &mut Images, width: f32, middle: impl FnOnce(&mut egui::Ui)) -> Option<Lang> {
+    let mut middle = Some(middle);
     let lang = i18n::get();
     let mut chosen = None;
     egui::Panel::top("header").show(ui, |ui| {
@@ -49,6 +54,13 @@ pub fn header(ui: &mut egui::Ui, images: &mut Images) -> Option<Lang> {
                         "A simulation of an analog hi-fi chain: tube preamp and output stage, output transformer, feedback, power supply, cable and speaker (phono to follow). Every part can be switched off individually.",
                     ));
             });
+            let room = ui.available_width() - LINKS_WIDTH;
+            if room >= width {
+                ui.add_space((room - width) / 2.0);
+                if let Some(middle) = middle.take() {
+                    middle(ui);
+                }
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let flags = images.flags.get_or_insert_with(|| {
                     let opts = egui::TextureOptions::LINEAR;
@@ -69,6 +81,13 @@ pub fn header(ui: &mut egui::Ui, images: &mut Images) -> Option<Lang> {
                 ui.hyperlink_to(RichText::new("Website").color(theme::ACCENT), &url).on_hover_text(&url);
             });
         });
+        if let Some(middle) = middle.take() {
+            // Feste Höhe, sonst wüchse die Zeile mit jedem Bild
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
+                middle(ui);
+            });
+        }
     });
     chosen
 }

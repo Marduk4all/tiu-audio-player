@@ -11,14 +11,18 @@ At the first start **Vinyl Stage and Tube Stage are on**, and all three presets 
 
 ## 3.2  The window
 
-- **Top, first row:** in the middle the switches **Vinyl Stage: on/off**, **Tube Stage: on/off** and **Bypass** (both chains off together; pressing again restores the previous state), the **?** for help texts, the **CPU indicator**, next to it when needed the red **LIMIT** lamp (only while the output limiter works), and on the right the switch for the sound panel.
-- **Top, second row:** on the left *Open folder …* and *Open file …*, on the right the **overall preset** (a combination of record and tube) with *Save …*.
+- **Title row:** next to the name the switches **Vinyl Stage: on/off**, **Tube Stage: on/off** and **Bypass** (both chains off; press again to restore the previous state), the **?** for help texts, the **CPU indicator** and, when needed, the red **LIMIT** lamp (only while the output limiter works); in a narrow window they move below. Website and language on the right.
+- **Below:** on the left back, play/pause, next, the time and the current track, on the right the **overall preset** (a combination of record and tube) with *Save …*.
 - **Middle:** track list (sorted by album, disc number, track number; columns are dropped in a narrow window).
 - **Graph row** (follows the chosen chain; drag the handle above it to change its height): for the **tube** transfer curve (input against output, dashed the reference without tube, level peaks live), frequency response (small signal) and harmonics (H2 to H9 with total distortion); for the **record** its frequency response, tracing distortion (H2) over the record position and channel separation.
-- **Bottom:** waveform (the RMS shape, scaled to the loudest point of the track, with the title as a watermark; click or drag to jump), Back, Play/Pause, Next, time.
+- **Bottom:** waveform (the RMS shape, scaled to the loudest point of the track, with “artist - title” as a watermark; click or drag to jump), below it on the left the switch for the graphs, on the right the one for the sound panel, and a message in between when needed.
 - **Right:** the sound panel. At the top the switch **Vinyl | Tube** that selects the chain (teal = record, indigo = tube); below it the tabs **Sound**, **Details** and **Listening test**. The graph row follows the chosen chain. The record is described in [chapter 7](07-vinyl.md).
 
 Keyboard: space = play/pause, left/right arrows = jump 5 s.
+
+**Columns and queue (after 0.3.0).** After *Open folder* the middle shows three columns: folder, subfolder and tracks; *All* combines them, deeper levels count towards the subfolder. Double-clicking a track plays from there and replaces the queue with the shown list. Right-click: play, play next, add; *Append all* takes the whole list. Below is the **queue**: click plays, right-click removes, *Save …* and *Open playlist …* for M3U/M3U8. M3U files can also be dropped onto the window. The queue survives quitting.
+
+**Library (after 0.3.0).** Above the columns you switch between **Files** and **Library**; each keeps its own selection. With **Files**, *Open …* sits next to them (menu: file, folder, playlist; a file goes into the queue on its own, a folder into the columns). *Add folder …* reads the tags of all tracks below it; the columns are then artist (album artist, else artist), album and tracks. A field next to *Artist* searches the names. On start the columns open where the last played track is, with the track marked. *Rescan* only opens new and changed files, *Remove* takes a folder out of the library (the files stay). A folder that cannot be reached keeps its entries. The library is stored in `library.tsv` next to the settings.
 
 ## 3.3  The Sound tab
 

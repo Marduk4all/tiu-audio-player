@@ -11,10 +11,27 @@ use player::i18n::{self, t};
 use player::tf;
 use phono_dsp::{PhonoFeature, PhonoLevel, PhonoPreamp, StepUp};
 use tube_dsp::{Catalog, Feature, Slot, Tolerance};
+mod browse_ui;
+
+use player::browse;
 use player::library::{is_audio_file, scan_folder, Track};
 use player::presets::{self, Kind as PresetKind, Preset};
 use player::settings::{self, Values};
 use player::waveform::{self, Waveform};
+
+/// Breite der Schalterreihe in der Titelzeile (Platte, Röhre, Bypass, Hilfe, CPU, Limiter).
+const STAGE_BUTTONS_WIDTH: f32 = 640.0;
+
+/// Ab dieser Fensterbreite stehen die Wiedergabeknöpfe in der Zeile des Gesamt-Presets.
+const TRANSPORT_IN_PRESET_ROW: f32 = 800.0;
+
+/// Schrift im Hintergrund der Wellenform: „Interpret - Titel“.
+fn watermark(track: &Track) -> String {
+    match &track.artist {
+        Some(artist) => format!("{artist} - {}", track.display_title()),
+        None => track.display_title().to_string(),
+    }
+}
 
 /// Presets einer Art mit Auswahl und Eingabefeldern zum Speichern.
 #[derive(Default)]
@@ -41,6 +58,10 @@ struct App {
     last_track: Option<usize>,
     scroll_to_last: bool,
     folder: Option<PathBuf>,
+    /// Die drei Spalten über der Warteschlange.
+    browser: Option<browse_ui::Browser>,
+    library: browse_ui::LibraryState,
+    source: browse_ui::SourceKind,
     tracks: Vec<Track>,
     current: Option<usize>,
     failed: HashSet<usize>,
@@ -241,6 +262,9 @@ impl App {
         let mut app = Self {
             engine: Engine::new(catalog),
             folder: None,
+            browser: None,
+            library: Default::default(),
+            source: Default::default(),
             tracks: Vec::new(),
             current: None,
             banks: PresetKind::ALL.map(|k| PresetBank { factory: presets::factory(k), user: presets::load_user(k), ..Default::default() }),
@@ -322,12 +346,8 @@ impl App {
         self.failed.clear();
         match scan_folder(&folder) {
             Ok(tracks) => {
-                self.status = if tracks.is_empty() {
-                    t("Keine Audiodateien im Ordner (MP3, M4A, FLAC, Ogg, WAV, AIFF)", "No audio files in the folder (MP3, M4A, FLAC, Ogg, WAV, AIFF)").into()
-                } else {
-                    // Leer: die Anzahl wird beim Anzeigen in der aktuellen Sprache gebildet
-                    String::new()
-                };
+                // Keine Meldung, wenn hier nichts liegt: die Titel stehen oft in Unterordnern, die Spalten zeigen sie
+                self.status.clear();
                 self.tracks = tracks;
             }
             Err(e) => {
@@ -335,6 +355,8 @@ impl App {
                 self.status = tf!("Ordner nicht lesbar: {e}", "Folder cannot be read: {e}");
             }
         }
+        self.source = browse_ui::SourceKind::Files;
+        self.browser = Some(browse_ui::Browser::files(folder.clone()));
         self.folder = Some(folder);
     }
 
@@ -367,6 +389,9 @@ impl App {
         match (&self.engine, self.current) {
             (Ok(engine), Some(_)) => engine.set_paused(!engine.is_paused()),
             (Ok(_), None) => {
+                if self.tracks.is_empty() {
+                    self.tracks = self.shown_tracks();
+                }
                 let resume = self.last_track.filter(|i| *i < self.tracks.len() && !self.failed.contains(i));
                 if let Some(first) = resume.or_else(|| (0..self.tracks.len()).find(|i| !self.failed.contains(i))) {
                     self.start_track(first);
@@ -540,19 +565,14 @@ fn beside(ui: &mut egui::Ui, height: f32, text: &str, plot: impl FnOnce(&mut egu
 }
 
 impl App {
-    /// Datei oder Ordner öffnen. Bei einer Datei: ihren Ordner laden und die Datei abspielen.
+    /// Datei, Ordner oder Playlist öffnen. Eine Datei kommt allein in die Warteschlange, ein Ordner in die Spalten.
     fn open_path(&mut self, path: &Path) {
-        if path.is_dir() {
+        if browse::is_playlist(path) {
+            self.open_playlist(path);
+        } else if path.is_dir() {
             self.load_folder(path.to_path_buf());
         } else if is_audio_file(path) {
-            if let Some(dir) = path.parent() {
-                if self.folder.as_deref() != Some(dir) {
-                    self.load_folder(dir.to_path_buf());
-                }
-            }
-            if let Some(i) = self.tracks.iter().position(|t| t.path == path) {
-                self.start_track(i);
-            }
+            self.open_file(path);
         } else {
             self.status = tf!("{}: Format wird nicht unterstützt", "{}: format not supported", path.display());
         }
@@ -697,7 +717,7 @@ impl App {
         // Schaltung mit den geladenen Namen neu bauen; Pegel danach, weil sie auf die Vorstufe bezogen sind.
         let tolerance = Tolerance::new(self.tolerance, self.seed).with_age(self.age);
         self.status = match engine.set_circuit(&self.preamp, &self.output, &self.speaker, tolerance) {
-            Ok(()) => tf!("{} + {} an {}", "{} + {} on {}", i18n::name(&self.preamp), i18n::name(&self.output), i18n::name(&self.speaker)),
+            Ok(()) => String::new(),
             Err(e) => e,
         };
         self.pending_circuit = false;
@@ -847,7 +867,8 @@ impl App {
         }
         let bank = &mut self.banks[kind.index()];
         bank.current = Some(p.name.clone());
-        bank.note = tf!("Preset „{}“ geladen", "Preset “{}” loaded", i18n::name(&p.name));
+        // Keine Erfolgsmeldung: die Auswahl zeigt den Namen. Eine ältere Meldung verschwindet.
+        bank.note.clear();
         // Ein Gesamt-Preset ersetzt die Einzelpresets, ein Einzelpreset macht das Gesamt-Preset zur eigenen Einstellung.
         match kind {
             PresetKind::Total => {
@@ -911,6 +932,7 @@ impl App {
         let route = match self.route { Route::Phono => "phono", Route::Tube => "tube" };
         let tab = match self.tab { Tab::Sound => "sound", Tab::Details => "details", Tab::Test => "test" };
         let mut pairs = self.sound_pairs(engine);
+        pairs.push(("source", self.source.key().to_string()));
         pairs.push(("lang", i18n::key(i18n::get()).to_string()));
         pairs.extend([
             ("oversampling", engine.oversampling().to_string()),
@@ -933,10 +955,16 @@ impl App {
             ("preset_phono", self.banks[1].current.clone().unwrap_or_default()),
             ("preset_total", self.banks[2].current.clone().unwrap_or_default()),
             ("folder", self.folder.as_ref().map_or(String::new(), |f| f.to_string_lossy().to_string())),
-            ("last_track", self.last_track.and_then(|i| self.tracks.get(i)).map_or(String::new(), |t| t.path.to_string_lossy().to_string())),
+            // In dieser Sitzung nichts gespielt: die Marke in den Spalten behält den Titel von vorher
+            ("last_track", self.last_track.and_then(|i| self.tracks.get(i)).map(|t| t.path.as_path()).or_else(|| self.column_mark()).map_or(String::new(), |p| p.to_string_lossy().to_string())),
         ]);
         if let Some((size, pos)) = self.window {
             pairs.extend([("win_w", size[0].to_string()), ("win_h", size[1].to_string()), ("win_x", pos[0].to_string()), ("win_y", pos[1].to_string())]);
+        }
+        if let Some(path) = queue_path() {
+            if let Err(e) = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, browse::render_m3u(&self.tracks))) {
+                eprintln!("Warteschlange konnte nicht gespeichert werden: {e}");
+            }
         }
         let text = settings::render(&pairs);
         if let Err(e) = settings::save(&text) {
@@ -957,7 +985,7 @@ impl App {
             engine.set_phono_tolerance(self.tolerance, self.seed);
             let tolerance = Tolerance::new(self.tolerance, self.seed).with_age(self.age);
             self.status = match engine.set_circuit(&self.preamp, &self.output, &self.speaker, tolerance) {
-                Ok(()) => tf!("{} + {} an {}", "{} + {} on {}", i18n::name(&self.preamp), i18n::name(&self.output), i18n::name(&self.speaker)),
+                Ok(()) => String::new(),
                 Err(e) => e,
             };
         }
@@ -992,101 +1020,99 @@ impl App {
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("top").show(ui, |ui| {
             ui.add_space(2.0);
-            let mut toggle_bypass = false;
-            ui.columns(3, |cols| {
-                // Mitte
-                { let w = cols[1].available_width(); cols[1].allocate_ui_with_layout(egui::vec2(w, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add_space(((ui.available_width() - 520.0) / 2.0).max(0.0));
-                    if let Ok(engine) = &self.engine {
-                        let blind = self.abx.is_some();
-                        // Schallplatte steht links von der Röhre, wie im Signalweg.
-                        let phono_on = !engine.phono_bypass();
-                        ui.add_enabled_ui(!blind, |ui| {
-                            let label = if phono_on { t("Vinyl Stage: an", "Vinyl Stage: on") } else { t("Vinyl Stage: aus", "Vinyl Stage: off") };
-                            let text = egui::RichText::new(label).strong().size(15.0);
-                            let button = if phono_on {
-                                egui::Button::new(text.color(egui::Color32::WHITE)).fill(player::theme::TEAL)
-                            } else {
-                                egui::Button::new(text)
-                            };
-                            let tip = t("Ein: Das Signal läuft durch die Phonostrecke (Schallplatte), noch vor dem Röhrenmodell. Aus: unverändert. Während eines Blindtests gesperrt.", "On: the signal runs through the phono chain (vinyl record), ahead of the tube model. Off: unchanged. Locked during a blind test.");
-                            if ui.add_sized([150.0, 26.0], button).on_hover_text(tip).clicked() {
-                                engine.set_phono_bypass(phono_on);
-                            }
-                        });
-                        let on = !engine.tube_bypass();
-                        ui.add_enabled_ui(!blind, |ui| {
-                            let text = egui::RichText::new(if on { t("Tube Stage: an", "Tube Stage: on") } else { t("Tube Stage: aus", "Tube Stage: off") }).strong().size(15.0);
-                            let tip = t("Ein (gedrückt): Das Signal läuft durch das Röhrenmodell. Aus: unverändert (Bypass), zum Vergleichen. Während eines Blindtests gesperrt.", "On (pressed): the signal runs through the tube model. Off: unchanged (bypass), for comparing. Locked during a blind test.");
-                            // Gleiche Farbe wie der Punkt des Röhre-Reiters
-                            let button = if on {
-                                egui::Button::new(text.color(egui::Color32::WHITE)).fill(player::theme::ACCENT)
-                            } else {
-                                egui::Button::new(text)
-                            };
-                            if ui.add_sized([150.0, 26.0], button).on_hover_text(tip).clicked() {
-                                engine.set_tube_bypass(on);
-                            }
-                        });
-                        ui.add_enabled_ui(!blind, |ui| {
-                            let all_off = !phono_on && !on;
-                            let text = egui::RichText::new(t("Bypass", "Bypass")).strong().size(15.0);
-                            let button = if all_off { egui::Button::new(text.color(egui::Color32::WHITE)).fill(player::theme::WARN) } else { egui::Button::new(text) };
-                            let tip = t("Schaltet Platte und Röhre zusammen aus: das Signal bleibt unverändert, zum Vergleichen mit dem Original. Noch einmal drücken stellt den Zustand von vorher wieder her. Während eines Blindtests gesperrt.", "Switches record and tube off together: the signal stays unchanged, for comparing with the original. Press again to restore the previous state. Locked during a blind test.");
-                            if ui.add_sized([80.0, 26.0], button).on_hover_text(tip).clicked() {
-                                toggle_bypass = true;
-                            }
-                        });
-                    }
-                    let help = ui.add_sized([26.0, 24.0], egui::Button::new(egui::RichText::new("?").strong()).selected(self.show_help));
-                    if help.on_hover_text(t("Hilfe- und Beschreibungstexte ein- oder ausblenden", "Show or hide help and description texts")).clicked() {
-                        self.show_help = !self.show_help;
-                    }
-                    if let Ok(engine) = &self.engine {
-                        let (text, load) = match engine.cpu_load_percent() {
-                            Some(p) => (format!("CPU {:.0} %", p), p),
-                            None => ("CPU – %".to_string(), 0.0),
-                        };
-                        let color = if load >= 80.0 { player::theme::ERROR } else if load >= 50.0 { player::theme::WARN } else { ui.visuals().weak_text_color() };
-                        ui.add_sized([70.0, 24.0], egui::Label::new(egui::RichText::new(text).color(color).monospace()))
-                            .on_hover_text(
-                                t("Rechenlast des Röhrenklangs\n\
-                                 Gemessen wird, wie viel Zeit das Röhrenmodell braucht, um die Musik zu berechnen, im Verhältnis zur Dauer der Musik. Bezogen auf einen einzelnen Prozessorkern: 33 % heißt, ein Drittel der verfügbaren Zeit ist belegt.\n\
-                                 Wichtig ist nur: Über 100 % kommt die Berechnung nicht mehr hinterher, dann knackt oder stockt der Ton. Bis etwa 80 % ist alles sicher (grau, ab 50 % orange, ab 80 % rot).\n\
-                                 Die Aktivitätsanzeige des Computers nennt andere Zahlen: Sie zeigt den ganzen Player samt Oberfläche, und die Gesamtauslastung ist ein Mittel über alle Kerne.\n\
-                                 Mehr Last verursachen: Gegentakt-Endstufe, starke Gegenkopplung, zwei Vorstufen und das 8-fache Oversampling (Feinheiten, Rechengenauigkeit). „CPU – %“: gerade keine Wiedergabe.",
-                                 "Computing load of the tube sound\n\
-                                 This measures how much time the tube model needs to compute the music, relative to the length of the music. Relative to a single processor core: 33 % means a third of the available time is used.\n\
-                                 All that matters: above 100 % the computation can no longer keep up and the sound crackles or stutters. Up to about 80 % everything is safe (grey, orange from 50 %, red from 80 %).\n\
-                                 The computer's activity monitor shows other numbers: it shows the whole player including its window, and the total load is an average over all cores.\n\
-                                 More load comes from: push-pull output stage, strong feedback, two preamp stages and 8× oversampling (Details, Calculation accuracy). “CPU – %”: nothing playing right now.")
-                            );
-                        // Warnlampe des Ausgangs-Limiters: leuchtet rot, solange er eingreift (und 1,5 s danach).
-                        // Unsichtbar, solange er nicht arbeitet (der Platz bleibt frei, damit nichts springt).
-                        match engine.limiter_active(1500).filter(|_| engine.out_limiter()) {
-                            Some(db) => {
-                                let tip = tf!("Warnung: Der Ausgangs-Limiter greift ein (bis zu {db:.1} dB Absenkung). Ohne ihn ginge das Signal über die digitale Vollaussteuerung hinaus und würde verzerren. Pegel senken (Aussteuerung, Pegelsteller, Ausgangsreserve) oder die Lautstärke der Quelle prüfen.", "Warning: the output limiter is working (up to {db:.1} dB of reduction). Without it the signal would go past digital full scale and distort. Lower the level (drive, level control, output headroom) or check the source level.");
-                                ui.add_sized([110.0, 24.0], egui::Button::new(egui::RichText::new(format!("LIMIT {:.1} dB", db)).color(egui::Color32::WHITE).monospace().size(12.0)).fill(player::theme::ERROR).sense(egui::Sense::hover()))
-                                    .on_hover_text(tip);
-                            }
-                            None => { ui.add_space(110.0 + ui.spacing().item_spacing.x); }
-                        }
-                    }
-                }); }
-                // Rechts
-                { let w = cols[2].available_width(); cols[2].allocate_ui_with_layout(egui::vec2(w, 26.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let label = if self.show_side { t("Klang-Panel ausblenden", "Hide sound panel") } else { t("Klang-Panel einblenden", "Show sound panel") };
-                    if ui.selectable_label(self.show_side, label).on_hover_text(t("Röhren, Regler und Hörtest", "Tubes, controls and listening test")).clicked() {
-                        self.show_side = !self.show_side;
-                    }
-                }); }
-            });
-            if toggle_bypass {
-                self.toggle_all_bypass();
+            let narrow = ui.ctx().content_rect().width() < TRANSPORT_IN_PRESET_ROW;
+            self.total_row(ui, !narrow);
+            if narrow {
+                ui.horizontal(|ui| {
+                    self.transport_buttons(ui);
+                    self.now_playing(ui);
+                });
             }
-            self.total_row(ui);
             ui.add_space(2.0);
         });
+    }
+
+    /// In der Titelzeile: Platte, Röhre, Bypass, Hilfe, Rechenlast und Limiter-Lampe.
+    fn stage_buttons(&mut self, ui: &mut egui::Ui) {
+        let mut toggle_bypass = false;
+        if let Ok(engine) = &self.engine {
+            let blind = self.abx.is_some();
+            // Schallplatte steht links von der Röhre, wie im Signalweg.
+            let phono_on = !engine.phono_bypass();
+            ui.add_enabled_ui(!blind, |ui| {
+                let label = if phono_on { t("Vinyl Stage: an", "Vinyl Stage: on") } else { t("Vinyl Stage: aus", "Vinyl Stage: off") };
+                let text = egui::RichText::new(label).strong().size(15.0);
+                let button = if phono_on {
+                    egui::Button::new(text.color(egui::Color32::WHITE)).fill(player::theme::TEAL)
+                } else {
+                    egui::Button::new(text)
+                };
+                let tip = t("Ein: Das Signal läuft durch die Phonostrecke (Schallplatte), noch vor dem Röhrenmodell. Aus: unverändert. Während eines Blindtests gesperrt.", "On: the signal runs through the phono chain (vinyl record), ahead of the tube model. Off: unchanged. Locked during a blind test.");
+                if ui.add_sized([150.0, 26.0], button).on_hover_text(tip).clicked() {
+                    engine.set_phono_bypass(phono_on);
+                }
+            });
+            let on = !engine.tube_bypass();
+            ui.add_enabled_ui(!blind, |ui| {
+                let text = egui::RichText::new(if on { t("Tube Stage: an", "Tube Stage: on") } else { t("Tube Stage: aus", "Tube Stage: off") }).strong().size(15.0);
+                let tip = t("Ein (gedrückt): Das Signal läuft durch das Röhrenmodell. Aus: unverändert (Bypass), zum Vergleichen. Während eines Blindtests gesperrt.", "On (pressed): the signal runs through the tube model. Off: unchanged (bypass), for comparing. Locked during a blind test.");
+                // Gleiche Farbe wie der Punkt des Röhre-Reiters
+                let button = if on {
+                    egui::Button::new(text.color(egui::Color32::WHITE)).fill(player::theme::ACCENT)
+                } else {
+                    egui::Button::new(text)
+                };
+                if ui.add_sized([150.0, 26.0], button).on_hover_text(tip).clicked() {
+                    engine.set_tube_bypass(on);
+                }
+            });
+            ui.add_enabled_ui(!blind, |ui| {
+                let all_off = !phono_on && !on;
+                let text = egui::RichText::new(t("Bypass", "Bypass")).strong().size(15.0);
+                let button = if all_off { egui::Button::new(text.color(egui::Color32::WHITE)).fill(player::theme::WARN) } else { egui::Button::new(text) };
+                let tip = t("Schaltet Platte und Röhre zusammen aus: das Signal bleibt unverändert, zum Vergleichen mit dem Original. Noch einmal drücken stellt den Zustand von vorher wieder her. Während eines Blindtests gesperrt.", "Switches record and tube off together: the signal stays unchanged, for comparing with the original. Press again to restore the previous state. Locked during a blind test.");
+                if ui.add_sized([80.0, 26.0], button).on_hover_text(tip).clicked() {
+                    toggle_bypass = true;
+                }
+            });
+        }
+        let help = ui.add_sized([26.0, 24.0], egui::Button::new(egui::RichText::new("?").strong()).selected(self.show_help));
+        if help.on_hover_text(t("Hilfe- und Beschreibungstexte ein- oder ausblenden", "Show or hide help and description texts")).clicked() {
+            self.show_help = !self.show_help;
+        }
+        if let Ok(engine) = &self.engine {
+            let (text, load) = match engine.cpu_load_percent() {
+                Some(p) => (format!("CPU {:.0} %", p), p),
+                None => ("CPU – %".to_string(), 0.0),
+            };
+            let color = if load >= 80.0 { player::theme::ERROR } else if load >= 50.0 { player::theme::WARN } else { ui.visuals().weak_text_color() };
+            ui.add_sized([70.0, 24.0], egui::Label::new(egui::RichText::new(text).color(color).monospace()))
+                .on_hover_text(
+                    t("Rechenlast des Röhrenklangs\n\
+                     Gemessen wird, wie viel Zeit das Röhrenmodell braucht, um die Musik zu berechnen, im Verhältnis zur Dauer der Musik. Bezogen auf einen einzelnen Prozessorkern: 33 % heißt, ein Drittel der verfügbaren Zeit ist belegt.\n\
+                     Wichtig ist nur: Über 100 % kommt die Berechnung nicht mehr hinterher, dann knackt oder stockt der Ton. Bis etwa 80 % ist alles sicher (grau, ab 50 % orange, ab 80 % rot).\n\
+                     Die Aktivitätsanzeige des Computers nennt andere Zahlen: Sie zeigt den ganzen Player samt Oberfläche, und die Gesamtauslastung ist ein Mittel über alle Kerne.\n\
+                     Mehr Last verursachen: Gegentakt-Endstufe, starke Gegenkopplung, zwei Vorstufen und das 8-fache Oversampling (Feinheiten, Rechengenauigkeit). „CPU – %“: gerade keine Wiedergabe.",
+                     "Computing load of the tube sound\n\
+                     This measures how much time the tube model needs to compute the music, relative to the length of the music. Relative to a single processor core: 33 % means a third of the available time is used.\n\
+                     All that matters: above 100 % the computation can no longer keep up and the sound crackles or stutters. Up to about 80 % everything is safe (grey, orange from 50 %, red from 80 %).\n\
+                     The computer's activity monitor shows other numbers: it shows the whole player including its window, and the total load is an average over all cores.\n\
+                     More load comes from: push-pull output stage, strong feedback, two preamp stages and 8× oversampling (Details, Calculation accuracy). “CPU – %”: nothing playing right now.")
+                );
+            // Warnlampe des Ausgangs-Limiters: leuchtet rot, solange er eingreift (und 1,5 s danach).
+            // Unsichtbar, solange er nicht arbeitet (der Platz bleibt frei, damit nichts springt).
+            match engine.limiter_active(1500).filter(|_| engine.out_limiter()) {
+                Some(db) => {
+                    let tip = tf!("Warnung: Der Ausgangs-Limiter greift ein (bis zu {db:.1} dB Absenkung). Ohne ihn ginge das Signal über die digitale Vollaussteuerung hinaus und würde verzerren. Pegel senken (Aussteuerung, Pegelsteller, Ausgangsreserve) oder die Lautstärke der Quelle prüfen.", "Warning: the output limiter is working (up to {db:.1} dB of reduction). Without it the signal would go past digital full scale and distort. Lower the level (drive, level control, output headroom) or check the source level.");
+                    ui.add_sized([110.0, 24.0], egui::Button::new(egui::RichText::new(format!("LIMIT {:.1} dB", db)).color(egui::Color32::WHITE).monospace().size(12.0)).fill(player::theme::ERROR).sense(egui::Sense::hover()))
+                        .on_hover_text(tip);
+                }
+                None => { ui.add_space(110.0 + ui.spacing().item_spacing.x); }
+            }
+        }
+        if toggle_bypass {
+            self.toggle_all_bypass();
+        }
     }
 
     /// Gesamt-Bypass: Platte und Röhre zusammen aus; noch einmal stellt den Zustand von vorher wieder her.
@@ -1105,7 +1131,7 @@ impl App {
     }
 
     /// Zweite Zeile oben: Gesamt-Preset (Platte und Röhre zusammen) und Bypass für beide Strecken.
-    fn total_row(&mut self, ui: &mut egui::Ui) {
+    fn total_row(&mut self, ui: &mut egui::Ui, with_transport: bool) {
         if self.engine.is_err() {
             return;
         }
@@ -1127,16 +1153,6 @@ impl App {
         let room = ui.ctx().content_rect().right() - ui.cursor().left() - 8.0;
         let row = egui::vec2(ui.available_width().min(room).max(200.0), 24.0);
         ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            if ui.button(t("Ordner öffnen …", "Open folder …")).on_hover_text(t("Einen Ordner mit Musik laden (oder einfach ins Fenster ziehen)", "Load a folder of music (or just drop it onto the window)")).clicked() {
-                if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-                    self.load_folder(folder);
-                }
-            }
-            if ui.button(t("Datei öffnen …", "Open file …")).on_hover_text(t("Eine einzelne Datei abspielen", "Play a single file")).clicked() {
-                if let Some(file) = rfd::FileDialog::new().add_filter("Audio", player::library::EXTENSIONS).pick_file() {
-                    self.open_path(&file);
-                }
-            }
             if !self.banks[2].note.is_empty() {
                 ui.weak(self.banks[2].note.clone());
             }
@@ -1183,6 +1199,14 @@ impl App {
                     }
                 });
                 ui.label(t("Gesamt-Preset", "Overall preset")).on_hover_text(t("Eine Kombination aus Platte und Röhre. Die Einzelpresets stehen im Reiter Klang der jeweiligen Strecke.", "A combination of record and tube. The individual presets are in the Sound tab of each chain."));
+                if with_transport {
+                    ui.separator();
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        self.transport_buttons(ui);
+                        ui.separator();
+                        self.now_playing(ui);
+                    });
+                }
             });
         });
         if let Some(n) = load {
@@ -1196,7 +1220,48 @@ impl App {
         }
     }
 
-    /// Unten: Wellenform mit Position, Steuerung, Status.
+    /// Zurück, Play/Pause, Weiter und die Zeit (oben, in der Zeile des Gesamt-Presets).
+    fn transport_buttons(&mut self, ui: &mut egui::Ui) {
+        let has_tracks = !self.tracks.is_empty() || !self.shown_tracks().is_empty();
+        ui.add_enabled_ui(has_tracks, |ui| {
+            if ui.add_sized([64.0, 24.0], egui::Button::new(t("Zurück", "Back"))).on_hover_text(t("Vorheriger Titel", "Previous track")).clicked() {
+                self.prev();
+            }
+            let paused = self.engine.as_ref().is_ok_and(|e| e.is_paused());
+            let playing = self.current.is_some() && !paused;
+            let label = if playing { "Pause" } else { "Play" };
+            if ui.add_sized([72.0, 24.0], egui::Button::new(egui::RichText::new(label).strong())).on_hover_text(t("Leertaste", "Space bar")).clicked() {
+                self.play_pause();
+            }
+            if ui.add_sized([64.0, 24.0], egui::Button::new(t("Weiter", "Next"))).on_hover_text(t("Nächster Titel", "Next track")).clicked() {
+                self.next();
+            }
+        });
+        let duration = self.duration();
+        let shown = self.drag.unwrap_or_else(|| self.position());
+        ui.monospace(format!("{} / {}", waveform::format_time(shown), if duration > 0.0 { waveform::format_time(duration) } else { "--:--".into() }));
+    }
+
+    /// Was gerade läuft (oben, hinter den Wiedergabeknöpfen); lange Angaben werden gekürzt.
+    fn now_playing(&self, ui: &mut egui::Ui) {
+        if self.abx.is_some() {
+            ui.weak(t("Blindtest läuft", "Blind test running"));
+        }
+        match self.current.and_then(|i| self.tracks.get(i)) {
+            Some(track) => {
+                let text = match &track.artist {
+                    Some(a) => format!("{}  –  {a}", track.display_title()),
+                    None => track.display_title().to_string(),
+                };
+                ui.add(egui::Label::new(egui::RichText::new(text).strong()).truncate());
+            }
+            None => {
+                ui.weak(t("Kein Titel läuft", "Nothing playing"));
+            }
+        }
+    }
+
+    /// Unten: Wellenform mit Position und Status.
     fn transport_bar(&mut self, ui: &mut egui::Ui) {
         let limit = ui.ctx().content_rect().height() * 0.4;
         egui::Panel::bottom("transport").show(ui, |ui| {
@@ -1205,58 +1270,26 @@ impl App {
             let position = self.position();
             let size = egui::vec2(ui.available_width(), self.wave_h);
             let mut drag = self.drag;
-            let title = self.current.and_then(|i| self.tracks.get(i)).map(|t| t.display_title().to_string());
+            let title = self.current.and_then(|i| self.tracks.get(i)).map(watermark);
             let jump = waveform::seek_bar(ui, size, self.waveform.as_ref(), duration, position, &mut drag, title.as_deref());
             self.drag = drag;
             if let Some(secs) = jump {
                 self.seek_to(secs);
             }
             ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                let has_tracks = !self.tracks.is_empty();
-                ui.add_enabled_ui(has_tracks, |ui| {
-                    if ui.add_sized([70.0, 28.0], egui::Button::new(t("Zurück", "Back"))).on_hover_text(t("Vorheriger Titel", "Previous track")).clicked() {
-                        self.prev();
-                    }
-                    let paused = self.engine.as_ref().is_ok_and(|e| e.is_paused());
-                    let playing = self.current.is_some() && !paused;
-                    let label = if playing { "Pause" } else { "Play" };
-                    if ui.add_sized([80.0, 28.0], egui::Button::new(egui::RichText::new(label).strong())).on_hover_text(t("Leertaste", "Space bar")).clicked() {
-                        self.play_pause();
-                    }
-                    if ui.add_sized([70.0, 28.0], egui::Button::new(t("Weiter", "Next"))).on_hover_text(t("Nächster Titel", "Next track")).clicked() {
-                        self.next();
-                    }
-                });
-                let shown = self.drag.unwrap_or(position);
-                ui.monospace(format!("{} / {}", waveform::format_time(shown), if duration > 0.0 { waveform::format_time(duration) } else { "--:--".into() }));
-                ui.separator();
-                if self.abx.is_some() {
-                    ui.weak(t("Blindtest läuft", "Blind test running"));
-                }
-                match self.current {
-                    Some(i) => {
-                        let t = &self.tracks[i];
-                        let text = match &t.artist {
-                            Some(a) => format!("{}  –  {a}", t.display_title()),
-                            None => t.display_title().to_string(),
-                        };
-                        ui.add(egui::Label::new(egui::RichText::new(text).strong()).truncate());
-                    }
-                    None => {
-                        ui.weak(t("Kein Titel läuft", "Nothing playing"));
-                    }
-                }
-            });
+            // Links die Grafiken, rechts das Klang-Panel, dazwischen Meldungen (Fehler, Ende der Liste)
             ui.horizontal(|ui| {
+                let label = if self.show_graphs { t("Grafiken ausblenden", "Hide graphs") } else { t("Grafiken einblenden", "Show graphs") };
+                if ui.selectable_label(self.show_graphs, label).on_hover_text(t("Kennlinie, Frequenzgang und Oberwellen", "Transfer curve, frequency response and harmonics")).clicked() {
+                    self.show_graphs = !self.show_graphs;
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let label = if self.show_graphs { t("Grafiken ausblenden", "Hide graphs") } else { t("Grafiken einblenden", "Show graphs") };
-                    if ui.selectable_label(self.show_graphs, label).on_hover_text(t("Kennlinie, Frequenzgang und Oberwellen", "Transfer curve, frequency response and harmonics")).clicked() {
-                        self.show_graphs = !self.show_graphs;
+                    let label = if self.show_side { t("Klang-Panel ausblenden", "Hide sound panel") } else { t("Klang-Panel einblenden", "Show sound panel") };
+                    if ui.selectable_label(self.show_side, label).on_hover_text(t("Röhren, Regler und Hörtest", "Tubes, controls and listening test")).clicked() {
+                        self.show_side = !self.show_side;
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let status = if self.status.is_empty() && !self.tracks.is_empty() { tf!("{} Titel", "{} tracks", self.tracks.len()) } else { self.status.clone() };
-                        ui.add(egui::Label::new(egui::RichText::new(status).weak().small()).truncate());
+                        ui.add(egui::Label::new(egui::RichText::new(&self.status).weak().small()).truncate());
                     });
                 });
             });
@@ -1365,8 +1398,12 @@ impl App {
 
     /// Mitte: Titelliste, oder beim ersten Start eine kurze Anleitung.
     fn central(&mut self, ui: &mut egui::Ui) {
+        let reading = self.browser.as_mut().is_some_and(|b| b.poll());
+        if self.library.poll() || reading {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        }
         egui::CentralPanel::default().show(ui, |ui| {
-            if self.tracks.is_empty() {
+            if self.tracks.is_empty() && self.browser.is_none() && self.source == browse_ui::SourceKind::Files && self.library.index.roots.is_empty() {
                 ui.vertical_centered(|ui| {
                     ui.add_space((ui.available_height() * 0.18).min(80.0));
                     ui.heading("TIU Audio Player");
@@ -1376,6 +1413,15 @@ impl App {
                     if ui.add_sized([240.0, 36.0], egui::Button::new(egui::RichText::new(t("Ordner mit Musik öffnen …", "Open a music folder …")).strong())).clicked() {
                         if let Some(folder) = rfd::FileDialog::new().pick_folder() {
                             self.load_folder(folder);
+                        }
+                    }
+                    ui.add_space(4.0);
+                    self.open_menu(ui);
+                    ui.add_space(4.0);
+                    if ui.add_sized([240.0, 28.0], egui::Button::new(t("Bibliothek anlegen …", "Create a library …"))).clicked() {
+                        if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                            self.source = browse_ui::SourceKind::Library;
+                            self.library.add_folder(folder);
                         }
                     }
                     ui.add_space(4.0);
@@ -1394,6 +1440,40 @@ impl App {
                 });
                 return;
             }
+            let mut action = None;
+            let height = ui.available_height();
+            egui::Panel::bottom("queue").resizable(true).default_size(height * 0.4).size_range(80.0..=(height * 0.75).max(100.0)).show(ui, |ui| {
+                action = self.queue_list(ui);
+            });
+            egui::CentralPanel::default().show(ui, |ui| {
+                if let Some(a) = self.browser_columns(ui) {
+                    action = Some(a);
+                }
+            });
+            if let Some(a) = action {
+                self.run_action(a);
+            }
+        });
+    }
+
+    /// Unten: die Warteschlange, also die Titel, die nacheinander gespielt werden.
+    fn queue_list(&mut self, ui: &mut egui::Ui) -> Option<browse_ui::Action> {
+            use browse_ui::Action;
+            let mut action = None;
+            ui.horizontal(|ui| {
+                ui.strong(t("Warteschlange", "Queue"));
+                if ui.small_button(t("Playlist öffnen …", "Open playlist …")).clicked() {
+                    action = Some(Action::Open);
+                }
+                ui.add_enabled_ui(!self.tracks.is_empty(), |ui| {
+                    if ui.small_button(t("Speichern …", "Save …")).on_hover_text(t("Als M3U-Playlist speichern", "Save as an M3U playlist")).clicked() {
+                        action = Some(Action::Save);
+                    }
+                    if ui.small_button(t("Leeren", "Clear")).clicked() {
+                        action = Some(Action::Clear);
+                    }
+                });
+            });
             let wide = ui.available_width() > 560.0;
             let mid = ui.available_width() > 400.0;
             let mut start = None;
@@ -1409,11 +1489,11 @@ impl App {
                     }
                     ui.strong(t("Dauer", "Length"));
                     ui.end_row();
-                    for (i, t) in self.tracks.iter().enumerate() {
+                    for (i, track) in self.tracks.iter().enumerate() {
                         let broken = self.failed.contains(&i);
                         let current = self.current == Some(i) || (self.current.is_none() && self.last_track == Some(i));
-                        ui.label(t.track.map(|n| n.to_string()).unwrap_or_default());
-                        let title = if broken { tf!("[defekt] {}", "[broken] {}", t.display_title()) } else { t.display_title().to_string() };
+                        ui.label(track.track.map(|n| n.to_string()).unwrap_or_default());
+                        let title = if broken { tf!("[defekt] {}", "[broken] {}", track.display_title()) } else { track.display_title().to_string() };
                         let row = ui.selectable_label(current, title);
                         if self.scroll_to_last && self.last_track == Some(i) {
                             row.scroll_to_me(Some(egui::Align::Center));
@@ -1422,13 +1502,18 @@ impl App {
                         if row.clicked() && !broken {
                             start = Some(i);
                         }
+                        row.context_menu(|ui| {
+                            if ui.button(t("Aus der Warteschlange entfernen", "Remove from queue")).clicked() {
+                                action = Some(Action::Remove(i));
+                            }
+                        });
                         if mid {
-                            ui.label(t.artist.as_deref().unwrap_or(""));
+                            ui.label(track.artist.as_deref().unwrap_or(""));
                         }
                         if wide {
-                            ui.label(t.album.as_deref().unwrap_or(""));
+                            ui.label(track.album.as_deref().unwrap_or(""));
                         }
-                        ui.label(t.duration_s.map(waveform::format_time).unwrap_or_default());
+                        ui.label(track.duration_s.map(waveform::format_time).unwrap_or_default());
                         ui.end_row();
                     }
                 });
@@ -1436,7 +1521,7 @@ impl App {
             if let Some(i) = start {
                 self.start_track(i);
             }
-        });
+            action
     }
 
     /// Rechts: Klang in drei Reitern.
@@ -2500,9 +2585,11 @@ impl eframe::App for App {
         // Ohne Hilfe auch keine Hinweise beim Überfahren.
         let delay = if self.show_help { 0.5 } else { 1.0e9 };
         ui.ctx().global_style_mut(|st| st.interaction.tooltip_delay = delay);
-        if let Some(lang) = player::header::header(ui, &mut self.header_images) {
+        let mut images = std::mem::take(&mut self.header_images);
+        if let Some(lang) = player::header::header(ui, &mut images, STAGE_BUTTONS_WIDTH, |ui| self.stage_buttons(ui)) {
             i18n::set(lang);
         }
+        self.header_images = images;
         self.top_bar(ui);
         self.transport_bar(ui);
         self.graph_panel(ui);
@@ -2511,6 +2598,11 @@ impl eframe::App for App {
         self.central(ui);
         self.apply_pending();
     }
+}
+
+/// Datei, in der die Warteschlange zwischen zwei Programmläufen liegt.
+fn queue_path() -> Option<PathBuf> {
+    settings::default_path().and_then(|p| p.parent().map(|d| d.join("queue.m3u")))
 }
 
 /// Zufallsstartwert aus der Uhr (jeder Test eine neue Reihe).
@@ -2567,12 +2659,28 @@ fn main() -> eframe::Result {
             cc.egui_ctx.set_visuals_of(egui::Theme::Light, player::theme::visuals());
             let mut app = App::new(None);
             app.apply_settings(&saved);
+            if let Some(file) = settings::default_path().and_then(|p| p.parent().map(|d| d.join("library.tsv"))) {
+                app.library.load(file);
+            }
             if let Some(path) = arg {
                 app.open_path(&path);
-            } else if let Some(folder) = saved.text("folder").map(PathBuf::from).filter(|f| f.is_dir()) {
+            } else {
                 // Zuletzt geöffneten Ordner wieder laden (fehlt er, bleibt die Willkommensseite)
-                app.load_folder(folder);
+                if let Some(folder) = saved.text("folder").map(PathBuf::from).filter(|f| f.is_dir()) {
+                    app.load_folder(folder);
+                }
+                // Die Warteschlange vom letzten Mal ersetzt die Titel des Ordners; es gibt sie auch ohne Ordner (Bibliothek)
+                if let Some(queue) = queue_path().and_then(|p| browse::load_m3u(&p).ok()).filter(|q| !q.is_empty()) {
+                    app.tracks = queue;
+                }
                 app.restore_last_track(saved.text("last_track"));
+            }
+            // Zuletzt gewählte Quelle (nach dem Ordner, der auf „Dateien“ stellt)
+            if let Some(source) = saved.text("source").and_then(browse_ui::SourceKind::from_key) {
+                app.source = source;
+            }
+            if let Some(last) = saved.text("last_track") {
+                app.reveal_in_columns(Path::new(last));
             }
             Ok(Box::new(app))
         }),
@@ -2605,10 +2713,33 @@ mod tests {
             tops.push(top);
             bottoms.push(bottom);
         }
-        // Zwei Zeilen (Schalter, Gesamt-Preset) mit Audiogerät, ohne eine weniger
+        // Eine Zeile (Gesamt-Preset) mit Audiogerät, ohne eine weniger
         assert!(tops[0] > 10.0 && tops[0] < 90.0, "obere Zeile {:?}", tops);
         assert!(tops[1..].iter().all(|t| (t - tops[3]).abs() < 0.5), "obere Zeile wächst: {tops:?}");
         assert!(bottoms[1..].iter().all(|b| (b - bottoms[3]).abs() < 0.5), "untere Leisten wachsen: {bottoms:?}");
+    }
+
+    /// Die Schalter stehen bei breitem Fenster in der Titelzeile, sonst darunter; die Kopfzeile wächst nicht.
+    #[test]
+    fn stage_buttons_share_the_title_row_when_there_is_room() {
+        let height = |width: f32| {
+            let ctx = egui::Context::default();
+            let mut app = App::new(None);
+            let mut tops = Vec::new();
+            for _ in 0..6 {
+                let mut input = egui::RawInput::default();
+                input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 700.0)));
+                ctx.run_ui(input, |ui| {
+                    let mut images = Default::default();
+                    player::header::header(ui, &mut images, STAGE_BUTTONS_WIDTH, |ui| app.stage_buttons(ui));
+                    tops.push(ui.available_rect_before_wrap().top());
+                });
+            }
+            assert!((tops[5] - tops[3]).abs() < 0.5, "{width}: {tops:?}");
+            tops[5]
+        };
+        let (wide, narrow) = (height(1920.0), height(700.0));
+        assert!(wide < 70.0 && narrow > wide + 20.0, "breit {wide}, schmal {narrow}");
     }
 
     /// Der Klangbereich rechts darf beim Wechsel der Strecke und über viele Bilder nicht breiter werden.
@@ -2855,7 +2986,7 @@ mod tests {
             let text = app.banks[0].factory.iter().find(|p| p.name == name).unwrap().text.clone();
             let v = Values::parse(&text);
             let Ok(engine) = &app.engine else { return };
-            assert!(!app.status.is_empty() && !app.status.contains("Unbekannt"), "{name}: {}", app.status);
+            assert!(app.status.is_empty(), "{name}: {}", app.status);
             assert_eq!(app.preamp, v.text("preamp").unwrap(), "{name}");
             assert_eq!(app.output, v.text("output").unwrap(), "{name}");
             assert_eq!(app.speaker, v.text("speaker").unwrap(), "{name}");
