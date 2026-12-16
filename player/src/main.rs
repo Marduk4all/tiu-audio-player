@@ -487,8 +487,13 @@ fn hint(ui: &mut egui::Ui, text: &str) {
 
 /// Regler über die ganze Breite des Panels, Wert rechts daneben.
 fn wide_slider<'a>(ui: &mut egui::Ui, slider: egui::Slider<'a>) -> egui::Response {
+    slider_with_room(ui, slider, 80.0)
+}
+
+/// Wie `wide_slider`, mit eigenem Platz für den Wert. Reicht der nicht (lange Einheit), wächst das Panel mit jedem Bild.
+fn slider_with_room<'a>(ui: &mut egui::Ui, slider: egui::Slider<'a>, room: f32) -> egui::Response {
     ui.scope(|ui| {
-        ui.spacing_mut().slider_width = (ui.available_width() - 80.0).max(80.0);
+        ui.spacing_mut().slider_width = (ui.available_width() - room).max(80.0);
         ui.add(slider)
     })
     .inner
@@ -1569,7 +1574,8 @@ impl App {
                 PhonoLevel::ArmMassG => slider.suffix(" g").fixed_decimals(0),
                 PhonoLevel::Compliance => slider.suffix(" µm/mN").fixed_decimals(0),
             };
-            if wide_slider(ui, slider).on_hover_text(tip).changed() {
+            let room = if level == PhonoLevel::Compliance { 120.0 } else { 80.0 };
+            if slider_with_room(ui, slider, room).on_hover_text(tip).changed() {
                 engine.set_phono_level(level, v);
             }
         });
@@ -2467,6 +2473,43 @@ mod tests {
         assert!(tops[0] > 10.0 && tops[0] < 90.0, "obere Zeile {:?}", tops);
         assert!(tops[1..].iter().all(|t| (t - tops[3]).abs() < 0.5), "obere Zeile wächst: {tops:?}");
         assert!(bottoms[1..].iter().all(|b| (b - bottoms[3]).abs() < 0.5), "untere Leisten wachsen: {bottoms:?}");
+    }
+
+    /// Der Klangbereich rechts darf beim Wechsel der Strecke und über viele Bilder nicht breiter werden.
+    #[test]
+    fn side_panel_keeps_its_width_on_every_route_and_tab() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(None);
+        if app.engine.is_err() {
+            return;
+        }
+        let mut frame = 0;
+        let mut seen = Vec::new();
+        for lang in [i18n::Lang::De, i18n::Lang::En] {
+            i18n::set(lang);
+            for tab in [Tab::Sound, Tab::Details, Tab::Test] {
+                for route in [Route::Tube, Route::Phono, Route::Tube] {
+                    app.tab = tab;
+                    app.route = route;
+                    let mut widths = Vec::new();
+                    for _ in 0..8 {
+                        let mut input = egui::RawInput::default();
+                        input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 800.0)));
+                        input.time = Some(frame as f64 * 0.033);
+                        frame += 1;
+                        let mut width = 0.0;
+                        ctx.run_ui(input, |ui| {
+                            app.side_panel(ui);
+                            width = 1400.0 - ui.available_rect_before_wrap().right();
+                        });
+                        widths.push(width.round());
+                    }
+                    seen.push((tab == Tab::Sound, tab == Tab::Details, route == Route::Phono, widths));
+                }
+            }
+        }
+        let first = seen[0].3[7];
+        assert!(seen.iter().all(|s| s.3.iter().all(|w| (w - first).abs() < 1.5)), "Breite ändert sich: {seen:#?}");
     }
 
     #[test]
