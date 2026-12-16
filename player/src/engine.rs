@@ -62,7 +62,7 @@ struct Shared {
     phono_pos: AtomicU32,
     phono_limiter: AtomicU32,
     phono_bass: AtomicU32,
-    phono_levels: [AtomicU32; 4],
+    phono_levels: [AtomicU32; PhonoLevel::COUNT],
     /// Bitmaske der eingeschalteten Phono-Eigenschaften (`PhonoFeature::index`).
     phono_features: AtomicU32,
     /// Bauteilstreuung (0 bis 1, f32-Bits) und Startwert der Zufallsreihe.
@@ -166,7 +166,7 @@ struct PhonoCfg {
     pos: u32,
     limiter: u32,
     bass: u32,
-    levels: [u32; 4],
+    levels: [u32; PhonoLevel::COUNT],
     features: u32,
     tol: u32,
     seed: u64,
@@ -985,7 +985,7 @@ impl Engine {
         f32::from_bits(self.shared.phono_bass.load(Ordering::Relaxed))
     }
 
-    /// Pegel einer Störung (Bereich je nach Art, siehe [`PhonoLevel::range`]).
+    /// Einstellbarer Wert (Störpegel, Tonarm; Bereich je nach Art, siehe [`PhonoLevel::range`]).
     pub fn set_phono_level(&self, level: PhonoLevel, value: f32) {
         self.shared.phono_levels[level.index()].store(level.clamp(value).to_bits(), Ordering::Relaxed);
         self.sync_phono_curve();

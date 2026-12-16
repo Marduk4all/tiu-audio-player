@@ -64,8 +64,8 @@ Note: tolerance and age take effect when you release the slider, because the cir
 | Component tolerance | the same slider as for the tube, applies to both chains |
 | Cutting (mastering) | limiter with threshold, bass mono with corner frequency, vertical limit |
 | Groove and stylus | tracing distortion, record position from outer to inner, crosstalk |
-| Cartridge | distortion, resonance with load and cable, termination (resistance, capacitance) |
-| Turntable and groove (disturbances) | rumble, wow and flutter, crackle, groove noise, each with a level |
+| Cartridge and arm | distortion, resonance with load and cable, termination (resistance, capacitance), tonearm resonance (effective mass, compliance) |
+| Turntable and groove (disturbances) | record warp, rumble, wow and flutter, crackle, groove noise, each with a level or height |
 | Phono preamp (RIAA) | equalisation with component tolerance |
 
 ## 3.5  The Listening test tab (ABX)
@@ -74,7 +74,7 @@ You choose what is compared: **Vinyl**, **Tube** or **Vinyl and tube**. You list
 
 ## 3.6  CPU indicator
 
-It measures how much time the tube and record models together need for the music, relative to its duration, based on one processor core. Above 100 % the calculation cannot keep up (the sound crackles). Grey, orange from 50 %, red from 80 %. More load: push-pull output stage, strong feedback, two preamps, 8× oversampling and the record (everything on: about 9 % of a core more). With the graphs hidden the frame rate drops to save computing power.
+It measures how much time the tube and record models together need for the music, relative to its duration, based on one processor core. Above 100 % the calculation cannot keep up (the sound crackles). Grey, orange from 50 %, red from 80 %. More load: push-pull output stage, strong feedback, two preamps, 8× oversampling and the record (everything on: about 10 % of a core more). With the graphs hidden the frame rate drops to save computing power.
 
 ## 3.7  What is saved
 

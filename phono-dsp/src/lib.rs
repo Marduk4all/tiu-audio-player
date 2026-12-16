@@ -6,6 +6,7 @@
 //! Stand P2: Schneidkennlinie (RIAA-Vorverzerrung), Abtastverzerrung der Nadel, Klirr und Resonanz des
 //! Tonabnehmers, RIAA-Entzerrung mit Bauteilstreuung.
 //!
+//! * [`arm`]: Tonarmresonanz
 //! * [`biquad`]: Filter zweiter Ordnung, Entwurf aus analogen Polynomen
 //! * [`riaa`]: Vorverzerrung und Entzerrung
 //! * [`cutside`]: Mastering-Limiter, Bassmono, Vertikalbegrenzung, Kanaltrennung
@@ -13,6 +14,7 @@
 //! * [`cartridge`]: Ersatzschaltbild und Katalog der Tonabnehmer
 //! * [`model`]: das Phonomodell mit Bypass, Oversampling und Eigenschaftsschaltern
 
+pub mod arm;
 pub mod biquad;
 pub mod cartridge;
 pub mod cutside;

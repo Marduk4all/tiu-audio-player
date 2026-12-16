@@ -64,8 +64,8 @@ Hinweis: Streuung und Alter wirken nach dem Loslassen des Reglers, weil die Scha
 | Bauteilstreuung | derselbe Regler wie bei der Röhre, wirkt auf beide Strecken |
 | Schneiden (Mastering) | Limiter mit Schwelle, Bass mono mit Grenzfrequenz, Vertikalbegrenzung |
 | Rille und Nadel | Abtastverzerrung, Plattenposition von außen nach innen, Übersprechen |
-| Tonabnehmer | Klirr, Resonanz mit Last und Kabel, Abschluss (Widerstand, Kapazität) |
-| Laufwerk und Rille (Störungen) | Rumpeln, Gleichlauf (Wow und Flutter), Knistern, Rillenrauschen, je mit Pegel |
+| Tonabnehmer und Arm | Klirr, Resonanz mit Last und Kabel, Abschluss (Widerstand, Kapazität), Tonarmresonanz (effektive Masse, Nachgiebigkeit) |
+| Laufwerk und Rille (Störungen) | Plattenschlag, Rumpeln, Gleichlauf (Wow und Flutter), Knistern, Rillenrauschen, je mit Pegel oder Höhe |
 | Phonovorstufe (RIAA) | Entzerrung mit Bauteiltoleranz |
 
 ## 3.5  Reiter „Hörtest“ (ABX)
@@ -74,7 +74,7 @@ Du wählst, was verglichen wird: **Platte**, **Röhre** oder **Platte und Röhre
 
 ## 3.6  CPU-Anzeige
 
-Gemessen wird, wie viel Zeit das Röhren- und das Plattenmodell zusammen für die Musik brauchen, im Verhältnis zu deren Dauer, bezogen auf einen Prozessorkern. Über 100 % kommt die Berechnung nicht hinterher (Ton knackt). Grau, ab 50 % orange, ab 80 % rot. Mehr Last: Gegentakt-Endstufe, starke Gegenkopplung, zwei Vorstufen, 8× Oversampling und die Platte (alles an: etwa 9 % eines Kerns zusätzlich). Bei ausgeblendeten Grafiken sinkt die Bildrate, um Rechenleistung zu sparen.
+Gemessen wird, wie viel Zeit das Röhren- und das Plattenmodell zusammen für die Musik brauchen, im Verhältnis zu deren Dauer, bezogen auf einen Prozessorkern. Über 100 % kommt die Berechnung nicht hinterher (Ton knackt). Grau, ab 50 % orange, ab 80 % rot. Mehr Last: Gegentakt-Endstufe, starke Gegenkopplung, zwei Vorstufen, 8× Oversampling und die Platte (alles an: etwa 10 % eines Kerns zusätzlich). Bei ausgeblendeten Grafiken sinkt die Bildrate, um Rechenleistung zu sparen.
 
 ## 3.7  Gespeichert wird
 

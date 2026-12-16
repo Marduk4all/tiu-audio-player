@@ -88,7 +88,7 @@ The documentation is in English ([docs/en](docs/en/README.md)) and [German](docs
 
 ## Roadmap
 
-Not built yet: tonearm resonance, an MC step-up transformer, a phono preamp from parts (tube or transistor) and mistracking of the stylus. Test the Linux and Windows packages on real machines (they are built by `.github/workflows/release.yml`, unsigned).
+Not built yet: an MC step-up transformer, a phono preamp from parts (tube or transistor) and mistracking of the stylus. Test the Linux and Windows packages on real machines (they are built by `.github/workflows/release.yml`, unsigned).
 
 ## License
 

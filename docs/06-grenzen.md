@@ -13,7 +13,7 @@
 
 ## 6.2  Phono-Strecke
 
-Die Phono-Strecke ist gebaut ([Kapitel 7](07-phono.md), dort auch ihre Grenzen). Wie bei der Röhre sind Pegel, Kennwerte und Verläufe Annahmen; belegt ist meist nur die Größenordnung (Quellen in [Forschung](02-forschung.md)). Noch nicht gebaut: Tonarmresonanz, MC-Übertrager, eine Phono-Vorstufe aus Bauteilen (Röhre oder Transistor), Mistracking. Die Oberfläche der Phono-Strecke wurde automatisiert nur auf Logik getestet.
+Die Phono-Strecke ist gebaut ([Kapitel 7](07-phono.md), dort auch ihre Grenzen). Wie bei der Röhre sind Pegel, Kennwerte und Verläufe Annahmen; belegt ist meist nur die Größenordnung (Quellen in [Forschung](02-forschung.md)). Noch nicht gebaut: MC-Übertrager, eine Phono-Vorstufe aus Bauteilen (Röhre oder Transistor), Mistracking. Die Oberfläche der Phono-Strecke wurde automatisiert nur auf Logik getestet.
 
 ## 6.3  Weitere offene Punkte
 

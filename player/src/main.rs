@@ -131,14 +131,19 @@ impl WaveJob {
 
 /// Schlüssel der Eigenschaftsschalter in der Einstellungsdatei.
 /// Schlüssel der Phono-Eigenschaftsschalter in der Einstellungsdatei.
-const PHONO_LEVEL_KEYS: [(&str, PhonoLevel); 4] = [
+const PHONO_LEVEL_KEYS: [(&str, PhonoLevel); 7] = [
     ("phono_rumble_db", PhonoLevel::RumbleDb),
     ("phono_wow_pct", PhonoLevel::WowPercent),
     ("phono_crackle_rate", PhonoLevel::CracklePerSecond),
     ("phono_noise_db", PhonoLevel::NoiseDb),
+    ("phono_warp_mm", PhonoLevel::WarpMm),
+    ("phono_arm_mass", PhonoLevel::ArmMassG),
+    ("phono_compliance", PhonoLevel::Compliance),
 ];
 
-const PHONO_FEATURE_KEYS: [(&str, PhonoFeature); 12] = [
+const PHONO_FEATURE_KEYS: [(&str, PhonoFeature); 14] = [
+    ("phono_feat_arm", PhonoFeature::TonearmResonance),
+    ("phono_feat_warp", PhonoFeature::Warp),
     ("phono_feat_rumble", PhonoFeature::Rumble),
     ("phono_feat_wow", PhonoFeature::WowFlutter),
     ("phono_feat_crackle", PhonoFeature::Crackle),
@@ -773,7 +778,12 @@ impl App {
             ("phono_feat_tracing", engine.phono_feature(PhonoFeature::TracingDistortion).to_string()),
             ("phono_feat_cartridge", engine.phono_feature(PhonoFeature::CartridgeDistortion).to_string()),
             ("phono_feat_resonance", engine.phono_feature(PhonoFeature::CartridgeResonance).to_string()),
+            ("phono_feat_arm", engine.phono_feature(PhonoFeature::TonearmResonance).to_string()),
+            ("phono_arm_mass", engine.phono_level(PhonoLevel::ArmMassG).to_string()),
+            ("phono_compliance", engine.phono_level(PhonoLevel::Compliance).to_string()),
             ("phono_feat_riaa", engine.phono_feature(PhonoFeature::RiaaTolerance).to_string()),
+            ("phono_feat_warp", engine.phono_feature(PhonoFeature::Warp).to_string()),
+            ("phono_warp_mm", engine.phono_level(PhonoLevel::WarpMm).to_string()),
             ("phono_feat_rumble", engine.phono_feature(PhonoFeature::Rumble).to_string()),
             ("phono_feat_wow", engine.phono_feature(PhonoFeature::WowFlutter).to_string()),
             ("phono_feat_crackle", engine.phono_feature(PhonoFeature::Crackle).to_string()),
@@ -1555,6 +1565,9 @@ impl App {
                 PhonoLevel::RumbleDb | PhonoLevel::NoiseDb => slider.suffix(" dB").fixed_decimals(0),
                 PhonoLevel::WowPercent => slider.suffix(" %").fixed_decimals(2),
                 PhonoLevel::CracklePerSecond => slider.suffix(" /s").fixed_decimals(1),
+                PhonoLevel::WarpMm => slider.suffix(" mm").fixed_decimals(1),
+                PhonoLevel::ArmMassG => slider.suffix(" g").fixed_decimals(0),
+                PhonoLevel::Compliance => slider.suffix(" µm/mN").fixed_decimals(0),
             };
             if wide_slider(ui, slider).on_hover_text(tip).changed() {
                 engine.set_phono_level(level, v);
@@ -1718,10 +1731,33 @@ impl App {
             t("Die Spule des MM-Tonabnehmers bildet mit Lastwiderstand und Kapazität ein Tiefpassfilter mit Resonanz: eine Anhebung im oberen Bereich und darüber ein Abfall. Aus: Frequenzgang des Tonabnehmers flach.", "The coil of an MM cartridge forms a low-pass with resonance together with the load resistance and capacitance: a lift in the upper range and a fall above it. Off: the cartridge frequency response is flat."),
         );
         Self::phono_load_controls(ui, engine);
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::TonearmResonance,
+            t("Tonarmresonanz", "Tonearm resonance"),
+            t("Arm und Nadelaufhängung schwingen als Feder und Masse, meist um 10 Hz", "Arm and stylus suspension swing as spring and mass, usually around 10 Hz"),
+            t("Die Masse von Arm und Tonabnehmer federt auf der Nadelaufhängung. An der Resonanz wird alles sehr Tiefe (Plattenschlag, Rumpeln) verstärkt, darunter folgt der Arm der Rille und das Signal fällt ab. Zu hören ist davon kaum etwas, der Infraschall läuft aber in die Röhrenstrecke und belastet dort den Ausgangsübertrager. Die Dämpfung (Güte 2,5) ist eine Annahme. Aus: idealer Arm.", "The mass of arm and cartridge rests on the spring of the stylus suspension. At the resonance everything very low (warp, rumble) is amplified, below it the arm follows the groove and the signal falls off. Hardly any of it is audible, but the infrasound goes into the tube chain and loads the output transformer there. The damping (Q 2.5) is an assumption. Off: ideal arm."),
+        );
+        Self::phono_level_control(ui, engine, PhonoFeature::TonearmResonance, PhonoLevel::ArmMassG, t("Effektive Masse (Arm und Tonabnehmer)", "Effective mass (arm and cartridge)"), t("Leichte Arme etwa 8 bis 12 g, schwere über 20 g", "Light arms about 8 to 12 g, heavy ones over 20 g"));
+        Self::phono_level_control(ui, engine, PhonoFeature::TonearmResonance, PhonoLevel::Compliance, t("Nachgiebigkeit der Nadel", "Stylus compliance"), t("Weich (hoch) oder hart (niedrig) aufgehängte Nadel; übliche Werte 8 bis 30 µm/mN", "Softly (high) or stiffly (low) suspended stylus; usual values 8 to 30 µm/mN"));
+        if engine.phono_feature(PhonoFeature::TonearmResonance) {
+            let f0 = phono_dsp::arm::resonance_hz(engine.phono_level(PhonoLevel::ArmMassG) as f64, engine.phono_level(PhonoLevel::Compliance) as f64);
+            ui.label(egui::RichText::new(tf!("Resonanz bei etwa {f0:.1} Hz", "Resonance at about {f0:.1} Hz")).weak());
+        }
         ui.add_space(4.0);
 
         player::theme::heading(ui, t("Laufwerk und Rille (Störungen)", "Turntable and groove (disturbances)"));
         hint(ui, t("Diese Störungen sind anfangs an und lassen sich einzeln ausschalten. Sie werden vor der Entzerrung eingespeist, wie in der Rille, deshalb hebt die Entzerrung Tiefes an und dämpft Höhen. Pegel und Dichte sind Annahmen.", "These disturbances are on at first and can be switched off individually. They are fed in before the equalisation, as in the groove, so the equalisation lifts the lows and attenuates the highs. Levels and density are assumptions."));
+        Self::phono_feature_box(
+            ui,
+            engine,
+            PhonoFeature::Warp,
+            t("Plattenschlag", "Record warp"),
+            t("Die Platte ist wellig, die Nadel hebt und senkt sich mit der Drehung", "The record is warped, the stylus rises and falls with the rotation"),
+            t("Keine Platte liegt ganz eben. Das ergibt sehr tiefe Signale (ab 0,56 Hz), vor allem senkrecht, also gegenphasig in den Kanälen. Hörbar ist das kaum; die Tonarmresonanz verstärkt die Anteile nahe 10 Hz, und die Membranen der Tieftöner würden sich sichtbar bewegen. Die Form der Welle hängt am Startwert. Die Höhe ist eine Annahme.", "No record is perfectly flat. This gives very low signals (from 0.56 Hz), mainly vertical, that is, out of phase between the channels. It is hardly audible; the tonearm resonance amplifies the parts near 10 Hz, and woofer cones would visibly move. The shape of the wave depends on the seed. The height is an assumption."),
+        );
+        Self::phono_level_control(ui, engine, PhonoFeature::Warp, PhonoLevel::WarpMm, t("Höhe der Welle", "Height of the warp"), t("Höhe der Grundwelle, eine sichtbar wellige Platte hat etwa 1 mm", "Height of the fundamental wave, a visibly warped record has about 1 mm"));
         Self::phono_feature_box(
             ui,
             engine,

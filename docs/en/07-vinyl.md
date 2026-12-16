@@ -64,12 +64,17 @@ The distortion figures refer to 5 cm/s (second harmonic) and 20 cm/s (third). Wi
 
 RIAA equalisation from three R-C networks (C = 10 nF; R = 318 kΩ, 31.8 kΩ, 7.5 kΩ), normalised to 0 dB at 1 kHz. Spread with the slider *Component tolerance*: resistors 1 %, capacitors 3 %. The cutting curve is the exact inverse of the equalisation with nominal values. Such an inverse has, in digital form, a pole at half the calculation rate that never decays (a step in the signal would start a lasting oscillation there, which made the record permanently far too loud when a preset was changed during playback). The roots at z = −1 in both equalisation and cutting curve are therefore at z = −0.999 (decay 2.6 ms at 384 kHz); in the audible range this changes the response by less than 0.02 dB. The cutting curve is exact, the equalisation is not; a small deviation from the counter-curve remains, different per channel.
 
+### Tonearm
+
+The effective mass of arm and cartridge rests on the spring of the stylus suspension: `f₀ = 1000 / (2π·√(M·C))` with M in g and C in µm/mN (18 g and 15 µm/mN give about 9.7 Hz). The cartridge puts out the movement of the stylus against the arm, a second-order high-pass `s²/(s² + s·ω₀/Q + ω₀²)` with Q = 2.5 (assumption). It acts on everything the stylus traces, music and disturbances, before the equalisation. Controls: effective mass and compliance, 5 to 35 each. With component tolerance, mass (5 %) and compliance (15 %) spread. At 20 Hz the default lifts by about 2 dB; more important is what goes into the tube chain below 20 Hz and loads the output transformer there.
+
 ### Disturbances
 
-All four are **on** at first and can be switched individually. Rumble, noise and crackle are injected behind the cartridge and **before** the equalisation, where they arise in the groove.
+All five are **on** at first and can be switched individually. Warp, rumble, noise and crackle are injected behind the cartridge and **before** the equalisation, where they arise in the groove.
 
 | Disturbance | Model | Level (assumptions) |
 |---|---|---|
+| **Record warp** | velocity of the warp: fundamental 0.556 Hz (one revolution) and harmonics up to 9 Hz with height 1/k², strength and phase from the seed; out of phase (vertical), 20 % in phase | height of the fundamental 0 to 2 mm, default 0.5 mm |
 | **Rumble** | white noise through a 6 to 40 Hz band-pass; 30 % of the power equal in both channels | −80 to −30 dB, default −60 dB (before equalisation); −41 dB at the output |
 | **Wow and flutter** | time-varying delay of both channels, cubic interpolation: wow at the rotation frequency 0.556 Hz plus 30 % at twice that (eccentricity), flutter as noise around 8 Hz with 35 % of the wow size | 0 to 0.3 % largest speed deviation, default 0.1 %; the amount glides to its value in 40 ms |
 | **Crackle** | random single impulses (Poisson), level uniform in dB over 30 dB, left, right or in 40 % both | 0 to 40 per second, default 4; largest impulse −20 dBFS before equalisation |
@@ -90,14 +95,14 @@ The slider *Component tolerance* applies to both chains. On the record side thes
 
 ## 7.5  Tests
 
-65 tests in `phono-dsp` (plus tests in `player`): RIAA counter-curve exact (the pair cancels to 10⁻⁹ dB), frequency responses against the analytic curve (0.1 to 0.15 dB), tracing distortion against the formula (8 %), distortion against the targets (5 %), channel separation through the whole chain at 1 and 8 kHz for all cartridges, limiter threshold, bass mono (over 30 dB at 50 Hz out of phase), vertical limit, mono pass-through, disturbance levels (rumble within 1.5 dB, noise within 0.5 dB), crackle density, wow path and freedom from jumps, latency and bypass, changing settings during playback, loudness matching. Computing load (release, everything on, 8×): about 9 % of a core (by hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
+69 tests in `phono-dsp` (plus tests in `player`): RIAA counter-curve exact (the pair cancels to 10⁻⁹ dB), frequency responses against the analytic curve (0.1 to 0.15 dB), tracing distortion against the formula (8 %), distortion against the targets (5 %), channel separation through the whole chain at 1 and 8 kHz for all cartridges, limiter threshold, bass mono (over 30 dB at 50 Hz out of phase), vertical limit, mono pass-through, disturbance levels (rumble within 1.5 dB, noise within 0.5 dB), crackle density, wow path and freedom from jumps, latency and bypass, changing settings during playback, loudness matching. Computing load (release, everything on, 8×): about 10 % of a core (by hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
 
 ## 7.6  Limits
 
 - No measured values of real cartridges; the five types are general examples.
 - The tracing distortion is an approximation for small to medium distortion; mistracking (skipping) is missing.
 - Cutting is simplified: no treble limit from the behaviour of the cutter, no preview of the master, no groove-spacing control (advance and variable pitch).
-- No tonearm resonance, no footfall, no feedback from the speaker, no warp or eccentricity beyond wow and flutter, no static charge, no equalisation curves other than RIAA.
+- The tonearm resonance has a fixed damping and is the same for both directions of movement. No footfall, no feedback from the speaker, no warp or eccentricity beyond wow and flutter, no static charge, no equalisation curves other than RIAA.
 - The phono preamp is an ideal equaliser with component tolerance, not a tube or transistor stage; the MC step-up transformer is missing.
 - Wow and flutter act on the signal before the tube like any other delay; the chain is not tuned to the pitch of the music.
 

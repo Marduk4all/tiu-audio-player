@@ -16,6 +16,10 @@
 //! * **Rillenrauschen**: weißes Rauschen, ebenfalls vor der Entzerrung (deshalb klingt es nach der Entzerrung
 //!   dunkler); zu 30 % in beiden Kanälen gleich.
 //!
+//! * **Plattenschlag**: Die Platte liegt nie ganz eben. Die Nadel fährt die Wellen mit der Drehung ab (Grundwelle
+//!   0,556 Hz, Oberwellen mit 1/k²), senkrecht, also gegenphasig in den Kanälen, zu 20 % waagerecht. Abgegeben
+//!   wird die Geschwindigkeit; hörbar wird davon fast nur, was nahe der Tonarmresonanz liegt.
+//!
 //! Die Zufallsfolgen hängen am Startwert der Streuung („Würfeln“ ändert sie), Rumpeln und Rauschen bekommen je
 //! Kanal eine kleine Streuung.
 
@@ -39,6 +43,10 @@ const WOW_SECOND: f64 = 0.3;
 /// Lauteste Spitze eines Knisterns (vor der Entzerrung, Vollaussteuerung = 1) und Bereich des Pegels in dB.
 pub const CLICK_PEAK: f64 = 0.1;
 const CLICK_RANGE_DB: f64 = 30.0;
+/// Oberwellen des Plattenschlags (bis etwa 9 Hz), waagerechter Anteil und Spitzengeschwindigkeit bei Vollaussteuerung.
+const WARP_HARMONICS: usize = 16;
+const WARP_LATERAL: f64 = 0.2;
+const FULL_SCALE_CM_S: f64 = 20.0;
 /// Zeit, in der der Gleichlauf-Betrag auf einen neuen Wert läuft (verhindert Sprünge der Tonhöhe).
 const DEPTH_SMOOTH_S: f64 = 0.04;
 
@@ -78,6 +86,15 @@ impl Rng {
     }
 }
 
+/// Stärke und Phase der Oberwellen des Plattenschlags, aus dem Startwert (die Grundwelle hat die eingestellte Höhe).
+fn warp_parts(seed: u64) -> [(f64, f64); WARP_HARMONICS] {
+    let mut rng = Rng::new(seed ^ 0x55);
+    std::array::from_fn(|i| {
+        let amp = if i == 0 { 1.0 } else { 0.5 + rng.uniform() };
+        (amp, 2.0 * PI * rng.uniform())
+    })
+}
+
 /// Leistungsverstärkung (Summe der quadrierten Impulsantwort) einer Filterkette, damit weißes Rauschen mit
 /// Standardabweichung 1 am Ausgang den Effektivwert 1 hat.
 fn power_gain(fs: f64, chain: &[Biquad]) -> f64 {
@@ -109,6 +126,11 @@ pub struct Disturbance {
     rumble: [f64; 2],
     noise: [f64; 2],
     click_p: f64,
+    /// Höhe der Grundwelle des Plattenschlags in mm (0 = aus).
+    warp_mm: f64,
+    warp_phase: f64,
+    /// Je Oberwelle: Faktor auf die Höhe und Anfangsphase.
+    warp_parts: [(f64, f64); WARP_HARMONICS],
 }
 
 /// Ergebnis eines Bildes.
@@ -116,6 +138,8 @@ pub struct Disturbance {
 pub struct Frame {
     pub rumble: [f64; 2],
     pub impulse: [f64; 2],
+    /// Plattenschlag: Geschwindigkeit (Vollaussteuerung = 1), wie das Rumpeln stetig.
+    pub warp: [f64; 2],
 }
 
 impl Disturbance {
@@ -136,6 +160,9 @@ impl Disturbance {
             rumble: [0.0; 2],
             noise: [0.0; 2],
             click_p: 0.0,
+            warp_mm: 0.0,
+            warp_phase: 0.0,
+            warp_parts: warp_parts(0),
         }
     }
 
@@ -147,10 +174,28 @@ impl Disturbance {
             self.rng_ch = [Rng::new(seed ^ 0x11), Rng::new(seed ^ 0x22)];
             self.rng_common = Rng::new(seed ^ 0x33);
             self.rng_click = Rng::new(seed ^ 0x44);
+            self.warp_parts = warp_parts(seed);
         }
         self.rumble = rumble;
         self.noise = noise;
         self.click_p = (clicks_per_s / self.fs).clamp(0.0, 1.0);
+    }
+
+    /// Höhe des Plattenschlags in mm (Grundwelle, 0 = aus).
+    pub fn set_warp(&mut self, mm: f64) {
+        self.warp_mm = mm.max(0.0);
+    }
+
+    /// Senkrechte Geschwindigkeit der Nadel durch den Schlag im nächsten Bild (Vollaussteuerung = 1).
+    fn warp_velocity(&mut self) -> f64 {
+        self.warp_phase = (self.warp_phase + 2.0 * PI * WOW_HZ / self.fs) % (2.0 * PI);
+        let mut v = 0.0;
+        for (i, (amp, phase)) in self.warp_parts.iter().enumerate() {
+            let k = (i + 1) as f64;
+            // Höhe h/k², Geschwindigkeit also 2π·k·f·h/k²
+            v += amp / k * (k * self.warp_phase + phase).cos();
+        }
+        v * 2.0 * PI * WOW_HZ * (self.warp_mm / 10.0) / FULL_SCALE_CM_S
     }
 
     fn rumble_noise(&mut self, which: usize, white: f64) -> f64 {
@@ -166,6 +211,7 @@ impl Disturbance {
     }
 
     pub fn reset(&mut self) {
+        self.warp_phase = 0.0;
         for set in self.rumble_hp.iter_mut().chain(self.rumble_lp.iter_mut()) {
             set.iter_mut().for_each(Biquad::reset);
         }
@@ -175,6 +221,11 @@ impl Disturbance {
         let mut out = Frame::default();
         let any_rumble = self.rumble != [0.0; 2];
         let any_noise = self.noise != [0.0; 2];
+        if self.warp_mm > 0.0 {
+            let v = self.warp_velocity();
+            // Senkrecht ist gegenphasig (L = +v, R = −v), der waagerechte Anteil gleichphasig
+            out.warp = [(1.0 + WARP_LATERAL) * v, -(1.0 - WARP_LATERAL) * v];
+        }
         if any_rumble {
             let white_common = self.rng_common.gauss();
             let common = self.rumble_noise(2, white_common);

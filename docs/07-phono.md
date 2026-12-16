@@ -64,12 +64,17 @@ Die Klirrwerte beziehen sich auf 5 cm/s (zweite Oberwelle) bzw. 20 cm/s (dritte)
 
 RIAA-Entzerrung aus drei R-C-Gliedern (C = 10 nF; R = 318 kΩ, 31,8 kΩ, 7,5 kΩ), bei 1 kHz auf 0 dB normiert. Streuung am Regler „Bauteilstreuung“: Widerstände 1 %, Kondensatoren 3 %. Die Schneidkennlinie ist die exakte Umkehrung der Entzerrung mit Nennwerten. Weil eine solche Umkehrung digital einen Pol bei der halben Rechenrate hat, der nie abklingt (ein Sprung im Signal würde dort eine dauerhafte Schwingung anregen, was beim Wechsel eines Presets während der Wiedergabe die Platte dauerhaft viel zu laut machte), liegen die Wurzeln bei z = −1 in Entzerrung und Schneidkennlinie bei z = −0,999 (Abklingzeit 2,6 ms bei 384 kHz); im Hörbereich ändert das den Frequenzgang um weniger als 0,02 dB. Die Schneidkennlinie ist genau, die Entzerrung nicht; es bleibt eine kleine Abweichung von der Gegenkurve, je Kanal anders.
 
+### Tonarm
+
+Die effektive Masse von Arm und Tonabnehmer federt auf der Nadelaufhängung: `f₀ = 1000 / (2π·√(M·C))` mit M in g und C in µm/mN (18 g und 15 µm/mN ergeben etwa 9,7 Hz). Der Tonabnehmer gibt die Bewegung der Nadel gegen den Arm ab, das ist ein Hochpass zweiter Ordnung `s²/(s² + s·ω₀/Q + ω₀²)` mit Q = 2,5 (Annahme). Er wirkt auf alles, was die Nadel abtastet, also auf Musik und Störungen, vor der Entzerrung. Regler: effektive Masse und Nachgiebigkeit, je 5 bis 35. Mit der Bauteilstreuung streuen Masse (5 %) und Nachgiebigkeit (15 %). Bei 20 Hz hebt die Voreinstellung um etwa 2 dB an; wichtiger ist, was unter 20 Hz in die Röhrenstrecke läuft und dort den Ausgangsübertrager belastet.
+
 ### Störungen
 
-Alle vier sind anfangs **an** und einzeln schaltbar. Rumpeln, Rauschen und Knistern werden hinter dem Tonabnehmer und **vor** der Entzerrung eingespeist, wie sie in der Rille entstehen.
+Alle fünf sind anfangs **an** und einzeln schaltbar. Plattenschlag, Rumpeln, Rauschen und Knistern werden hinter dem Tonabnehmer und **vor** der Entzerrung eingespeist, wie sie in der Rille entstehen.
 
 | Störung | Modell | Pegel (Annahmen) |
 |---|---|---|
+| **Plattenschlag** | Geschwindigkeit der Welle: Grundwelle 0,556 Hz (eine Umdrehung) und Oberwellen bis 9 Hz mit Höhe 1/k², Stärke und Phase aus dem Startwert; gegenphasig (senkrecht), zu 20 % gleichphasig | Höhe der Grundwelle 0 bis 2 mm, Standard 0,5 mm |
 | **Rumpeln** | weißes Rauschen durch Bandpass 6 bis 40 Hz; 30 % der Leistung in beiden Kanälen gleich | −80 bis −30 dB, Standard −60 dB (vor der Entzerrung); am Ausgang −41 dB |
 | **Gleichlauf** | zeitveränderliche Verzögerung beider Kanäle, kubisch interpoliert: Wow mit der Drehfrequenz 0,556 Hz plus 30 % doppelte Frequenz (Exzentrizität), Flutter als Rauschen um 8 Hz mit 35 % der Wow-Größe | 0 bis 0,3 % größte Geschwindigkeitsabweichung, Standard 0,1 %; der Betrag läuft in 40 ms weich auf den Wert |
 | **Knistern** | zufällige Einzelimpulse (Poisson), Pegel gleichverteilt in dB über 30 dB, links, rechts oder zu 40 % in beiden | 0 bis 40 je Sekunde, Standard 4; größter Impuls −20 dBFS vor der Entzerrung |
@@ -90,14 +95,14 @@ Der Regler „Bauteilstreuung“ gilt für beide Strecken. Auf der Platte streue
 
 ## 7.5  Tests
 
-65 Tests in `phono-dsp` (plus Tests in `player`): RIAA-Gegenkurve exakt (Paar kürzt sich auf 10⁻⁹ dB), Frequenzgänge gegen die analytische Kurve (0,1 bis 0,15 dB), Abtastverzerrung gegen die Formel (8 %), Klirr gegen die Zielwerte (5 %), Kanaltrennung durch die ganze Strecke bei 1 und 8 kHz für alle Tonabnehmer, Limiter-Schwelle, Bass mono (über 30 dB bei 50 Hz gegenphasig), Vertikalbegrenzung, Mono-Durchgang, Pegel der Störungen (Rumpeln auf 1,5 dB, Rauschen auf 0,5 dB), Knisterdichte, Gleichlaufweg und Sprungfreiheit, Latenz und Bypass. Rechenaufwand (Release, alles an, 8×): etwa 9 % eines Kerns (von Hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
+69 Tests in `phono-dsp` (plus Tests in `player`): RIAA-Gegenkurve exakt (Paar kürzt sich auf 10⁻⁹ dB), Frequenzgänge gegen die analytische Kurve (0,1 bis 0,15 dB), Abtastverzerrung gegen die Formel (8 %), Klirr gegen die Zielwerte (5 %), Kanaltrennung durch die ganze Strecke bei 1 und 8 kHz für alle Tonabnehmer, Limiter-Schwelle, Bass mono (über 30 dB bei 50 Hz gegenphasig), Vertikalbegrenzung, Mono-Durchgang, Pegel der Störungen (Rumpeln auf 1,5 dB, Rauschen auf 0,5 dB), Knisterdichte, Gleichlaufweg und Sprungfreiheit, Latenz und Bypass. Rechenaufwand (Release, alles an, 8×): etwa 10 % eines Kerns (von Hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
 
 ## 7.6  Grenzen
 
 - Keine gemessenen Kennwerte echter Tonabnehmer; die fünf Typen sind allgemeine Beispiele.
 - Die Abtastverzerrung ist eine Näherung für kleine bis mittlere Verzerrung; Mistracking (Springen) fehlt.
 - Das Schneiden ist vereinfacht: kein Höhenlimit durch das Schneidstichel-Verhalten, keine Vorabtastung des Masters, keine Rillenabstandsregelung („Advance“ und variable Rillenbreite).
-- Keine Tonarmresonanz, kein Fußbodentrittschall, keine Rückkopplung vom Lautsprecher, keine Plattenverzug oder Exzentrizität über Gleichlauf hinaus, keine elektrostatische Aufladung, keine Entzerrung nach anderen Kurven als RIAA.
+- Die Tonarmresonanz hat eine feste Dämpfung und ist für beide Bewegungsrichtungen gleich. Kein Fußbodentrittschall, keine Rückkopplung vom Lautsprecher, kein Verzug oder Exzentrizität über Gleichlauf hinaus, keine elektrostatische Aufladung, keine Entzerrung nach anderen Kurven als RIAA.
 - Die Phono-Vorstufe ist ein idealer Entzerrer mit Bauteiltoleranz, keine Röhren- oder Transistorstufe; der MC-Übertrager (Step-up) fehlt.
 - Der Gleichlauf wirkt auf das Signal vor der Röhre wie jede andere Verzögerung; die Strecke ist nicht auf die Tonhöhe der Musik abgestimmt.
 

@@ -54,13 +54,13 @@ The record chain uses `tube-dsp` for the oversampler (8×), the random tolerance
 ```bash
 cargo build --release
 cargo test --release --workspace      # takes over 100 s, the preset tests about 50 s
-cargo test --release -p phono-dsp cpu -- --ignored --nocapture   # computing load of the record chain (about 9 % of a core)
+cargo test --release -p phono-dsp cpu -- --ignored --nocapture   # computing load of the record chain (about 10 % of a core)
 scripts/bundle_macos.sh               # dist/TIU Audio Player.app
 ```
 
 The tests check measured values against expected ones (for example the frequency response against a voltage divider within 0.25 dB, a cross-check with complex arithmetic within 0.15 dB, smoothness of the characteristics, stability of the feedback with an impulse and loud music, bit-exactness with functions switched off). Format tests with real files need `ffmpeg`. CI (`.github/workflows/ci.yml`) builds and tests on macOS, Linux and Windows. The workflow `.github/workflows/release.yml` builds the programs for macOS (Apple Silicon), Linux and Windows when a tag `v*` is set (or by hand) and attaches them to the GitHub release; they are not signed.
 
-State of the tests (0.2.1): 65 in `phono-dsp` (plus one timing measurement, run by hand), 76 and 80 in `tube-dsp` (library and presets), 56 in the player library, 13 in the program, 7 format tests.
+State of the tests (0.2.1): 69 in `phono-dsp` (plus one timing measurement, run by hand), 76 and 80 in `tube-dsp` (library and presets), 56 in the player library, 13 in the program, 7 format tests.
 
 ## 5.4  Command-line tool
 
