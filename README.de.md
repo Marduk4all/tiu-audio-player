@@ -88,7 +88,7 @@ Die Dokumentation gibt es auch [auf Englisch](docs/en/README.md). Den vollständ
 
 ## Ausblick
 
-Noch nicht gebaut: eine Transistor-Phonovorstufe und Springen der Nadel. Die Pakete für Linux und Windows auf echten Rechnern testen (gebaut von `.github/workflows/release.yml`, nicht signiert).
+Noch nicht gebaut: Springen der Nadel. Die Pakete für Linux und Windows auf echten Rechnern testen (gebaut von `.github/workflows/release.yml`, nicht signiert).
 
 ## Lizenz
 

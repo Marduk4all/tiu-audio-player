@@ -88,7 +88,7 @@ The documentation is in English ([docs/en](docs/en/README.md)) and [German](docs
 
 ## Roadmap
 
-Not built yet: a transistor phono preamp and mistracking of the stylus. Test the Linux and Windows packages on real machines (they are built by `.github/workflows/release.yml`, unsigned).
+Not built yet: mistracking of the stylus. Test the Linux and Windows packages on real machines (they are built by `.github/workflows/release.yml`, unsigned).
 
 ## License
 

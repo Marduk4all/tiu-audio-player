@@ -445,7 +445,7 @@ impl PhonoModel {
         let extra_pf = if on(PhonoFeature::InputCapacitance) { self.preamp.input_capacitance_pf() } else { 0.0 };
         // Gleichverteiltes weißes Rauschen: Effektivwert = Amplitude / √3, verteilt bis zur halben Rechenrate.
         self.preamp_noise = if self.preamp != PhonoPreamp::Ideal && on(PhonoFeature::PreampNoise) {
-            preamp::NOISE_V / preamp::FULL_SCALE_V * (3.0 * self.fs_os / 2.0 / 20_000.0).sqrt()
+            self.preamp.noise_v() / preamp::FULL_SCALE_V * (3.0 * self.fs_os / 2.0 / 20_000.0).sqrt()
         } else {
             0.0
         };
@@ -1374,7 +1374,7 @@ mod tests {
             m
         };
         let base = only(&[PhonoFeature::CartridgeResonance, PhonoFeature::RiaaTolerance]);
-        for preamp in [PhonoPreamp::TubePassive, PhonoPreamp::TubeFeedback] {
+        for preamp in [PhonoPreamp::TubePassive, PhonoPreamp::TubeFeedback, PhonoPreamp::Transistor] {
             let (ideal, tube) = (run(PhonoPreamp::Ideal, base), run(preamp, base));
             for f in [100.0, 1000.0, 5000.0] {
                 let d = tube.response_db(0, f) - ideal.response_db(0, f);
@@ -1382,7 +1382,9 @@ mod tests {
             }
             // Millerkapazität: die Höhenresonanz sinkt, bei 15 kHz bleibt weniger übrig
             let miller = run(preamp, base | only(&[PhonoFeature::InputCapacitance]));
-            assert!(miller.response_db(0, 18_000.0) < tube.response_db(0, 18_000.0) - 0.3, "{preamp:?}");
+            if preamp != PhonoPreamp::Transistor {
+                assert!(miller.response_db(0, 18_000.0) < tube.response_db(0, 18_000.0) - 0.3, "{preamp:?}");
+            }
             // Ein Ton kommt mit etwa dem Pegel der idealen Entzerrung heraus
             let mut all = run(preamp, PhonoFeature::ALL_MASK & !PhonoFeature::DISTURBANCE_MASK);
             let mut x = tone(1000.0, 48_000, 0.2);

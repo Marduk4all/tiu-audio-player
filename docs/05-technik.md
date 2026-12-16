@@ -43,7 +43,7 @@ Zentrale Eigenschaft: Jede Funktion ist ein eigener `Feature`-Schalter (`Stage::
 | `groove.rs` | Rillengeschwindigkeit, Abtastverzerrung der Nadel, Plattenposition |
 | `cartridge.rs` | Tonabnehmer als LCR-Netz mit Last, Klirr, Kennwerte aus TOML |
 | `sut.rs` | MC-Übertrager (Bandgrenzen, Kern) |
-| `preamp.rs` | Röhren-Phonovorstufe aus Bauteilen (passiv oder mit Gegenkopplung) |
+| `preamp.rs` | Phonovorstufe aus Bauteilen (Röhre passiv oder mit Gegenkopplung, Transistor) |
 | `riaa.rs` | Schneidkennlinie und Entzerrung (exakte Zeitkonstanten, bilinear) |
 | `disturb.rs` | Rumpeln, Rillenrauschen, Knistern, Gleichlauf (Wow und Flutter) |
 | `biquad.rs` | Filterbausteine |

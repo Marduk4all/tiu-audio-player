@@ -67,7 +67,7 @@ Note: tolerance and age take effect when you release the slider, because the cir
 | Cartridge and arm | distortion, resonance with load and cable, termination (resistance, capacitance), tonearm resonance (effective mass, compliance) |
 | Turntable and groove (disturbances) | record warp, rumble, wow and flutter, crackle, groove noise, each with a level or height |
 | MC step-up transformer (MC only) | ideal, 1:10, 1:20, 1:30; bandwidth, core distortion |
-| Phono preamp (RIAA) | type (ideal, tube passive, tube with feedback); with tubes input capacitance, noise, distortion; equalisation with component tolerance |
+| Phono preamp (RIAA) | type (ideal, tube passive, tube with feedback, transistor); except with ideal input capacitance, noise, distortion; equalisation with component tolerance |
 
 ## 3.5  The Listening test tab (ABX)
 

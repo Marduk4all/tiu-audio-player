@@ -76,7 +76,7 @@ Mit „Abweichung der Entzerrung“ streuen Induktivitäten (10 %), Wicklungskap
 
 ### Phonovorstufe
 
-In den Feinheiten wählbar: **Ideal** (Voreinstellung), **Röhre, passive RIAA** oder **Röhre, RIAA in der Gegenkopplung**.
+In den Feinheiten wählbar: **Ideal** (Voreinstellung), **Röhre, passive RIAA**, **Röhre, RIAA in der Gegenkopplung** oder **Transistor**.
 
 **Ideal.** RIAA-Entzerrung aus drei R-C-Gliedern (C = 10 nF; R = 318 kΩ, 31,8 kΩ, 7,5 kΩ), bei 1 kHz auf 0 dB normiert. Streuung am Regler „Bauteilstreuung“: Widerstände 1 %, Kondensatoren 3 %. Die Schneidkennlinie ist die exakte Umkehrung der Entzerrung mit Nennwerten. Weil eine solche Umkehrung digital einen Pol bei der halben Rechenrate hat, der nie abklingt (ein Sprung im Signal würde dort eine dauerhafte Schwingung anregen, was beim Wechsel eines Presets während der Wiedergabe die Platte dauerhaft viel zu laut machte), liegen die Wurzeln bei z = −1 in Entzerrung und Schneidkennlinie bei z = −0,999 (Abklingzeit 2,6 ms bei 384 kHz); im Hörbereich ändert das den Frequenzgang um weniger als 0,02 dB. Die Schneidkennlinie ist genau, die Entzerrung nicht; es bleibt eine kleine Abweichung von der Gegenkurve, je Kanal anders.
 
@@ -89,13 +89,15 @@ In den Feinheiten wählbar: **Ideal** (Voreinstellung), **Röhre, passive RIAA**
 
 Die Abweichung bei der Gegenkopplung entsteht aus der endlichen Verstärkung und daraus, dass ein nicht invertierender Verstärker nicht unter 1 fällt. Die Schleife wird je Abtastwert ohne Verzögerung gelöst.
 
-Drei Schalter, nur bei Röhrenvorstufe:
+**Transistor.** Zwei direkt gekoppelte Stufen an 24 V (Ruheströme 100 µA und 1 mA, Kollektorwiderstände 100 kΩ und 10 kΩ, Stromverstärkung 300), Entzerrung vom Ausgang auf den Emitter (390 Ω): 180 kΩ ‖ 18 nF in Reihe mit 15 kΩ ‖ 5 nF. Die Kennlinien sind exponentiell, die Schleife wird je Abtastwert gelöst. Nennwerte: −0,25 dB bei 40 Hz, +0,1 dB bei 16 kHz, zweite Oberwelle bei 5 mV und 1 kHz etwa 0,002 %. Der Ausgang begrenzt bei etwa dem Zehnfachen der Vollaussteuerung (nach oben durch Sperren, nach unten durch Sättigung), bei der Röhre an 250 V liegt die Grenze viel höher.
 
-- **Eingangskapazität der Röhre:** Millerkapazität zusätzlich zur Lastkapazität (passiv etwa 105 pF, in der Gegenkopplung etwa 50 pF). Beim MM sinkt die Höhenresonanz.
-- **Rauschen der Vorstufe:** 1,5 µV effektiv am Eingang (20 kHz Bandbreite), vor der Entzerrung.
-- **Verzerrung der Röhren:** die gekrümmte Kennlinie; aus verstärken die Röhren gerade.
+Drei Schalter, bei Röhren- und Transistorvorstufe:
 
-Der Schalter **Abweichung der Entzerrung** gilt auch hier: Dann streuen Widerstände (1 %), Kondensatoren (3 %), Verstärkungsfaktor (4 %) und Steilheit (8 %) beider Röhren je Kanal.
+- **Eingangskapazität der Vorstufe:** zusätzlich zur Lastkapazität (Röhre passiv etwa 105 pF, in der Gegenkopplung etwa 50 pF, Transistor 20 pF). Beim MM sinkt die Höhenresonanz.
+- **Rauschen der Vorstufe:** 1,5 µV (Röhre) bzw. 0,8 µV (Transistor) effektiv am Eingang (20 kHz Bandbreite), vor der Entzerrung.
+- **Verzerrung der Vorstufe:** die gekrümmten Kennlinien und beim Transistor die Aussteuerungsgrenze; aus verstärken die Stufen gerade.
+
+Der Schalter **Abweichung der Entzerrung** gilt auch hier: Dann streuen Widerstände (1 %), Kondensatoren (3 %), Verstärkungsfaktor (4 %) und Steilheit (8 %) beider Röhren je Kanal, beim Transistor Stromverstärkung (24 %) und Ruheströme (8 %).
 
 ### Tonarm
 
@@ -128,7 +130,7 @@ Der Regler „Bauteilstreuung“ gilt für beide Strecken. Auf der Platte streue
 
 ## 7.5  Tests
 
-75 Tests in `phono-dsp` (plus Tests in `player`): RIAA-Gegenkurve exakt (Paar kürzt sich auf 10⁻⁹ dB), Frequenzgänge gegen die analytische Kurve (0,1 bis 0,15 dB), Abtastverzerrung gegen die Formel (8 %), Klirr gegen die Zielwerte (5 %), Kanaltrennung durch die ganze Strecke bei 1 und 8 kHz für alle Tonabnehmer, Limiter-Schwelle, Bass mono (über 30 dB bei 50 Hz gegenphasig), Vertikalbegrenzung, Mono-Durchgang, Pegel der Störungen (Rumpeln auf 1,5 dB, Rauschen auf 0,5 dB), Knisterdichte, Gleichlaufweg und Sprungfreiheit, Latenz und Bypass. Rechenaufwand (Release, alles an, 8×): etwa 11 % eines Kerns, mit Röhrenvorstufe passiv 13 %, in der Gegenkopplung 17 % (von Hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
+83 Tests in `phono-dsp` (plus Tests in `player`): RIAA-Gegenkurve exakt (Paar kürzt sich auf 10⁻⁹ dB), Frequenzgänge gegen die analytische Kurve (0,1 bis 0,15 dB), Abtastverzerrung gegen die Formel (8 %), Klirr gegen die Zielwerte (5 %), Kanaltrennung durch die ganze Strecke bei 1 und 8 kHz für alle Tonabnehmer, Limiter-Schwelle, Bass mono (über 30 dB bei 50 Hz gegenphasig), Vertikalbegrenzung, Mono-Durchgang, Pegel der Störungen (Rumpeln auf 1,5 dB, Rauschen auf 0,5 dB), Knisterdichte, Gleichlaufweg und Sprungfreiheit, Latenz und Bypass. Rechenaufwand (Release, alles an, 8×): etwa 11 % eines Kerns, mit Röhrenvorstufe passiv 13 %, in der Gegenkopplung 17 %, mit Transistorstufe 21 % (von Hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
 
 ## 7.6  Grenzen
 
@@ -136,7 +138,8 @@ Der Regler „Bauteilstreuung“ gilt für beide Strecken. Auf der Platte streue
 - Die Abtastverzerrung ist eine Näherung für kleine bis mittlere Verzerrung; Mistracking (Springen) fehlt.
 - Das Schneiden ist vereinfacht: kein Höhenlimit durch das Schneidstichel-Verhalten, keine Vorabtastung des Masters, keine Rillenabstandsregelung („Advance“ und variable Rillenbreite).
 - Die Tonarmresonanz hat eine feste Dämpfung und ist für beide Bewegungsrichtungen gleich. Kein Fußbodentrittschall, keine Rückkopplung vom Lautsprecher, kein Verzug oder Exzentrizität über Gleichlauf hinaus, keine elektrostatische Aufladung, keine Entzerrung nach anderen Kurven als RIAA.
-- Die Röhrenvorstufe hat feste Arbeitspunkte: keine Gitterströme, kein Netzbrummen, keine Mikrofonie, kein eigenes Netzteil. Ohne gewählten Übertrager werden MC-Tonabnehmer gerechnet, als säße ein idealer davor; eine Transistorstufe fehlt.
+- Die Transistorstufe ist vereinfacht: keine Temperaturdrift, keine Frequenzgrenzen der Transistoren, kein Stromrauschen, keine endliche Stufenrückwirkung.
+- Die Röhrenvorstufe hat feste Arbeitspunkte: keine Gitterströme, kein Netzbrummen, keine Mikrofonie, kein eigenes Netzteil. Ohne gewählten Übertrager werden MC-Tonabnehmer gerechnet, als säße ein idealer davor.
 - Der MC-Übertrager hat kein Eigenrauschen, keine Hysterese und keine Restmagnetisierung.
 - Der Gleichlauf wirkt auf das Signal vor der Röhre wie jede andere Verzögerung; die Strecke ist nicht auf die Tonhöhe der Musik abgestimmt.
 

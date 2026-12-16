@@ -76,7 +76,7 @@ With *Equalisation deviation*, inductances (10 %), winding capacitance (5 %) and
 
 ### Phono preamp
 
-Selectable under Details: **Ideal** (default), **Tube, passive RIAA** or **Tube, RIAA in the feedback**.
+Selectable under Details: **Ideal** (default), **Tube, passive RIAA**, **Tube, RIAA in the feedback** or **Transistor**.
 
 **Ideal.** RIAA equalisation from three R-C networks (C = 10 nF; R = 318 kΩ, 31.8 kΩ, 7.5 kΩ), normalised to 0 dB at 1 kHz. Spread with the slider *Component tolerance*: resistors 1 %, capacitors 3 %. The cutting curve is the exact inverse of the equalisation with nominal values. Such an inverse has, in digital form, a pole at half the calculation rate that never decays (a step in the signal would start a lasting oscillation there, which made the record permanently far too loud when a preset was changed during playback). The roots at z = −1 in both equalisation and cutting curve are therefore at z = −0.999 (decay 2.6 ms at 384 kHz); in the audible range this changes the response by less than 0.02 dB. The cutting curve is exact, the equalisation is not; a small deviation from the counter-curve remains, different per channel.
 
@@ -89,13 +89,15 @@ Selectable under Details: **Ideal** (default), **Tube, passive RIAA** or **Tube,
 
 The deviation with feedback comes from the finite gain and from the fact that a non-inverting amplifier cannot fall below 1. The loop is solved per sample without delay.
 
-Three switches, only with a tube preamp:
+**Transistor.** Two directly coupled stages on 24 V (quiescent currents 100 µA and 1 mA, collector resistors 100 kΩ and 10 kΩ, current gain 300), equalisation from the output to the emitter (390 Ω): 180 kΩ ‖ 18 nF in series with 15 kΩ ‖ 5 nF. The characteristics are exponential and the loop is solved per sample. Nominal values: −0.25 dB at 40 Hz, +0.1 dB at 16 kHz, second harmonic at 5 mV and 1 kHz about 0.002 %. The output limits at about ten times full scale (cut-off upwards, saturation downwards); with tubes on 250 V the limit is far higher.
 
-- **Input capacitance of the tube:** Miller capacitance on top of the load capacitance (about 105 pF passive, about 50 pF with feedback). With MM the treble resonance drops.
-- **Preamp noise:** 1.5 µV rms at the input (20 kHz bandwidth), before the equalisation.
-- **Tube distortion:** the curved characteristic; off, the tubes amplify linearly.
+Three switches, with a tube or transistor preamp:
 
-The switch **Equalisation deviation** applies here too: resistors (1 %), capacitors (3 %), amplification factor (4 %) and transconductance (8 %) of both tubes then spread per channel.
+- **Input capacitance of the preamp:** on top of the load capacitance (tube passive about 105 pF, with feedback about 50 pF, transistor 20 pF). With MM the treble resonance drops.
+- **Preamp noise:** 1.5 µV (tube) or 0.8 µV (transistor) rms at the input (20 kHz bandwidth), before the equalisation.
+- **Preamp distortion:** the curved characteristics and, with transistors, the overload limit; off, the stages amplify linearly.
+
+The switch **Equalisation deviation** applies here too: resistors (1 %), capacitors (3 %), amplification factor (4 %) and transconductance (8 %) of both tubes then spread per channel, with transistors current gain (24 %) and quiescent currents (8 %).
 
 ### Tonearm
 
@@ -128,7 +130,7 @@ The slider *Component tolerance* applies to both chains. On the record side thes
 
 ## 7.5  Tests
 
-75 tests in `phono-dsp` (plus tests in `player`): RIAA counter-curve exact (the pair cancels to 10⁻⁹ dB), frequency responses against the analytic curve (0.1 to 0.15 dB), tracing distortion against the formula (8 %), distortion against the targets (5 %), channel separation through the whole chain at 1 and 8 kHz for all cartridges, limiter threshold, bass mono (over 30 dB at 50 Hz out of phase), vertical limit, mono pass-through, disturbance levels (rumble within 1.5 dB, noise within 0.5 dB), crackle density, wow path and freedom from jumps, latency and bypass, changing settings during playback, loudness matching. Computing load (release, everything on, 8×): about 11 % of a core, with the tube preamp 13 % passive and 17 % with feedback (by hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
+83 tests in `phono-dsp` (plus tests in `player`): RIAA counter-curve exact (the pair cancels to 10⁻⁹ dB), frequency responses against the analytic curve (0.1 to 0.15 dB), tracing distortion against the formula (8 %), distortion against the targets (5 %), channel separation through the whole chain at 1 and 8 kHz for all cartridges, limiter threshold, bass mono (over 30 dB at 50 Hz out of phase), vertical limit, mono pass-through, disturbance levels (rumble within 1.5 dB, noise within 0.5 dB), crackle density, wow path and freedom from jumps, latency and bypass, changing settings during playback, loudness matching. Computing load (release, everything on, 8×): about 11 % of a core, with the tube preamp 13 % passive and 17 % with feedback, 21 % with the transistor stage (by hand: `cargo test --release -p phono-dsp cpu -- --ignored --nocapture`).
 
 ## 7.6  Limits
 
@@ -136,7 +138,8 @@ The slider *Component tolerance* applies to both chains. On the record side thes
 - The tracing distortion is an approximation for small to medium distortion; mistracking (skipping) is missing.
 - Cutting is simplified: no treble limit from the behaviour of the cutter, no preview of the master, no groove-spacing control (advance and variable pitch).
 - The tonearm resonance has a fixed damping and is the same for both directions of movement. No footfall, no feedback from the speaker, no warp or eccentricity beyond wow and flutter, no static charge, no equalisation curves other than RIAA.
-- The tube preamp has fixed operating points: no grid current, no mains hum, no microphonics, no power supply of its own. Without a selected transformer, MC cartridges are calculated as if an ideal one sat in front; a transistor stage is missing.
+- The transistor stage is simplified: no temperature drift, no frequency limits of the transistors, no current noise, no loading between the stages beyond the input resistance.
+- The tube preamp has fixed operating points: no grid current, no mains hum, no microphonics, no power supply of its own. Without a selected transformer, MC cartridges are calculated as if an ideal one sat in front.
 - The MC step-up transformer has no noise of its own, no hysteresis and no remanence.
 - Wow and flutter act on the signal before the tube like any other delay; the chain is not tuned to the pitch of the music.
 

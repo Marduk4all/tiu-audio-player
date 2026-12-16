@@ -1690,6 +1690,7 @@ impl App {
             PhonoPreamp::Ideal => t("Ideal (rechnerisch)", "Ideal (mathematical)"),
             PhonoPreamp::TubePassive => t("Röhre, passive RIAA", "Tube, passive RIAA"),
             PhonoPreamp::TubeFeedback => t("Röhre, RIAA in der Gegenkopplung", "Tube, RIAA in the feedback"),
+            PhonoPreamp::Transistor => t("Transistor", "Transistor"),
         };
         let mut preamp = engine.phono_preamp();
         egui::ComboBox::from_id_salt("phono_preamp").selected_text(name(preamp)).width(ui.available_width() - 8.0).show_ui(ui, |ui| {
@@ -1704,34 +1705,36 @@ impl App {
             PhonoPreamp::Ideal => t("Die Entzerrung wird genau gerechnet, ohne Verstärkerstufen.", "The equalisation is computed exactly, without amplifier stages."),
             PhonoPreamp::TubePassive => t("Zwei Trioden, dazwischen das Entzerrnetzwerk aus Widerständen und Kondensatoren mit Normwerten. Die Kurve liegt wenige Zehntel dB neben RIAA.", "Two triodes with the equalisation network of standard-value resistors and capacitors between them. The curve is a few tenths of a dB off RIAA."),
             PhonoPreamp::TubeFeedback => t("Das Netzwerk führt vom Ausgang auf die erste Röhre zurück. Das senkt den Klirr, die Kurve fällt aber im Tiefbass etwas ab (etwa −0,7 dB bei 40 Hz).", "The network feeds back from the output to the first tube. This lowers distortion, but the curve drops a little in the deep bass (about −0.7 dB at 40 Hz)."),
+            PhonoPreamp::Transistor => t("Zwei Transistoren an 24 V mit der Entzerrung in der Gegenkopplung. Sehr nah an RIAA und fast ohne Klirr, dafür weniger Aussteuerungsreserve: etwa das Zehnfache der Vollaussteuerung, laute Knackser werden beschnitten.", "Two transistors on 24 V with the equalisation in the feedback. Very close to RIAA with almost no distortion, but less headroom: about ten times full scale, loud clicks get clipped."),
         });
         if preamp == PhonoPreamp::Ideal {
             return;
         }
+        let transistor = preamp == PhonoPreamp::Transistor;
         ui.add_space(2.0);
         Self::phono_feature_box(
             ui,
             engine,
             PhonoFeature::InputCapacitance,
-            t("Eingangskapazität der Röhre", "Input capacitance of the tube"),
-            t("Die Röhre belastet den Tonabnehmer zusätzlich (Millerkapazität)", "The tube loads the cartridge in addition (Miller capacitance)"),
-            &tf!("Die erste Röhre wirkt wie ein weiterer Kondensator am Tonabnehmer, hier {} pF zusätzlich zur eingestellten Lastkapazität. Beim MM sinkt dadurch die Höhenresonanz.", "The first tube acts like another capacitor on the cartridge, here {} pF on top of the set load capacitance. With MM this lowers the treble resonance.", i18n::num(preamp.input_capacitance_pf(), 0)),
+            t("Eingangskapazität der Vorstufe", "Input capacitance of the preamp"),
+            t("Die erste Stufe belastet den Tonabnehmer zusätzlich", "The first stage loads the cartridge in addition"),
+            &tf!("Die erste Stufe wirkt wie ein weiterer Kondensator am Tonabnehmer, hier {} pF zusätzlich zur eingestellten Lastkapazität. Beim MM sinkt dadurch die Höhenresonanz, bei der Röhre deutlich, beim Transistor kaum.", "The first stage acts like another capacitor on the cartridge, here {} pF on top of the set load capacitance. With MM this lowers the treble resonance, clearly with tubes, hardly with transistors.", i18n::num(preamp.input_capacitance_pf(), 0)),
         );
         Self::phono_feature_box(
             ui,
             engine,
             PhonoFeature::PreampNoise,
             t("Rauschen der Vorstufe", "Preamp noise"),
-            t("Rauschen der ersten Röhre", "Noise of the first tube"),
-            t("Etwa 1,5 µV am Eingang (Annahme), rund 80 dB unter Vollaussteuerung. Die Entzerrung hebt den tiefen Anteil an.", "About 1.5 µV at the input (assumption), some 80 dB below full scale. The equalisation lifts the low part."),
+            t("Rauschen der ersten Stufe", "Noise of the first stage"),
+            if transistor { t("Etwa 0,8 µV am Eingang (Annahme), rund 88 dB unter Vollaussteuerung. Die Entzerrung hebt den tiefen Anteil an.", "About 0.8 µV at the input (assumption), some 88 dB below full scale. The equalisation lifts the low part.") } else { t("Etwa 1,5 µV am Eingang (Annahme), rund 80 dB unter Vollaussteuerung. Die Entzerrung hebt den tiefen Anteil an.", "About 1.5 µV at the input (assumption), some 80 dB below full scale. The equalisation lifts the low part.") },
         );
         Self::phono_feature_box(
             ui,
             engine,
             PhonoFeature::PreampDistortion,
-            t("Verzerrung der Röhren", "Tube distortion"),
-            t("Gekrümmte Kennlinie der beiden Trioden", "Curved characteristic of the two triodes"),
-            t("Vor allem die zweite Oberwelle, bei normalen Pegeln unter 1 %. Aus: die Röhren verstärken gerade.", "Mainly the second harmonic, below 1 % at normal levels. Off: the tubes amplify linearly."),
+            t("Verzerrung der Vorstufe", "Preamp distortion"),
+            t("Gekrümmte Kennlinie und Aussteuerungsgrenze", "Curved characteristic and overload limit"),
+            if transistor { t("Bei normalen Pegeln praktisch keine Oberwellen; weit darüber begrenzt die Versorgungsspannung hart. Aus: die Stufen verstärken gerade und unbegrenzt.", "Practically no harmonics at normal levels; far above them the supply voltage limits hard. Off: the stages amplify linearly without limit.") } else { t("Vor allem die zweite Oberwelle, bei normalen Pegeln unter 1 %. Aus: die Röhren verstärken gerade.", "Mainly the second harmonic, below 1 % at normal levels. Off: the tubes amplify linearly.") },
         );
     }
 
@@ -1941,7 +1944,7 @@ impl App {
             engine,
             PhonoFeature::RiaaTolerance,
             t("Abweichung der Entzerrung", "Equalisation deviation"),
-            t("Toleranz der Widerstände und Kondensatoren der RIAA-Entzerrung, bei Röhren auch der Röhren", "Tolerance of the resistors and capacitors of the RIAA equalisation, with tubes also of the tubes"),
+            t("Toleranz der Widerstände und Kondensatoren der RIAA-Entzerrung, in den gebauten Vorstufen auch der Röhren oder Transistoren", "Tolerance of the resistors and capacitors of the RIAA equalisation, in the built preamps also of the tubes or transistors"),
             t("Die Schneidkennlinie ist genau, die Entzerrung besteht aus Bauteilen mit Toleranz (Annahme: Widerstände 1 %, Kondensatoren 3 %). Dadurch bleibt eine kleine Abweichung von der Gegenkurve, je Kanal anders. Aus: Entzerrung exakt.", "The cutting curve is exact, the equalisation consists of parts with tolerance (assumption: resistors 1 %, capacitors 3 %). A small deviation from the counter-curve remains, different per channel. Off: exact equalisation."),
         );
     }
@@ -2621,7 +2624,7 @@ mod tests {
         for lang in [i18n::Lang::De, i18n::Lang::En] {
             i18n::set(lang);
             for tab in [Tab::Sound, Tab::Details, Tab::Test] {
-                for (route, preamp) in [(Route::Tube, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::TubeFeedback), (Route::Tube, PhonoPreamp::Ideal)] {
+                for (route, preamp) in [(Route::Tube, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::TubeFeedback), (Route::Phono, PhonoPreamp::Transistor), (Route::Tube, PhonoPreamp::Ideal)] {
                     if let Ok(engine) = &app.engine {
                         engine.set_phono_preamp(preamp);
                         if preamp == PhonoPreamp::TubeFeedback {
