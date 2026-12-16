@@ -60,7 +60,7 @@ scripts/bundle_macos.sh               # dist/TIU Audio Player.app
 
 The tests check measured values against expected ones (for example the frequency response against a voltage divider within 0.25 dB, a cross-check with complex arithmetic within 0.15 dB, smoothness of the characteristics, stability of the feedback with an impulse and loud music, bit-exactness with functions switched off). Format tests with real files need `ffmpeg`. CI (`.github/workflows/ci.yml`) builds and tests on macOS, Linux and Windows. The workflow `.github/workflows/release.yml` builds the programs for macOS (Apple Silicon), Linux and Windows when a tag `v*` is set (or by hand) and attaches them to the GitHub release; they are not signed.
 
-State of the tests (0.2.1): 65 in `phono-dsp` (plus one timing measurement, run by hand), 76 and 80 in `tube-dsp` (library and presets), 56 in the player library, 13 in the program, 7 format tests; one interface test (`bars_keep_their_height_over_many_frames`) fails outside a window and is skipped (`-- --skip bars_keep_their_height`).
+State of the tests (0.2.1): 65 in `phono-dsp` (plus one timing measurement, run by hand), 76 and 80 in `tube-dsp` (library and presets), 56 in the player library, 13 in the program, 7 format tests.
 
 ## 5.4  Command-line tool
 

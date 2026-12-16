@@ -2427,7 +2427,8 @@ mod tests {
             tops.push(top);
             bottoms.push(bottom);
         }
-        assert!(tops[0] > 10.0 && tops[0] < 60.0, "obere Zeile {:?}", tops);
+        // Zwei Zeilen (Schalter, Gesamt-Preset) mit Audiogerät, ohne eine weniger
+        assert!(tops[0] > 10.0 && tops[0] < 90.0, "obere Zeile {:?}", tops);
         assert!(tops[1..].iter().all(|t| (t - tops[3]).abs() < 0.5), "obere Zeile wächst: {tops:?}");
         assert!(bottoms[1..].iter().all(|b| (b - bottoms[3]).abs() < 0.5), "untere Leisten wachsen: {bottoms:?}");
     }
