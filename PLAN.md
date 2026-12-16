@@ -255,3 +255,5 @@ Später möglich: Röhren-Phonovorstufe aus den vorhandenen Stufen, MC-Übertrag
 **Bibliothek nach Tags (16. Dez. 2026):** Quellenumschalter „Dateien | Bibliothek“, Index mit Künstler → Album → Titel (`player/src/index.rs`), gemerkt als `library.tsv` ohne Datenbank; SQLite ist dafür vorerst nicht nötig. Offen: Suche, Genre und Jahr.
 
 **Release 0.4.0 (16. Dez. 2026):** Drei Spalten mit Warteschlange und M3U, Bibliothek nach Tags mit Künstlersuche, ein „Öffnen …“-Menü, neu geordnete Leisten, Spalten beim Start beim letzten Titel. Screenshots und Texte nachgezogen. Offen: Radio, Navidrome.
+
+**Release 0.4.1 (16. Dez. 2026):** Beim Start wird die Auswahl in den Spalten ganz ins Bild gerückt.
