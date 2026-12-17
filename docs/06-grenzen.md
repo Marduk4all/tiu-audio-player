@@ -9,6 +9,7 @@
 - **Gegenkopplung:** Bei Eintakt ab etwa 14 dB im Bass unruhig; kein Kompensationskondensator, keine Schwingsicherung.
 - **Lautsprecher:** gerechnet wird die Spannung an der Box, nicht der Schall (keine Abstrahlung, keine Laufzeit zwischen den Wegen).
 - **Plattformen:** Getestet nur unter macOS. Die Pakete für Linux und Windows werden beim Release gebaut, aber auf echten Rechnern nicht geprüft. Die Mac-App ist nur ad hoc signiert (erster Start: Rechtsklick, „Öffnen“).
+- **Server:** Der Subsonic-Client ist nur gegen einen Nachbau im Test und gegen einen Navidrome-Server des Projektinhabers geprüft, nicht gegen Airsonic oder Gonic. Titel werden vor dem Abspielen ganz geladen (kein Streamen mit Vorspulen), und Titel vom Server stehen nicht in gespeicherten Playlists.
 - **Oberfläche:** Hörbarkeit und Aussehen wurden vom Projektinhaber geprüft; automatisiert getestet sind Logik und Layout-Stabilität.
 
 ## 6.2  Phono-Strecke

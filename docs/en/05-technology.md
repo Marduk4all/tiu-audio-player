@@ -13,6 +13,11 @@ The workspace has three crates: **`tube-dsp`** (tube calculation without input o
 | Sample-rate conversion | rubato |
 | Buffer between threads | rtrb |
 | Audio output | cpal |
+| Server (Subsonic) | ureq (HTTP, rustls), serde_json, md-5 |
+
+**Sleep mode:** If bypass stays on for more than ten seconds, the tube model stops computing (`SLEEP_AFTER_S` in `tube-dsp/src/model.rs`); only the delay keeps running so the bypass stays time-aligned. On switching back it is cleared, runs inaudibly for 0.12 s and is then faded in. A new model created in bypass (app start, a control moved) sleeps at once.
+
+**Server:** `player/src/subsonic.rs` speaks the Subsonic protocol (JSON, token login `md5(password + salt)`), downloads tracks into a cache next to the settings and provides the columns through the `MediaSource` trait; all network access runs in its own threads.
 
 **Threads:** the GUI thread handles the interface and track list. The decoder thread decodes, adapts the sample rate, calculates the vinyl model, the tube model, the output headroom and the limiter (`player/src/truepeak.rs`) and fills the buffer. The audio callback only reads from the buffer, without locks, memory allocation or file access. A small buffer makes controls audible quickly.
 
@@ -62,7 +67,7 @@ scripts/bundle_macos.sh               # dist/TIU Audio Player.app
 
 The tests check measured values against expected ones (for example the frequency response against a voltage divider within 0.25 dB, a cross-check with complex arithmetic within 0.15 dB, smoothness of the characteristics, stability of the feedback with an impulse and loud music, bit-exactness with functions switched off). Format tests with real files need `ffmpeg`. CI (`.github/workflows/ci.yml`) builds and tests on macOS, Linux and Windows. The workflow `.github/workflows/release.yml` builds the programs for macOS (Apple Silicon), Linux and Windows when a tag `v*` is set (or by hand) and attaches them to the GitHub release; they are not signed.
 
-State of the tests (0.4.1): 83 in `phono-dsp` (plus one timing measurement, run by hand), 76 and 80 in `tube-dsp` (library and presets), 62 in the player library, 21 in the program, 7 format tests.
+State of the tests (0.5.0): 83 in `phono-dsp` (plus one timing measurement, run by hand), 78 and 80 in `tube-dsp` (library and presets), 71 in the player library, 26 in the program, 7 format tests.
 
 ## 5.4  Command-line tool
 

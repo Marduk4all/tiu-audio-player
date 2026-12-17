@@ -261,3 +261,5 @@ Später möglich: Röhren-Phonovorstufe aus den vorhandenen Stufen, MC-Übertrag
 **Subsonic-Client (17. Dez. 2026):** Dritte Quelle „Server“ (`player/src/subsonic.rs`, `ureq`, `serde_json`, `md-5`): Token-Anmeldung ohne gespeichertes Passwort, Künstler → Album → Titel, Laden der Originaldatei in einen Cache, Vorladen des nächsten Titels. Getestet gegen einen Scheinserver, nicht gegen Navidrome selbst. Offen: Suche auf dem Server, Titel vom Server in der gespeicherten Warteschlange, Fortschritt beim Laden.
 
 **Schlafendes Röhrenmodell (17. Dez. 2026):** Nach zehn Sekunden Bypass (Tube Stage aus oder Gesamt-Bypass) rechnet das Röhrenmodell nicht mehr mit (`tube-dsp/src/model.rs`, `SLEEP_AFTER_S`); beim Zurückschalten wird es geleert, läuft 0,12 s unhörbar mit und wird dann eingeblendet. Die Platte spart die Rechenzeit schon vorher sofort. Ungeprüft: Hörtest und gemessene Rechenlast.
+
+**Release 0.5.0 (17. Dez. 2026):** Subsonic-Client „Server“, schlafendes Röhrenmodell im Bypass, Dateibrowser mit drei Ordnerebenen und Zurück-Knopf, Menü „Optionen“, fettes blaues Wasserzeichen vor der Wellenform. Screenshots noch auf 0.4.x (Oberfläche seitdem verändert).

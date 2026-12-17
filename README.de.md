@@ -36,12 +36,12 @@ Du wählst einen Ordner mit Musik. Der Player spielt ihn ab und schickt den Klan
 - **Netzteil:** Gleichrichter, Ladekondensator und Siebkette aus Bauteilen. Einbruch bei Last, Brummen aus dem Netzteil und auf Wunsch ein gemeinsames Netzteil für beide Kanäle.
 - **Kabel, Weiche und Lautsprecher:** Der Verstärker sieht ein echtes Lastnetzwerk, der Frequenzgang folgt also der Impedanz des Lautsprechers.
 - **Eigenheiten echter Geräte:** Bauteilstreuung (jeder Kanal bekommt etwas andere Teile), Röhrenalter, Aufwärmphase, Heizungsbrummen, Mikrofonie, Brummen und Rauschen.
-- **8-faches Oversampling** als Option, für weniger Aliasing bei harter Übersteuerung.
+- **8-faches Oversampling** als Option, für weniger Aliasing bei harter Übersteuerung. Einstellungen für das ganze Programm (Oversampling, Anzeige, Ausgangsreserve und Limiter) stehen oben im Menü **Optionen**.
 - **Phono-Strecke:** eine zuschaltbare Schallplatte vor der Röhre: Mastering-Limiter, Bass mono, Schneidkennlinie, Abtastverzerrung der Nadel, Tonabnehmer (MM und MC, mit Last und Kabel), Übersprechen, RIAA-Entzerrung (ideal oder als Röhrenvorstufe aus Bauteilen) und auf Wunsch Rumpeln, Gleichlauf (Wow und Flutter), Knistern und Rillenrauschen. Eigene Schalter, Presets und eine Grafik der Kanaltrennung, getrennt von der Röhrenseite.
 
 ## Hören, dann prüfen
 
-- **Dateien und Bibliothek:** in drei Spalten durch Ordner stöbern oder sie in eine Bibliothek aufnehmen, die nach den Tags sortiert (Künstler, Album, Titel), mit Künstlersuche; dazu Warteschlange und M3U-Playlists. Die Bibliothek bleibt auf deinem Rechner.
+- **Dateien, Bibliothek und Server:** in drei Ebenen durch Ordner stöbern (Ordner, Unterordner, Unter-Unterordner, mit Zurück-Knopf), sie in eine Bibliothek aufnehmen, die nach den Tags sortiert (Künstler, Album, Titel), mit Künstlersuche, oder sich mit einem Subsonic-/OpenSubsonic-Server wie Navidrome verbinden; dazu Warteschlange und M3U-Playlists. Die Bibliothek bleibt auf deinem Rechner, und die Anmeldung am Server speichert kein Passwort.
 - **Vinyl Stage, Tube Stage und Bypass:** Platte und Röhre lassen sich getrennt ein- und ausschalten, oder beide zusammen mit **Bypass**, mit abgeglichener Lautheit in jeder Kombination (die Plattenstrecke führt langsam mit der Musik nach), damit nicht automatisch die lautere Fassung gewinnt.
 - **Schutz am Ausgang:** eine feste Ausgangsreserve (Grundeinstellung −5 dB) und ein True-Peak-Limiter als letzte Stufe. Eine Warnlampe erscheint nur, solange der Limiter arbeitet.
 - **Wellenform:** die RMS-Form des Titels, auf die lauteste Stelle skaliert, mit dem Titel als Wasserzeichen.
@@ -71,7 +71,7 @@ cargo run --release -p player
 scripts/bundle_macos.sh      # macOS-App in dist/
 ```
 
-Ordner öffnen (oder ins Fenster ziehen) und in drei Spalten darin stöbern, oder ihn in die **Bibliothek** aufnehmen, die nach den Tags sortiert (Künstler, Album, Titel). Einen Titel doppelklicken und **Vinyl Stage** und **Tube Stage** ein- und ausschalten. Formate: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF.
+Ordner öffnen (oder ins Fenster ziehen) und in drei Ordnerebenen darin stöbern, in die **Bibliothek** aufnehmen, die nach den Tags sortiert (Künstler, Album, Titel), oder sich an einem **Server** anmelden (Subsonic/OpenSubsonic, zum Beispiel Navidrome). Einen Titel doppelklicken und **Vinyl Stage** und **Tube Stage** ein- und ausschalten. Formate: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF.
 
 ## Dokumentation
 

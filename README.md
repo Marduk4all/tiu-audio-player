@@ -36,12 +36,12 @@ You pick a folder of music. The player plays it and, if you like, runs the sound
 - **Power supply:** rectifier, reservoir capacitor and filter built from parts. Sag, hum from the supply and an optional shared supply for both channels.
 - **Cable, crossover and speaker:** the amplifier sees a real load network, so the frequency response follows the speaker impedance.
 - **Imperfections:** component tolerance (each channel gets slightly different parts), tube ageing, warm-up, heater hum, microphonics, hum and noise.
-- **8× oversampling** as an option, for less aliasing at hard overdrive.
+- **8× oversampling** as an option, for less aliasing at hard overdrive. Program-wide settings (oversampling, display, output headroom and limiter) are in the **Options** menu at the top.
 - **Vinyl chain:** an optional record in front of the tube: mastering limiter, bass mono, cutting curve, stylus tracing distortion, cartridge (MM and MC, with load and cable), channel crosstalk, RIAA equalisation (ideal or as a tube preamp built from parts) and, if you like, rumble, wow and flutter, crackle and groove noise. Own switches, presets and a graph of channel separation, separate from the tube side.
 
 ## Hear it, then check it
 
-- **Files and library:** browse folders in three columns, or add them to a library sorted by tags (artist, album, track) with an artist search; queue and M3U playlists. The library stays on your computer.
+- **Files, library and server:** browse folders in three levels (folder, subfolder, sub-subfolder, with a Back button), add them to a library sorted by tags (artist, album, track) with an artist search, or connect to a Subsonic/OpenSubsonic server such as Navidrome; queue and M3U playlists. The library stays on your computer, and the server login keeps no password.
 - **Vinyl, tube sound and bypass:** vinyl and tube can be switched on and off separately, or both at once with **Bypass**, with matched loudness in every combination (the record chain also follows the music slowly), so the louder version does not win by default.
 - **Output protection:** a fixed output headroom (−5 dB by default) and a true-peak limiter as the last stage. A warning lamp appears only while the limiter works.
 - **Waveform:** the RMS shape of the track, scaled to its loudest point, with the title as a watermark.
@@ -71,7 +71,7 @@ cargo run --release -p player
 scripts/bundle_macos.sh      # macOS app in dist/
 ```
 
-Open a folder (or drop it into the window) and browse it in three columns, or add it to the **Library**, which sorts your tracks by their tags (artist, album, track). Double-click a track, and switch **Vinyl Stage** and **Tube Stage** on and off. Formats: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF. The interface is in English or German, chosen from the system language and switchable with the flags at the top.
+Open a folder (or drop it into the window) and browse it in three folder levels, add it to the **Library**, which sorts your tracks by their tags (artist, album, track), or sign in to a **Server** (Subsonic/OpenSubsonic, for example Navidrome). Double-click a track, and switch **Vinyl Stage** and **Tube Stage** on and off. Formats: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF. The interface is in English or German, chosen from the system language and switchable with the flags at the top.
 
 ## Documentation
 

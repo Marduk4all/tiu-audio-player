@@ -9,6 +9,7 @@
 - **Negative feedback:** single-ended stages become restless in the bass from about 14 dB; there is no compensation capacitor and no protection against oscillation.
 - **Speaker:** the voltage at the cabinet is calculated, not the sound (no radiation, no time difference between the drivers).
 - **Platforms:** tested on macOS only. The Linux and Windows packages are built for each release but have not been tried on real machines. The Mac app is only ad-hoc signed (first start: right-click, *Open*).
+- **Server:** The Subsonic client is only tested against a mock server and a Navidrome server of the project owner, not against Airsonic or Gonic. Tracks are downloaded completely before playing (no streaming with seeking ahead), and tracks from the server are not in saved playlists.
 - **Interface:** audibility and looks were checked by the project owner; logic and layout stability are tested automatically.
 
 ## 6.2  Vinyl chain

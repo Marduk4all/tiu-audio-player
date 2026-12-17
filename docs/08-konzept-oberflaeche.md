@@ -1,6 +1,6 @@
 # Konzept: Oberfläche mit Quellen und drei Spalten
 
-Entwurf vom 16. Dez. 2026. Gebaut sind Bauschritt 1 (Spalten und Warteschlange für „Dateien“, M3U) und aus Schritt 3 die Bibliothek nach Tags mit Quellenumschalter und Künstlersuche; noch ohne Radio, Navidrome, ⌘-Tasten, Pfeiltasten in den Spalten und Suche über alle Spalten.
+Entwurf vom 16. Dez. 2026. Gebaut sind Bauschritt 1 (Spalten und Warteschlange für „Dateien“, M3U), aus Schritt 3 die Bibliothek nach Tags mit Quellenumschalter und Künstlersuche und Schritt 4 als Subsonic-Client „Server“ (Navidrome und Verwandte; Stand 0.5.0). Bei „Dateien“ sind die drei Spalten inzwischen drei Ordnerebenen und die Titel stehen unten neben der Warteschlange. Noch ohne Radio, ⌘-Tasten, Pfeiltasten in den Spalten und Suche über alle Spalten.
 
 ## Grundidee
 
@@ -62,7 +62,7 @@ In Bibliothek und Navidrome lässt sich Spalte 1 umschalten: Künstler, Genre, J
 1. Drei Spalten und Warteschlange für „Dateien“ (mit Unterordnern) samt Trait, M3U.
 2. Radio und URL.
 3. Bibliothek (SQLite), Suche.
-4. Navidrome.
+4. Navidrome (gebaut als Subsonic-Client, siehe [Bedienung](03-bedienung.md)).
 
 ## Offen
 

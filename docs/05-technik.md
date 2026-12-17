@@ -13,6 +13,11 @@ Der Workspace hat drei Crates: **`tube-dsp`** (Röhrenrechnung, ohne Ein-/Ausgab
 | Abtastratenwandlung | rubato |
 | Puffer zwischen Threads | rtrb |
 | Audioausgabe | cpal |
+| Server (Subsonic) | ureq (HTTP, rustls), serde_json, md-5 |
+
+**Schlafmodus:** Steht der Bypass länger als zehn Sekunden, rechnet das Röhrenmodell nicht mehr mit (`SLEEP_AFTER_S` in `tube-dsp/src/model.rs`); nur die Verzögerung läuft weiter, damit der Bypass zeitgleich bleibt. Beim Zurückschalten wird es geleert, läuft 0,12 s unhörbar mit und wird dann eingeblendet. Ein neues Modell im Bypass (Start der App, Reglerbewegung) schläft gleich.
+
+**Server:** `player/src/subsonic.rs` spricht das Subsonic-Protokoll (JSON, Tokenanmeldung `md5(Passwort + Salz)`), lädt Titel in einen Zwischenspeicher neben den Einstellungen und liefert die Spalten über das Trait `MediaSource`; alle Netzzugriffe laufen in eigenen Threads.
 
 **Threads:** Der GUI-Thread bedient Oberfläche und Titelliste. Der Decoder-Thread dekodiert, passt die Abtastrate an, rechnet das Plattenmodell, das Röhrenmodell, die Ausgangsreserve und den Limiter (`player/src/truepeak.rs`) und füllt den Puffer. Der Audio-Callback liest nur aus dem Puffer, ohne Sperren, Speicheranforderungen oder Dateizugriffe. Ein kleiner Puffer sorgt dafür, dass Regler schnell hörbar wirken.
 
@@ -62,7 +67,7 @@ scripts/bundle_macos.sh               # dist/TIU Audio Player.app
 
 Die Tests prüfen Messwerte gegen erwartete Werte (zum Beispiel Frequenzgang gegen Spannungsteiler auf 0,25 dB, Gegenprobe mit komplexer Rechnung auf 0,15 dB, Glattheit der Kennlinien, Stabilität der Gegenkopplung mit Impuls und lauter Musik, Bitgleichheit bei ausgeschalteten Funktionen). Format-Tests mit echten Dateien brauchen `ffmpeg`. Die CI (`.github/workflows/ci.yml`) baut und testet auf macOS, Linux und Windows. Der Workflow `.github/workflows/release.yml` baut beim Setzen eines Tags `v*` (oder von Hand) die Programme für macOS (Apple Silicon), Linux und Windows und hängt sie ans GitHub-Release; sie sind nicht signiert.
 
-Stand der Tests (0.4.1): 83 in `phono-dsp` (dazu eine Zeitmessung, nur von Hand), 76 und 80 in `tube-dsp` (Bibliothek und Presets), 62 in der Player-Bibliothek, 21 im Programm, 7 Formattests.
+Stand der Tests (0.5.0): 83 in `phono-dsp` (dazu eine Zeitmessung, nur von Hand), 78 und 80 in `tube-dsp` (Bibliothek und Presets), 71 in der Player-Bibliothek, 26 im Programm, 7 Formattests.
 
 ## 5.4  Kommandozeilenwerkzeug
 
