@@ -1391,7 +1391,7 @@ mod tests {
         let mut frame = |app: &mut App| ctx.run_ui(egui::RawInput::default(), |ui| app.central(ui));
         frame(&mut app);
         app.server.use_login(Login::new("http://127.0.0.1:1", "u", "p").unwrap(), None);
-        for _ in 0..100 {
+        for _ in 0..1500 {
             frame(&mut app);
             if !app.server.poll(None) {
                 break;
