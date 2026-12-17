@@ -24,7 +24,11 @@ Tastatur: Leertaste = Play/Pause, Pfeile links/rechts = 5 s springen.
 
 **Bibliothek (seit 0.4.0).** Über den Spalten wechselt man zwischen **Dateien** und **Bibliothek**; jede merkt sich ihre Auswahl. Bei „Dateien“ steht daneben „Öffnen …“ (Menü: Datei, Ordner, Playlist; eine Datei kommt allein in die Warteschlange, ein Ordner in die Spalten). „Ordner hinzufügen …“ liest die Tags aller Titel darunter; die Spalten sind dann Künstler (Albumkünstler, sonst Künstler), Album und Titel. Neben „Künstler“ sucht ein Feld in den Namen. Beim Start stehen die Spalten wieder dort, wo der zuletzt gespielte Titel liegt, und er ist markiert. „Neu einlesen“ öffnet nur neue und geänderte Dateien, „Entfernen“ nimmt einen Ordner aus der Bibliothek (die Dateien bleiben). Ein gerade nicht erreichbarer Ordner behält seine Einträge. Gemerkt wird die Bibliothek in `library.tsv` neben den Einstellungen.
 
-## 3.3  Reiter „Klang“
+**Ordner bei „Dateien“.** Die drei Spalten oben zeigen nur Ordner: Ordner, Unterordner und Unter-Unterordner. Ein Klick auf einen Ordner der dritten Spalte rückt alle Spalten eine Ebene tiefer, „‹ Zurück“ neben „Öffnen …“ wieder eine hinauf (auch über den geöffneten Ordner hinaus). Die Titel des gewählten Ordners stehen unten links neben der Warteschlange.
+
+**Server (seit 0.5.0).** Die dritte Quelle neben „Dateien“ und „Bibliothek“ ist ein Subsonic-Server (Navidrome, Airsonic, Gonic und andere, auch OpenSubsonic). „Server“ zeigt ein Anmeldeformular: Adresse (zum Beispiel `192.168.1.10:4533` oder `http://192.168.1.10:4533`; ohne `http://` oder `https://` probiert die App beide, und eine aus dem Browser kopierte Adresse mit `/app/…` wird auf den Server gekürzt), Benutzer und Passwort. Das Passwort wird nur für die Anmeldung gelesen; gespeichert werden Adresse, Benutzer und ein Token (MD5 aus Passwort und Salz, wie das Protokoll es vorsieht), nicht das Passwort. Die Spalten sind Künstler, Album und Titel; die Suche neben „Künstler“ filtert die Namen. Ein Titel wird beim Abspielen als Originaldatei in einen Ordner `cache` neben den Einstellungen geladen und von dort gespielt, der nächste Titel der Warteschlange schon vorher (nahtlos). Der Ordner wird beim Start und beim Abmelden geleert und hält höchstens zwölf Titel. Beim Start stehen Künstler und Album wieder beim zuletzt gespielten Titel, und „Play“ spielt ihn. „Neu laden“ liest den Server neu, „Abmelden“ vergisst die Zugangsdaten. Titel vom Server stehen nicht in gespeicherten Playlists und nicht in der Warteschlange nach einem Neustart. Mit „Alle“ im Künstler ist die Titelliste leer: bei einem Server wären das alle Titel auf einmal. Unverschlüsseltes `http://` ist im eigenen Netz oder über Tailscale üblich; im offenen Netz sollte es `https://` sein.
+
+ „Klang“
 
 Die Grundeinstellungen der gewählten Strecke.
 
@@ -79,7 +83,7 @@ Du wählst, was verglichen wird: **Platte**, **Röhre** oder **Platte und Röhre
 
 ## 3.6  CPU-Anzeige
 
-Gemessen wird, wie viel Zeit das Röhren- und das Plattenmodell zusammen für die Musik brauchen, im Verhältnis zu deren Dauer, bezogen auf einen Prozessorkern. Über 100 % kommt die Berechnung nicht hinterher (Ton knackt). Grau, ab 50 % orange, ab 80 % rot. Mehr Last: Gegentakt-Endstufe, starke Gegenkopplung, zwei Vorstufen, 8× Oversampling und die Platte (alles an: etwa 11 % eines Kerns zusätzlich, mit Röhrenvorstufe bis 17 %). Bei ausgeblendeten Grafiken sinkt die Bildrate, um Rechenleistung zu sparen.
+Gemessen wird, wie viel Zeit das Röhren- und das Plattenmodell zusammen für die Musik brauchen, im Verhältnis zu deren Dauer, bezogen auf einen Prozessorkern. Über 100 % kommt die Berechnung nicht hinterher (Ton knackt). Grau, ab 50 % orange, ab 80 % rot. Im Bypass sinkt die Last: Die Platte rechnet sofort nicht mehr mit, das Röhrenmodell nach zehn Sekunden (kürzeres Umschalten zum Vergleichen lässt es warm); beim Zurückschalten läuft es nach einem kurzen, unhörbaren Einschwingen wieder an. Mehr Last: Gegentakt-Endstufe, starke Gegenkopplung, zwei Vorstufen, 8× Oversampling und die Platte (alles an: etwa 11 % eines Kerns zusätzlich, mit Röhrenvorstufe bis 17 %). Bei ausgeblendeten Grafiken sinkt die Bildrate, um Rechenleistung zu sparen.
 
 ## 3.7  Gespeichert wird
 

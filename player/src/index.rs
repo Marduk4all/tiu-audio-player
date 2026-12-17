@@ -155,6 +155,7 @@ impl Index {
                             disc: disc.parse().ok(),
                             track: track.parse().ok(),
                             duration_s: duration.parse().ok(),
+                            remote: None,
                         },
                         album_artist: word(album_artist),
                         modified,
@@ -236,7 +237,7 @@ mod tests {
     use super::*;
 
     fn entry(path: &str, artist: Option<&str>, album_artist: Option<&str>, album: Option<&str>, number: u32) -> Entry {
-        let track = Track { path: path.into(), file_name: path.into(), title: Some(path.into()), artist: artist.map(Into::into), album: album.map(Into::into), disc: None, track: Some(number), duration_s: Some(1.5) };
+        let track = Track { path: path.into(), file_name: path.into(), title: Some(path.into()), artist: artist.map(Into::into), album: album.map(Into::into), disc: None, track: Some(number), duration_s: Some(1.5), remote: None };
         Entry { track, album_artist: album_artist.map(Into::into), modified: 7, size: 9 }
     }
 

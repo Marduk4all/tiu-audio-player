@@ -14,6 +14,7 @@ use tube_dsp::{Catalog, Feature, Slot, Tolerance};
 mod browse_ui;
 
 use player::browse;
+use player::subsonic::Login;
 use player::library::{is_audio_file, scan_folder, Track};
 use player::presets::{self, Kind as PresetKind, Preset};
 use player::settings::{self, Values};
@@ -61,6 +62,7 @@ struct App {
     /// Die drei Spalten über der Warteschlange.
     browser: Option<browse_ui::Browser>,
     library: browse_ui::LibraryState,
+    server: browse_ui::ServerState,
     source: browse_ui::SourceKind,
     tracks: Vec<Track>,
     current: Option<usize>,
@@ -264,6 +266,7 @@ impl App {
             folder: None,
             browser: None,
             library: Default::default(),
+            server: Default::default(),
             source: Default::default(),
             tracks: Vec::new(),
             current: None,
@@ -382,7 +385,7 @@ impl App {
         self.current = Some(index);
         self.last_track = Some(index);
         engine.set_paused(false);
-        engine.play(self.tracks[index].path.clone(), self.generation);
+        self.dispatch(index, false);
     }
 
     fn play_pause(&mut self) {
@@ -391,6 +394,10 @@ impl App {
             (Ok(_), None) => {
                 if self.tracks.is_empty() {
                     self.tracks = self.shown_tracks();
+                    // Ohne gemerkte Warteschlange (Server): ab dem zuletzt gespielten Titel, den die Spalten markieren
+                    if self.last_track.is_none() {
+                        self.last_track = self.mark_position();
+                    }
                 }
                 let resume = self.last_track.filter(|i| *i < self.tracks.len() && !self.failed.contains(i));
                 if let Some(first) = resume.or_else(|| (0..self.tracks.len()).find(|i| !self.failed.contains(i))) {
@@ -415,13 +422,15 @@ impl App {
 
     /// Titel zu Ende oder defekt: nahtlos den nächsten anhängen.
     fn advance_after(&mut self, finished: usize) {
-        let Ok(engine) = &self.engine else { return };
+        if self.engine.is_err() {
+            return;
+        }
         match self.next_playable(finished) {
             Some(i) => {
                 self.generation += 1;
                 self.current = Some(i);
                 self.last_track = Some(i);
-                engine.play_next_gapless(self.tracks[i].path.clone(), self.generation);
+                self.dispatch(i, true);
             }
             None => {
                 self.current = None;
@@ -607,22 +616,26 @@ impl App {
             self.next();
             return;
         }
+        // Ein Titel vom Server, der noch lädt, lässt sich noch nicht anspringen
+        let Some(path) = self.local_path(i) else { return };
         self.generation += 1;
         self.seek_hold = Some((secs.max(0.0), std::time::Instant::now()));
-        engine.play_from(self.tracks[i].path.clone(), self.generation, secs.max(0.0));
+        engine.play_from(path, self.generation, secs.max(0.0));
     }
 
     /// Hält die Wellenform zum laufenden Titel aktuell und holt fertige Ergebnisse ab.
     fn update_waveform(&mut self) {
         if self.current != self.wave_for {
-            if let Some(job) = self.wave_job.take() {
-                job.cancel.store(true, Ordering::Relaxed);
-            }
-            self.waveform = None;
-            self.drag = None;
-            self.wave_for = self.current;
-            if let Some(i) = self.current {
-                self.wave_job = Some(WaveJob::start(self.tracks[i].path.clone()));
+            // Ein Titel vom Server hat erst eine Datei, wenn er geladen ist: bis dahin jedes Bild neu versuchen
+            let path = self.current.and_then(|i| self.local_path(i));
+            if self.current.is_none() || path.is_some() {
+                if let Some(job) = self.wave_job.take() {
+                    job.cancel.store(true, Ordering::Relaxed);
+                }
+                self.waveform = None;
+                self.drag = None;
+                self.wave_for = self.current;
+                self.wave_job = path.map(WaveJob::start);
             }
         }
         let finished = self.wave_job.as_ref().and_then(|j| j.result.lock().unwrap().take());
@@ -954,6 +967,12 @@ impl App {
             ("preset", self.banks[0].current.clone().unwrap_or_default()),
             ("preset_phono", self.banks[1].current.clone().unwrap_or_default()),
             ("preset_total", self.banks[2].current.clone().unwrap_or_default()),
+            ("subsonic_url", self.server.login.as_ref().map_or(String::new(), |l| l.url.clone())),
+            ("subsonic_user", self.server.login.as_ref().map_or(String::new(), |l| l.user.clone())),
+            ("subsonic_salt", self.server.login.as_ref().map_or(String::new(), |l| l.salt.clone())),
+            ("subsonic_token", self.server.login.as_ref().map_or(String::new(), |l| l.token.clone())),
+            ("server_group", self.server.played.as_ref().and_then(|p| p.0.clone()).unwrap_or_default()),
+            ("server_sub", self.server.played.as_ref().and_then(|p| p.1.clone()).unwrap_or_default()),
             ("folder", self.folder.as_ref().map_or(String::new(), |f| f.to_string_lossy().to_string())),
             // In dieser Sitzung nichts gespielt: die Marke in den Spalten behält den Titel von vorher
             ("last_track", self.last_track.and_then(|i| self.tracks.get(i)).map(|t| t.path.as_path()).or_else(|| self.column_mark()).map_or(String::new(), |p| p.to_string_lossy().to_string())),
@@ -1443,7 +1462,15 @@ impl App {
             let mut action = None;
             let height = ui.available_height();
             egui::Panel::bottom("queue").resizable(true).default_size(height * 0.4).size_range(80.0..=(height * 0.75).max(100.0)).show(ui, |ui| {
-                action = self.queue_list(ui);
+                if self.source == browse_ui::SourceKind::Files && self.browser.is_some() {
+                    // Die Spalten oben zeigen nur Ordner: die Titel des gewählten Ordners stehen links neben der Warteschlange
+                    ui.columns(2, |cols| {
+                        let tracks = self.files_tracks(&mut cols[0]);
+                        action = self.queue_list(&mut cols[1]).or(tracks);
+                    });
+                } else {
+                    action = self.queue_list(ui);
+                }
             });
             egui::CentralPanel::default().show(ui, |ui| {
                 if let Some(a) = self.browser_columns(ui) {
@@ -2547,6 +2574,7 @@ impl App {
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.handle_events();
+        self.poll_server();
         self.handle_drops(ctx);
         self.handle_shortcuts(ctx);
         self.update_waveform();
@@ -2601,6 +2629,11 @@ impl eframe::App for App {
 }
 
 /// Datei, in der die Warteschlange zwischen zwei Programmläufen liegt.
+/// Ordner für Titel, die vom Server geladen wurden.
+fn cache_dir() -> Option<PathBuf> {
+    settings::default_path().and_then(|p| p.parent().map(|d| d.join("cache")))
+}
+
 fn queue_path() -> Option<PathBuf> {
     settings::default_path().and_then(|p| p.parent().map(|d| d.join("queue.m3u")))
 }
@@ -2662,6 +2695,14 @@ fn main() -> eframe::Result {
             if let Some(file) = settings::default_path().and_then(|p| p.parent().map(|d| d.join("library.tsv"))) {
                 app.library.load(file);
             }
+            // Server: gemerkte Zugangsdaten (ohne Passwort); geladene Titel vom letzten Mal sind überholt
+            let field = |key: &str| saved.text(key).filter(|v| !v.is_empty()).map(str::to_string);
+            if let (Some(url), Some(user), Some(salt), Some(token)) = (field("subsonic_url"), field("subsonic_user"), field("subsonic_salt"), field("subsonic_token")) {
+                app.server.use_login(Login { url, user, salt, token }, cache_dir());
+                if let Some(cache) = &app.server.cache {
+                    cache.clean(0);
+                }
+            }
             if let Some(path) = arg {
                 app.open_path(&path);
             } else {
@@ -2681,6 +2722,10 @@ fn main() -> eframe::Result {
             }
             if let Some(last) = saved.text("last_track") {
                 app.reveal_in_columns(Path::new(last));
+                // Beim Server stehen Künstler und Album in den Einstellungen, der Titel ist nur eine Kennung
+                if Path::new(last).starts_with("subsonic") {
+                    app.server.restore_selection(field("server_group"), field("server_sub"), PathBuf::from(last));
+                }
             }
             Ok(Box::new(app))
         }),

@@ -425,7 +425,9 @@ impl Dsp {
 
         // Neuestes Modell übernehmen und mit dem Überblenden beginnen.
         while let Ok(mut m) = self.models.try_recv() {
-            m.set_bypass(self.bypass);
+            // Der aktuelle Schalter, nicht der zuletzt gesehene: ein neues Modell im Bypass (Start der App mit gemerkter
+            // Einstellung, Reglerbewegung) soll gar nicht erst rechnen
+            m.set_bypass(self.shared.tube_bypass.load(Ordering::Relaxed));
             apply_features(&mut m, self.features);
             m.set_shared_supply(self.shared_supply);
             m.set_source_ohm(self.source_ohm as f64);
@@ -448,6 +450,13 @@ impl Dsp {
             self.model.set_bypass(bypass);
             if let Some(m) = self.incoming.as_mut() {
                 m.set_bypass(bypass);
+            }
+            // Schon vor dem ersten Ton im Bypass (gemerkt vom letzten Mal): das Modell muss gar nicht erst anlaufen
+            if self.pushed <= (input.len() / 2) as u64 {
+                self.model.reset();
+                if let Some(m) = self.incoming.as_mut() {
+                    m.reset();
+                }
             }
         }
         let features = self.shared.features.load(Ordering::Relaxed);
@@ -1908,6 +1917,55 @@ mod tests {
             eprintln!("Röhre {} Platte {}: {diff:+.2} dB", if tb { "aus" } else { "an" }, if pb { "aus" } else { "an" });
             assert!(diff.abs() < 1.0, "Röhre aus={tb}, Platte aus={pb}: {diff:.2} dB");
         }
+    }
+
+    /// Lange im Bypass schläft das Röhrenmodell (spart Rechenzeit) und wacht beim Zurückschalten wieder auf.
+    #[test]
+    fn the_tube_model_sleeps_in_a_long_bypass_and_wakes_up_again() {
+        let (mut dsp, _tx) = Dsp::with(48000, true, 0.0);
+        let block = vec![0.1f32; 2 * 4800];
+        for _ in 0..105 {
+            dsp.process_chunk(&block);
+        }
+        assert!(dsp.model.is_asleep(), "nach über 10 s Bypass schläft das Modell");
+        dsp.shared.tube_bypass.store(false, Ordering::Relaxed);
+        for _ in 0..10 {
+            dsp.process_chunk(&block);
+        }
+        assert!(!dsp.model.is_asleep() && !dsp.model.is_bypass());
+    }
+
+    /// Beim Start ersetzt die gemerkte Schaltung das Modell: auch das neue Modell schläft, wenn der Bypass steht.
+    #[test]
+    fn a_replacement_model_in_bypass_sleeps_too() {
+        let (mut dsp, tx) = Dsp::with(48000, false, 0.0);
+        dsp.shared.tube_bypass.store(true, Ordering::Relaxed);
+        tx.send(Box::new(TubeModel::new(48000.0))).unwrap();
+        let block = vec![0.1f32; 2 * 4800];
+        dsp.process_chunk(&block);
+        dsp.process_chunk(&block);
+        assert!(dsp.incoming.is_none() && dsp.model.is_asleep());
+        // Auch eine Reglerbewegung im Bypass: neues Modell, schläft gleich
+        tx.send(Box::new(TubeModel::new(48000.0))).unwrap();
+        dsp.process_chunk(&block);
+        dsp.process_chunk(&block);
+        assert!(dsp.model.is_asleep());
+    }
+
+    /// Steht der Bypass schon beim ersten Ton (so gemerkt), schläft das Modell von Anfang an.
+    #[test]
+    fn the_model_sleeps_from_the_first_sound_when_the_app_starts_in_bypass() {
+        let (mut dsp, _tx) = Dsp::with(48000, false, 0.0);
+        // Die Einstellung kommt nach dem Aufbau, vor dem ersten Ton
+        dsp.shared.tube_bypass.store(true, Ordering::Relaxed);
+        dsp.process_chunk(&vec![0.1f32; 2 * 4800]);
+        assert!(dsp.model.is_asleep());
+        // Bypass erst während der Wiedergabe: wach bis zum Ablauf der zehn Sekunden
+        let (mut dsp, _tx) = Dsp::with(48000, false, 0.0);
+        dsp.process_chunk(&vec![0.1f32; 2 * 4800]);
+        dsp.shared.tube_bypass.store(true, Ordering::Relaxed);
+        dsp.process_chunk(&vec![0.1f32; 2 * 4800]);
+        assert!(!dsp.model.is_asleep());
     }
 
     /// Die feste Reserve wirkt gleich auf Bypass und Kette, damit A/B bei gleicher Lautstärke geht.

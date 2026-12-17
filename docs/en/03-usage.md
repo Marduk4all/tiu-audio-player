@@ -24,7 +24,11 @@ Keyboard: space = play/pause, left/right arrows = jump 5 s.
 
 **Library (since 0.4.0).** Above the columns you switch between **Files** and **Library**; each keeps its own selection. With **Files**, *Open …* sits next to them (menu: file, folder, playlist; a file goes into the queue on its own, a folder into the columns). *Add folder …* reads the tags of all tracks below it; the columns are then artist (album artist, else artist), album and tracks. A field next to *Artist* searches the names. On start the columns open where the last played track is, with the track marked. *Rescan* only opens new and changed files, *Remove* takes a folder out of the library (the files stay). A folder that cannot be reached keeps its entries. The library is stored in `library.tsv` next to the settings.
 
-## 3.3  The Sound tab
+**Folders under *Files*.** The three columns at the top show only folders: folder, subfolder and sub-subfolder. Clicking a folder in the third column moves all columns one level deeper, *‹ Back* next to *Open …* one level up again (also beyond the folder you opened). The tracks of the chosen folder are at the bottom left, next to the queue.
+
+**Server (since 0.5.0).** The third source next to *Files* and *Library* is a Subsonic server (Navidrome, Airsonic, Gonic and others, also OpenSubsonic). *Server* shows a sign-in form: address (for example `192.168.1.10:4533` or `http://192.168.1.10:4533`; without `http://` or `https://` the app tries both, and an address copied from the browser with `/app/…` is cut down to the server), user and password. The password is only read to sign in; the address, user and a token (MD5 of password and salt, as the protocol provides) are stored, not the password. The columns are artist, album and tracks; the search next to *Artist* filters the names. When played, a track is downloaded as the original file into a folder `cache` next to the settings and played from there; the next track in the queue is fetched ahead of time (gapless). The folder is emptied at start and on sign-out and keeps at most twelve tracks. On start the artist and album are back at the last played track, and *Play* plays it. *Reload* reads the server again, *Sign out* forgets the login. Tracks from the server are not stored in saved playlists and not in the queue after a restart. With *All* under Artist the track list is empty: for a server that would be every track at once. Unencrypted `http://` is common on your own network or over Tailscale; on an open network use `https://`.
+
+
 
 The basic settings of the chosen chain.
 
@@ -79,7 +83,7 @@ You choose what is compared: **Vinyl**, **Tube** or **Vinyl and tube**. You list
 
 ## 3.6  CPU indicator
 
-It measures how much time the tube and record models together need for the music, relative to its duration, based on one processor core. Above 100 % the calculation cannot keep up (the sound crackles). Grey, orange from 50 %, red from 80 %. More load: push-pull output stage, strong feedback, two preamps, 8× oversampling and the record (everything on: about 11 % of a core more, up to 17 % with a tube preamp). With the graphs hidden the frame rate drops to save computing power.
+It measures how much time the tube and record models together need for the music, relative to its duration, based on one processor core. Above 100 % the calculation cannot keep up (the sound crackles). Grey, orange from 50 %, red from 80 %. In bypass the load drops: the record stops computing at once, the tube model after ten seconds (switching for a quick comparison keeps it warm); on switching back it starts again after a short, inaudible settling. More load: push-pull output stage, strong feedback, two preamps, 8× oversampling and the record (everything on: about 11 % of a core more, up to 17 % with a tube preamp). With the graphs hidden the frame rate drops to save computing power.
 
 ## 3.7  What is saved
 

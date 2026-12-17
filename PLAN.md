@@ -257,3 +257,7 @@ Später möglich: Röhren-Phonovorstufe aus den vorhandenen Stufen, MC-Übertrag
 **Release 0.4.0 (16. Dez. 2026):** Drei Spalten mit Warteschlange und M3U, Bibliothek nach Tags mit Künstlersuche, ein „Öffnen …“-Menü, neu geordnete Leisten, Spalten beim Start beim letzten Titel. Screenshots und Texte nachgezogen. Offen: Radio, Navidrome.
 
 **Release 0.4.1 (16. Dez. 2026):** Beim Start wird die Auswahl in den Spalten ganz ins Bild gerückt.
+
+**Subsonic-Client (17. Dez. 2026):** Dritte Quelle „Server“ (`player/src/subsonic.rs`, `ureq`, `serde_json`, `md-5`): Token-Anmeldung ohne gespeichertes Passwort, Künstler → Album → Titel, Laden der Originaldatei in einen Cache, Vorladen des nächsten Titels. Getestet gegen einen Scheinserver, nicht gegen Navidrome selbst. Offen: Suche auf dem Server, Titel vom Server in der gespeicherten Warteschlange, Fortschritt beim Laden.
+
+**Schlafendes Röhrenmodell (17. Dez. 2026):** Nach zehn Sekunden Bypass (Tube Stage aus oder Gesamt-Bypass) rechnet das Röhrenmodell nicht mehr mit (`tube-dsp/src/model.rs`, `SLEEP_AFTER_S`); beim Zurückschalten wird es geleert, läuft 0,12 s unhörbar mit und wird dann eingeblendet. Die Platte spart die Rechenzeit schon vorher sofort. Ungeprüft: Hörtest und gemessene Rechenlast.

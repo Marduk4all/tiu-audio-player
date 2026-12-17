@@ -10,6 +10,7 @@ pub mod library;
 pub mod presets;
 pub mod settings;
 pub mod source;
+pub mod subsonic;
 pub mod theme;
 pub mod truepeak;
 pub mod waveform;

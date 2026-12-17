@@ -5,6 +5,13 @@ use std::path::{Path, PathBuf};
 
 use lofty::prelude::*;
 
+/// Ein Titel auf einem Subsonic-Server: Kennung und Dateiendung, damit der Titel geladen werden kann.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Remote {
+    pub id: String,
+    pub suffix: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Track {
     pub path: PathBuf,
@@ -16,6 +23,8 @@ pub struct Track {
     pub track: Option<u32>,
     /// Laufzeit laut Dateikopf (Sekunden), falls bekannt.
     pub duration_s: Option<f64>,
+    /// Gesetzt bei Titeln vom Server; `path` ist dann nur eine Kennung, keine Datei.
+    pub remote: Option<Remote>,
 }
 
 /// Dateiendungen, die der Player öffnet (symphonia: MP3, AAC/ALAC in M4A, FLAC, Ogg Vorbis, WAV, AIFF).
@@ -58,6 +67,7 @@ pub fn read_track(path: &Path) -> Track {
         disc: None,
         track: None,
         duration_s: None,
+        remote: None,
     };
     if let Ok(tagged) = lofty::read_from_path(path) {
         let d = tagged.properties().duration().as_secs_f64();
@@ -121,6 +131,7 @@ mod tests {
             disc,
             track,
             duration_s: None,
+            remote: None,
         }
     }
 

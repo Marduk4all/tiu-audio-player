@@ -32,6 +32,12 @@ pub const DEFAULT_MICROPHONICS: f64 = 0.3;
 /// Pegel, bei dem Modell und Bypass gleich laut abgeglichen werden (Spitzenwert, ca. −20 dBFS).
 pub const REFERENCE_PEAK: f64 = 0.1;
 const FADE_SECONDS: f64 = 0.010;
+/// So lange im Bypass, dann hört das Modell auf zu rechnen (spart Rechenzeit). Kürzere Pausen lassen es warm,
+/// damit schnelles Umschalten beim Vergleichen ohne Anlaufen bleibt.
+pub const SLEEP_AFTER_S: f64 = 10.0;
+/// Nach dem Aufwecken läuft das Modell so lange noch unhörbar mit, bevor es eingeblendet wird (Filter und Kopplungen
+/// stellen sich ein).
+const WAKE_HOLD_S: f64 = 0.12;
 /// Güte der mechanischen Resonanz der Eingangsröhre (Ausschwingzeit etwa Q/(π·f)).
 const MIC_Q: f64 = 25.0;
 
@@ -126,6 +132,12 @@ pub struct TubeModel {
     /// 1 = nur Bypass, 0 = nur Modell; wird weich übergeblendet.
     mix: f64,
     mix_coef: f64,
+    /// Bilder, die der Bypass schon vollständig durchgeschaltet ist.
+    bypass_frames: u64,
+    /// Schläft: Bypass seit [`SLEEP_AFTER_S`]; das Modell rechnet nicht mit, die Eingabe läuft nur durch die Verzögerung.
+    asleep: bool,
+    /// Bilder, die das aufgeweckte Modell noch unhörbar mitläuft.
+    hold: u32,
 }
 
 impl TubeModel {
@@ -307,6 +319,9 @@ impl TubeModel {
             bypass: false,
             mix: 0.0,
             mix_coef: 1.0 - (-1.0 / (FADE_SECONDS * fs)).exp(),
+            bypass_frames: 0,
+            asleep: false,
+            hold: 0,
         };
         model.set_source_ohm(DEFAULT_SOURCE_OHM);
         model.set_drive_db(0.0);
@@ -510,6 +525,24 @@ impl TubeModel {
         self.bypass
     }
 
+    /// Ob das Modell gerade schläft (lange im Bypass, rechnet nicht mit).
+    pub fn is_asleep(&self) -> bool {
+        self.asleep
+    }
+
+    /// Weckt das Modell: Zustände leeren, die Verzögerung der Eingabe aber behalten (sie läuft im Bypass weiter
+    /// und darf nicht springen), und noch kurz unhörbar mitrechnen lassen.
+    fn wake(&mut self) {
+        let dry: Vec<_> = self.channels.iter().map(|c| (c.dry, c.dry_pos)).collect();
+        let mix = self.mix;
+        self.reset();
+        for (c, (d, p)) in self.channels.iter_mut().zip(dry) {
+            (c.dry, c.dry_pos) = (d, p);
+        }
+        self.mix = mix;
+        self.hold = (WAKE_HOLD_S * self.sample_rate) as u32;
+    }
+
     /// Verstärkung, mit der das Modell dem Bypass bei [`REFERENCE_PEAK`] gleich laut gemacht wird.
     pub fn makeup_gain(&self) -> f64 {
         self.makeup
@@ -527,6 +560,9 @@ impl TubeModel {
         self.fb_t_now = self.feedback_t();
         self.presence_now = self.presence;
         self.interference.reset();
+        // Ein Neubeginn im Bypass (Start der App, neuer Titel) braucht das Modell nicht: es schläft gleich
+        (self.asleep, self.hold) = (self.bypass, 0);
+        self.bypass_frames = if self.bypass { (SLEEP_AFTER_S * self.sample_rate) as u64 } else { 0 };
     }
 
     /// Statische Übertragungskennlinie ohne Filter: Eingang (±1) → Ausgang, mit
@@ -665,11 +701,36 @@ impl TubeModel {
 
     /// Verarbeitet Stereo-Daten (L, R, L, R, …) an Ort und Stelle.
     pub fn process_interleaved(&mut self, samples: &mut [f32]) {
-        let target = if self.bypass { 1.0 } else { 0.0 };
         let norm = self.norm;
         let factor = self.channels[0].os.factor();
+        let sleep_frames = (SLEEP_AFTER_S * self.sample_rate) as u64;
         for frame in samples.chunks_exact_mut(2) {
+            if self.asleep {
+                if self.bypass {
+                    // Nur die Verzögerung, genau wie bei voll durchgeschaltetem Bypass
+                    for (c, s) in frame.iter_mut().enumerate() {
+                        let ch = &mut self.channels[c];
+                        let dry = ch.dry[ch.dry_pos];
+                        ch.dry[ch.dry_pos] = *s as f64;
+                        ch.dry_pos = (ch.dry_pos + 1) % LATENCY;
+                        *s = dry as f32;
+                    }
+                    continue;
+                }
+                self.wake();
+            }
+            // Nach dem Aufwecken bleibt der Bypass noch kurz stehen, während das Modell einschwingt
+            let target = if self.bypass || self.hold > 0 { 1.0 } else { 0.0 };
+            self.hold = self.hold.saturating_sub(1);
             self.mix += (target - self.mix) * self.mix_coef;
+            if self.bypass && self.mix > 1.0 - 1e-6 {
+                self.bypass_frames += 1;
+                if self.bypass_frames >= sleep_frames {
+                    (self.asleep, self.mix) = (true, 1.0);
+                }
+            } else {
+                self.bypass_frames = 0;
+            }
             let m = self.mix;
             // Aussteuerung und Lautheitsabgleich laufen weich auf ihre Zielwerte zu (Zippern vermeiden).
             self.drive_gain_now += (self.drive_gain - self.drive_gain_now) * self.mix_coef;
@@ -921,6 +982,59 @@ mod tests {
         let max_step = out.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
         let normal = 2.0 * PI * 500.0 / FS * 10f64.powf(-12.0 / 20.0);
         assert!(max_step < 2.0 * normal, "Sprung {max_step} gegen normal {normal}");
+    }
+
+    /// Nach zehn Sekunden Bypass schläft das Modell; der Ton läuft unverändert weiter, beim Zurückschalten kommt die
+    /// Röhre ohne Knacken und mit demselben Klang wie ein Modell, das nie geschlafen hat.
+    #[test]
+    fn a_long_bypass_puts_the_model_to_sleep_and_it_wakes_without_a_click() {
+        let secs = |s: f64| (s * FS) as usize;
+        let mut m = model(6.0);
+        let mut awake = model(6.0);
+        let (x, _) = sine(500.0, -12.0, secs(12.0) + secs(1.0));
+        m.set_bypass(true);
+        let first = run(&mut m, &x[..secs(9.0)]);
+        assert!(!m.is_asleep(), "nach 9 s noch wach (kurze Pausen bleiben warm)");
+        let second = run(&mut m, &x[secs(9.0)..secs(12.0)]);
+        assert!(m.is_asleep());
+        // Schlafend: derselbe Ton wie im Bypass, nur um die Latenz verzögert, ohne Sprung am Übergang
+        let both: Vec<f64> = first.iter().chain(&second).copied().collect();
+        for n in secs(9.0) - 100..secs(12.0) {
+            assert!((both[n] - x[n - LATENCY_SAMPLES]).abs() < 1e-6, "Abweichung bei {n}");
+        }
+        // Aufwecken
+        m.set_bypass(false);
+        let woken = run(&mut m, &x[secs(12.0)..]);
+        let max_step = woken.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+        let normal = 2.0 * PI * 500.0 / FS * 10f64.powf(-12.0 / 20.0);
+        assert!(max_step < 2.0 * normal, "Sprung {max_step} gegen normal {normal}");
+        assert!(!m.is_asleep());
+        // Nach dem Einschwingen derselbe Pegel wie bei einem Modell, das nie im Bypass war
+        let reference = run(&mut awake, &x[secs(12.0)..]);
+        let rms = |v: &[f64]| (v.iter().map(|a| a * a).sum::<f64>() / v.len() as f64).sqrt();
+        let tail = secs(0.5)..secs(1.0);
+        let (a, b) = (rms(&woken[tail.clone()]), rms(&reference[tail]));
+        assert!((a / b - 1.0).abs() < 0.03, "Pegel {a} gegen {b}");
+    }
+
+    /// Kurzes Umschalten (unter zehn Sekunden) lässt das Modell wach und verhält sich wie vorher.
+    #[test]
+    fn short_bypass_never_sleeps() {
+        let mut m = model(6.0);
+        let (x, _) = sine(500.0, -12.0, 60000);
+        for (i, chunk) in x.chunks(1000).enumerate() {
+            m.set_bypass(i % 8 >= 4);
+            run(&mut m, chunk);
+            assert!(!m.is_asleep());
+        }
+        // Ein Neubeginn (reset, etwa ein neuer Titel oder der Start der App): im Bypass schläft das Modell gleich,
+        // sonst bleibt es wach
+        m.set_bypass(true);
+        m.reset();
+        assert!(m.is_asleep());
+        m.set_bypass(false);
+        m.reset();
+        assert!(!m.is_asleep());
     }
 
     #[test]

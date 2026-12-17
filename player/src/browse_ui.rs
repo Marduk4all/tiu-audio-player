@@ -10,6 +10,7 @@ use eframe::egui;
 use player::browse::{self, Files, MediaSource};
 use player::i18n::t;
 use player::index::{self, Index, Library};
+use player::subsonic::{Cache, Client, Login, Subsonic};
 use player::library::Track;
 use player::{tf, waveform};
 
@@ -21,6 +22,7 @@ const SCROLL_FRAMES: u8 = 10;
 struct Loaded {
     groups: Vec<String>,
     subs: Vec<String>,
+    deeps: Vec<String>,
     tracks: Vec<Track>,
 }
 
@@ -30,6 +32,10 @@ pub struct Browser {
     sub: Option<String>,
     groups: Vec<String>,
     subs: Vec<String>,
+    /// Dritte Ebene bei Dateien: Unterordner des gewählten Unterordners.
+    deeps: Vec<String>,
+    /// Ordner, den die Dateien-Spalten zeigen (nur bei Dateien).
+    root: Option<PathBuf>,
     pub list: Vec<Track>,
     /// Suchtext für Spalte 1.
     filter: String,
@@ -43,11 +49,46 @@ pub struct Browser {
 
 impl Browser {
     pub fn files(root: PathBuf) -> Self {
-        Self::new(Arc::new(Files { root }))
+        let mut b = Self::new(Arc::new(Files { root: root.clone() }));
+        b.root = Some(root);
+        b
+    }
+
+    /// Ob es oberhalb des gezeigten Ordners weitergeht.
+    fn can_back(&self) -> bool {
+        self.root.as_ref().is_some_and(|r| r.parent().is_some() && r.file_name().is_some())
+    }
+
+    /// Eine Ordnerebene tiefer: der Ordner der dritten Spalte wird zum Unterordner, die Spalten rücken nach links.
+    fn descend(&mut self, name: String) {
+        let (Some(root), Some(group)) = (self.root.clone(), self.group.clone()) else { return };
+        let root = root.join(group);
+        self.source = Arc::new(Files { root: root.clone() });
+        (self.root, self.group, self.sub) = (Some(root), self.sub.take(), Some(name));
+        self.mark_keep_and_reload();
+    }
+
+    /// Eine Ordnerebene zurück: die Spalten rücken nach rechts, der bisherige Ordner steht in der ersten Spalte gewählt.
+    fn back(&mut self) {
+        if !self.can_back() {
+            return;
+        }
+        let Some(root) = self.root.clone() else { return };
+        let (Some(parent), Some(name)) = (root.parent(), root.file_name()) else { return };
+        self.source = Arc::new(Files { root: parent.to_path_buf() });
+        (self.sub, self.group) = (self.group.take(), Some(name.to_string_lossy().into_owned()));
+        self.root = Some(parent.to_path_buf());
+        self.mark_keep_and_reload();
+    }
+
+    fn mark_keep_and_reload(&mut self) {
+        self.filter.clear();
+        self.scroll = SCROLL_FRAMES;
+        self.reload();
     }
 
     fn new(source: Arc<dyn MediaSource>) -> Self {
-        let mut b = Self { source, group: None, sub: None, groups: Vec::new(), subs: Vec::new(), list: Vec::new(), filter: String::new(), mark: None, scroll: 0, job: None };
+        let mut b = Self { source, group: None, sub: None, groups: Vec::new(), subs: Vec::new(), deeps: Vec::new(), root: None, list: Vec::new(), filter: String::new(), mark: None, scroll: 0, job: None };
         b.reload();
         b
     }
@@ -64,8 +105,9 @@ impl Browser {
         std::thread::spawn(move || {
             let groups = source.groups();
             let subs = source.subgroups(group.as_deref());
+            let deeps = source.deeper(group.as_deref(), sub.as_deref());
             let tracks = source.tracks(group.as_deref(), sub.as_deref(), &stop);
-            let _ = send.send(Loaded { groups, subs, tracks });
+            let _ = send.send(Loaded { groups, subs, deeps, tracks });
         });
         self.job = Some((cancel, receive));
     }
@@ -84,7 +126,7 @@ impl Browser {
         if let Some((_, receive)) = &self.job {
             match receive.try_recv() {
                 Ok(l) => {
-                    (self.groups, self.subs, self.list) = (l.groups, l.subs, l.tracks);
+                    (self.groups, self.subs, self.deeps, self.list) = (l.groups, l.subs, l.deeps, l.tracks);
                     self.job = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.job = None,
@@ -105,6 +147,7 @@ pub enum SourceKind {
     #[default]
     Files,
     Library,
+    Server,
 }
 
 impl SourceKind {
@@ -113,11 +156,12 @@ impl SourceKind {
         match self {
             SourceKind::Files => "files",
             SourceKind::Library => "library",
+            SourceKind::Server => "server",
         }
     }
 
     pub fn from_key(key: &str) -> Option<Self> {
-        [SourceKind::Files, SourceKind::Library].into_iter().find(|s| s.key() == key)
+        [SourceKind::Files, SourceKind::Library, SourceKind::Server].into_iter().find(|s| s.key() == key)
     }
 }
 
@@ -128,6 +172,107 @@ struct Scan {
     cancel: Arc<AtomicBool>,
     seen: Arc<AtomicUsize>,
     result: Receiver<Option<Index>>,
+}
+
+/// Ein Titel vom Server wird geladen; sobald er da ist, startet er (`gapless`: an den laufenden anhängen).
+pub struct Waiting {
+    pub id: String,
+    pub generation: u64,
+    pub gapless: bool,
+}
+
+/// Der Subsonic-Server: Zugangsdaten, Spalten, Formular und laufende Ladevorgänge.
+#[derive(Default)]
+pub struct ServerState {
+    pub login: Option<Login>,
+    pub client: Option<Arc<Client>>,
+    browser: Option<Browser>,
+    pub cache: Option<Cache>,
+    /// Adresse, Benutzer und Passwort im Formular. Das Passwort bleibt nur hier, bis es zum Token wurde.
+    form: (String, String, String),
+    error: Option<String>,
+    connecting: Option<Receiver<Result<Login, String>>>,
+    /// Laufende Ladevorgänge: Kennung des Titels und Empfänger.
+    pub downloads: Vec<(String, Receiver<Result<PathBuf, String>>)>,
+    pub waiting: Option<Waiting>,
+    /// Wo der zuletzt aus den Spalten gespielte Titel steht: Künstler und Album (beim Server lassen sie sich nicht
+    /// aus dem Titel ableiten wie bei Dateien und Bibliothek).
+    pub played: Option<(Option<String>, Option<String>)>,
+}
+
+impl ServerState {
+    /// Mit gemerkten oder neu geprüften Zugangsdaten verbinden; die Spalten laden im Hintergrund.
+    pub fn use_login(&mut self, login: Login, cache_dir: Option<PathBuf>) {
+        let client = Arc::new(Client::new(login.clone()));
+        self.cache = cache_dir.map(|d| Cache::new(d, &login));
+        self.browser = Some(Browser::new(Arc::new(Subsonic::new(client.clone()))));
+        (self.client, self.login, self.error) = (Some(client), Some(login), None);
+        self.downloads.clear();
+        self.waiting = None;
+    }
+
+    /// Stellt die Spalten auf Künstler und Album und markiert den Titel (nach dem Start).
+    pub fn restore_selection(&mut self, group: Option<String>, sub: Option<String>, track: PathBuf) {
+        if let Some(browser) = self.browser.as_mut() {
+            (browser.group, browser.sub) = (group.clone(), sub.clone());
+            (browser.mark, browser.scroll) = (Some(track), SCROLL_FRAMES);
+            browser.reload();
+            self.played = Some((group, sub));
+        }
+    }
+
+    fn sign_out(&mut self) {
+        let cache = self.cache.take();
+        *self = Self::default();
+        if let Some(cache) = cache {
+            cache.clean(0);
+        }
+    }
+
+    /// Prüft die Eingaben im Formular im Hintergrund.
+    fn connect(&mut self) {
+        let (url, user, password) = self.form.clone();
+        let (send, receive) = channel();
+        std::thread::spawn(move || {
+            let result = Login::candidates(&url, &user, &password).and_then(|candidates| {
+                let mut failures = Vec::new();
+                for login in candidates {
+                    match Client::new(login.clone()).ping() {
+                        Ok(()) => return Ok(login),
+                        Err(e) => failures.push((login.url, e)),
+                    }
+                }
+                // Eine Adresse: ihr Fehler; zwei (http und https): beide, damit man sieht, was jeweils fehlte
+                Err(match failures.as_slice() {
+                    [(_, e)] => e.clone(),
+                    _ => failures.iter().map(|(url, e)| format!("{url}: {e}")).collect::<Vec<_>>().join("\n"),
+                })
+            });
+            let _ = send.send(result);
+        });
+        (self.connecting, self.error) = (Some(receive), None);
+    }
+
+    /// Ergebnisse abholen; `true`, solange gearbeitet wird.
+    pub fn poll(&mut self, cache_dir: Option<PathBuf>) -> bool {
+        if let Some(receive) = &self.connecting {
+            match receive.try_recv() {
+                Ok(Ok(login)) => {
+                    self.connecting = None;
+                    self.form.2.clear();
+                    self.use_login(login, cache_dir);
+                }
+                Ok(Err(e)) => {
+                    self.connecting = None;
+                    self.error = Some(e);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.connecting = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        let reading = self.browser.as_mut().is_some_and(Browser::poll);
+        reading || self.connecting.is_some() || !self.downloads.is_empty()
+    }
 }
 
 /// Die Bibliothek mit eigenen Spalten, damit beide Quellen ihre Auswahl behalten.
@@ -274,6 +419,48 @@ fn search_field(ui: &mut egui::Ui, text: &mut String) {
 }
 
 /// Eine Spalte mit „Alle“ vorn; gibt die neue Auswahl zurück, wenn geklickt wurde.
+/// Die Titelliste einer Quelle: Kopf mit „Alle anhängen“, darunter die Zeilen.
+fn track_list(ui: &mut egui::Ui, browser: &Browser, marked: Option<&Path>, at: Option<usize>, scroll: bool, action: &mut Option<Action>) {
+    heading(ui, t("Titel", "Tracks"), |ui| {
+        if browser.loading() {
+            ui.spinner();
+        } else if ui.small_button(t("Alle anhängen", "Append all")).on_hover_text(t("Alle angezeigten Titel an die Warteschlange hängen", "Append all shown tracks to the queue")).clicked() {
+            *action = Some(Action::AppendAll);
+        }
+    });
+    let height = ui.spacing().interact_size.y;
+    let mut area = egui::ScrollArea::vertical().id_salt("col_tracks").auto_shrink(false);
+    if let Some(i) = at.filter(|_| scroll) {
+        // Nur sichtbare Zeilen werden gezeichnet, deshalb die Stelle ausrechnen (zwei Zeilen Vorlauf)
+        area = area.vertical_scroll_offset(i.saturating_sub(2) as f32 * (height + ui.spacing().item_spacing.y));
+    }
+    area.show_rows(ui, height, browser.list.len(), |ui, rows| {
+        for i in rows {
+            let track = &browser.list[i];
+            let time = track.duration_s.map(waveform::format_time).unwrap_or_default();
+            let text = match &track.artist {
+                Some(a) => format!("{} – {a}", track.display_title()),
+                None => track.display_title().to_string(),
+            };
+            let row = ui.add(egui::Button::selectable(marked == Some(track.path.as_path()), text).right_text(time).truncate());
+            if row.double_clicked() {
+                *action = Some(Action::PlayFrom(i));
+            }
+            row.context_menu(|ui| {
+                if ui.button(t("Abspielen", "Play")).clicked() {
+                    *action = Some(Action::PlayFrom(i));
+                }
+                if ui.button(t("Als Nächstes spielen", "Play next")).clicked() {
+                    *action = Some(Action::PlayNext(i));
+                }
+                if ui.button(t("An die Warteschlange", "Add to queue")).clicked() {
+                    *action = Some(Action::Append(i));
+                }
+            });
+        }
+    });
+}
+
 fn column(ui: &mut egui::Ui, id: &str, title: &str, names: &[String], chosen: &Option<String>, filter: Option<&mut String>, scroll: bool) -> Option<Option<String>> {
     let mut picked = None;
     let needle = filter.as_ref().map(|f| f.to_lowercase()).unwrap_or_default();
@@ -301,11 +488,76 @@ fn column(ui: &mut egui::Ui, id: &str, title: &str, names: &[String], chosen: &O
 }
 
 impl App {
+    /// Neben dem Umschalter beim Server: wer angemeldet ist, neu laden, abmelden.
+    fn server_bar(&mut self, ui: &mut egui::Ui) {
+        let Some(login) = self.server.login.clone() else {
+            ui.weak(t("Nicht verbunden", "Not connected"));
+            return;
+        };
+        ui.label(login.label());
+        if ui.button(t("Neu laden", "Reload")).on_hover_text(t("Künstler, Alben und Titel vom Server neu lesen", "Read artists, albums and tracks from the server again")).clicked() {
+            let dir = super::cache_dir();
+            self.server.use_login(login, dir);
+        }
+        if ui.button(t("Abmelden", "Sign out")).on_hover_text(t("Zugangsdaten vergessen und geladene Titel löschen", "Forget the login and delete downloaded tracks")).clicked() {
+            self.server.sign_out();
+        }
+        if self.server.browser.as_ref().is_some_and(Browser::loading) {
+            ui.spinner();
+        }
+    }
+
+    /// Anmeldeformular, solange kein Server verbunden ist.
+    fn server_form(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(8.0);
+        ui.heading(t("Mit einem Subsonic-Server verbinden", "Connect to a Subsonic server"));
+        ui.weak(t("Die Adresse darf ohne http:// stehen; die App probiert dann http:// und https://.", "The address may omit http://; the app then tries http:// and https://."));
+        ui.weak(t(
+            "Navidrome, Airsonic, Gonic und andere. Das Passwort wird nur für die Anmeldung gebraucht: Gespeichert werden Adresse, Benutzer und ein Token, nicht das Passwort.",
+            "Navidrome, Airsonic, Gonic and others. The password is only used to sign in: the address, user and a token are stored, not the password.",
+        ));
+        ui.add_space(6.0);
+        let state = &mut self.server;
+        let busy = state.connecting.is_some();
+        let mut go = false;
+        egui::Grid::new("server_form").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+            ui.label(t("Adresse", "Address"));
+            go |= ui.add(egui::TextEdit::singleline(&mut state.form.0).hint_text("http://192.168.1.10:4533").desired_width(300.0)).lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            ui.end_row();
+            ui.label(t("Benutzer", "User"));
+            go |= ui.add(egui::TextEdit::singleline(&mut state.form.1).desired_width(300.0)).lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            ui.end_row();
+            ui.label(t("Passwort", "Password"));
+            go |= ui.add(egui::TextEdit::singleline(&mut state.form.2).password(true).desired_width(300.0)).lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            ui.end_row();
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let ready = !state.form.0.trim().is_empty() && !state.form.1.trim().is_empty();
+            if ui.add_enabled(ready && !busy, egui::Button::new(t("Verbinden", "Connect"))).clicked() || (go && ready && !busy) {
+                state.connect();
+            }
+            if busy {
+                ui.spinner();
+                ui.weak(t("Verbinde …", "Connecting …"));
+            }
+        });
+        // Fehler bleiben stehen, bis der nächste Versuch beginnt
+        if let Some(e) = &state.error {
+            ui.add_space(6.0);
+            egui::Frame::group(ui.style()).stroke(egui::Stroke::new(1.0, player::theme::ERROR)).show(ui, |ui| {
+                ui.colored_label(player::theme::ERROR, egui::RichText::new(t("Verbindung fehlgeschlagen", "Connection failed")).strong());
+                ui.label(e);
+            });
+        }
+    }
+
     /// Spalten der gewählten Quelle.
     fn shown(&self) -> Option<&Browser> {
         match self.source {
             SourceKind::Files => self.browser.as_ref(),
             SourceKind::Library => self.library.browser.as_ref(),
+            SourceKind::Server => self.server.browser.as_ref(),
         }
     }
 
@@ -343,9 +595,20 @@ impl App {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.source, SourceKind::Files, t("Dateien", "Files"));
             ui.selectable_value(&mut self.source, SourceKind::Library, t("Bibliothek", "Library"));
+            ui.selectable_value(&mut self.source, SourceKind::Server, t("Server", "Server"));
             ui.separator();
             if self.source == SourceKind::Files {
                 self.open_menu(ui);
+                let can = self.browser.as_ref().is_some_and(Browser::can_back);
+                if ui.add_enabled(can, egui::Button::new(t("‹ Zurück", "‹ Back"))).on_hover_text(t("Eine Ordnerebene nach oben", "Up one folder level")).clicked() {
+                    if let Some(b) = self.browser.as_mut() {
+                        b.back();
+                    }
+                }
+                return;
+            }
+            if self.source == SourceKind::Server {
+                self.server_bar(ui);
                 return;
             }
             if ui.button(t("Ordner hinzufügen …", "Add folder …")).on_hover_text(t("Alle Titel darunter nach ihren Tags in die Bibliothek aufnehmen", "Add all tracks below it to the library, sorted by their tags")).clicked() {
@@ -385,16 +648,23 @@ impl App {
         self.source_bar(ui);
         let (first, second) = match self.source {
             SourceKind::Files => (t("Ordner", "Folder"), t("Unterordner", "Subfolder")),
-            SourceKind::Library => (t("Künstler", "Artist"), "Album"),
+            SourceKind::Library | SourceKind::Server => (t("Künstler", "Artist"), "Album"),
         };
-        let search = self.source == SourceKind::Library;
+        let files = self.source == SourceKind::Files;
+        let search = !files;
+        if self.source == SourceKind::Server && self.server.browser.is_none() {
+            self.server_form(ui);
+            return None;
+        }
         let shown = match self.source {
             SourceKind::Files => self.browser.as_mut(),
             SourceKind::Library => self.library.browser.as_mut(),
+            SourceKind::Server => self.server.browser.as_mut(),
         };
         let Some(browser) = shown else {
             ui.label(match self.source {
                 SourceKind::Files => t("Über „Öffnen … → Ordner“ einen Ordner wählen.", "Choose a folder via “Open … → Folder”."),
+                SourceKind::Server => "",
                 SourceKind::Library => t("Die Bibliothek ist leer. „Ordner hinzufügen“ liest die Tags aller Titel darunter.", "The library is empty. “Add folder” reads the tags of all tracks below it."),
             });
             return None;
@@ -404,7 +674,11 @@ impl App {
         let marked = self.current.and_then(|i| self.tracks.get(i)).map(|t| t.path.as_path()).or(browser.mark.as_deref());
         let at = marked.and_then(|p| browser.list.iter().position(|t| t.path == p));
         let marked = marked.map(Path::to_path_buf);
+        if let Some(message) = browser.source.status() {
+            ui.colored_label(player::theme::ERROR, message);
+        }
         let mut action = None;
+        let mut deeper = None;
         ui.columns(3, |cols| {
             if let Some(g) = column(&mut cols[0], "col_group", first, &browser.groups, &browser.group, search.then_some(&mut browser.filter), scroll) {
                 (browser.group, browser.sub) = (g, None);
@@ -416,50 +690,140 @@ impl App {
                 browser.reload();
             }
             let ui = &mut cols[2];
-            heading(ui, t("Titel", "Tracks"), |ui| {
-                if browser.loading() {
-                    ui.spinner();
-                } else if ui.small_button(t("Alle anhängen", "Append all")).on_hover_text(t("Alle angezeigten Titel an die Warteschlange hängen", "Append all shown tracks to the queue")).clicked() {
-                    action = Some(Action::AppendAll);
-                }
-            });
-            let height = ui.spacing().interact_size.y;
-            let mut area = egui::ScrollArea::vertical().id_salt("col_tracks").auto_shrink(false);
-            if let Some(i) = at.filter(|_| scroll) {
-                // Nur sichtbare Zeilen werden gezeichnet, deshalb die Stelle ausrechnen (zwei Zeilen Vorlauf)
-                area = area.vertical_scroll_offset(i.saturating_sub(2) as f32 * (height + ui.spacing().item_spacing.y));
-            }
-            area.show_rows(ui, height, browser.list.len(), |ui, rows| {
-                for i in rows {
-                    let track = &browser.list[i];
-                    let time = track.duration_s.map(waveform::format_time).unwrap_or_default();
-                    let text = match &track.artist {
-                        Some(a) => format!("{} – {a}", track.display_title()),
-                        None => track.display_title().to_string(),
-                    };
-                    let row = ui.add(egui::Button::selectable(marked.as_deref() == Some(track.path.as_path()), text).right_text(time).truncate());
-                    if row.double_clicked() {
-                        action = Some(Action::PlayFrom(i));
+            if files {
+                heading(ui, t("Unter-Unterordner", "Sub-subfolder"), |_| {});
+                egui::ScrollArea::vertical().id_salt("col_deep").auto_shrink(false).show(ui, |ui| {
+                    for name in &browser.deeps {
+                        if ui.add(egui::Button::selectable(false, name).truncate()).on_hover_text(t("Eine Ebene tiefer", "One level deeper")).clicked() {
+                            deeper = Some(name.clone());
+                        }
                     }
-                    row.context_menu(|ui| {
-                        if ui.button(t("Abspielen", "Play")).clicked() {
-                            action = Some(Action::PlayFrom(i));
-                        }
-                        if ui.button(t("Als Nächstes spielen", "Play next")).clicked() {
-                            action = Some(Action::PlayNext(i));
-                        }
-                        if ui.button(t("An die Warteschlange", "Add to queue")).clicked() {
-                            action = Some(Action::Append(i));
-                        }
-                    });
-                }
-            });
+                });
+                return;
+            }
+            track_list(ui, browser, marked.as_deref(), at, scroll, &mut action);
         });
+        if let Some(name) = deeper {
+            browser.descend(name);
+        }
         if scroll {
             browser.scroll -= 1;
             ui.ctx().request_repaint();
         }
         action
+    }
+
+    /// Bei Dateien stehen die Titel unten neben der Warteschlange: die drei Spalten oben zeigen nur Ordner.
+    pub(super) fn files_tracks(&self, ui: &mut egui::Ui) -> Option<Action> {
+        let browser = self.browser.as_ref()?;
+        let scroll = browser.scroll > 0 && !browser.loading();
+        let marked = self.current.and_then(|i| self.tracks.get(i)).map(|t| t.path.as_path()).or(browser.mark.as_deref());
+        let at = marked.and_then(|p| browser.list.iter().position(|t| t.path == p));
+        let mut action = None;
+        track_list(ui, browser, marked, at, scroll, &mut action);
+        action
+    }
+
+    /// Die Datei zu einem Titel: bei Dateien der Pfad, bei Titeln vom Server die geladene Kopie (sonst `None`).
+    pub(super) fn local_path(&self, index: usize) -> Option<PathBuf> {
+        let track = self.tracks.get(index)?;
+        match &track.remote {
+            None => Some(track.path.clone()),
+            Some(remote) => self.server.cache.as_ref()?.ready(remote),
+        }
+    }
+
+    fn request_download(&mut self, index: usize) {
+        let Some(remote) = self.tracks.get(index).and_then(|t| t.remote.clone()) else { return };
+        let (Some(client), Some(cache)) = (self.server.client.clone(), self.server.cache.clone()) else { return };
+        if cache.ready(&remote).is_some() || self.server.downloads.iter().any(|(id, _)| *id == remote.id) {
+            return;
+        }
+        let receive = cache.fetch(client, remote.clone());
+        self.server.downloads.push((remote.id, receive));
+    }
+
+    /// Übergibt den Titel `index` dem Player: sofort, oder (Titel vom Server) sobald er geladen ist. `gapless` hängt
+    /// ihn an den laufenden an, sonst ersetzt er ihn. Danach wird der nächste vom Server schon vorgeladen.
+    pub(super) fn dispatch(&mut self, index: usize, gapless: bool) {
+        let generation = self.generation;
+        if let Some(path) = self.local_path(index) {
+            if let Ok(engine) = &self.engine {
+                if gapless {
+                    engine.play_next_gapless(path, generation);
+                } else {
+                    engine.play(path, generation);
+                }
+            }
+        } else if let Some(remote) = self.tracks[index].remote.clone() {
+            if self.server.client.is_none() || self.server.cache.is_none() {
+                self.failed.insert(index);
+                self.status = t("Nicht mit dem Server verbunden", "Not connected to the server").into();
+                if gapless {
+                    self.advance_after(index);
+                }
+                return;
+            }
+            if !gapless {
+                if let Ok(engine) = &self.engine {
+                    engine.stop();
+                }
+            }
+            self.request_download(index);
+            self.server.waiting = Some(Waiting { id: remote.id, generation, gapless });
+            self.status = tf!("Lade „{}“ …", "Loading “{}” …", self.tracks[index].display_title());
+        }
+        if let Some(next) = self.next_playable(index) {
+            self.request_download(next);
+        }
+    }
+
+    /// Server und Ladevorgänge weiterbringen; ein fertiger Titel, auf den gewartet wird, startet.
+    pub(super) fn poll_server(&mut self) {
+        self.server.poll(super::cache_dir());
+        let mut done = Vec::new();
+        self.server.downloads.retain(|(id, receive)| match receive.try_recv() {
+            Ok(result) => {
+                done.push((id.clone(), result));
+                false
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => true,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                done.push((id.clone(), Err(t("Laden abgebrochen", "Download interrupted").into())));
+                false
+            }
+        });
+        for (id, result) in done {
+            if let Some(cache) = &self.server.cache {
+                cache.clean(12);
+            }
+            let Some(waiting) = self.server.waiting.take_if(|w| w.id == id && w.generation == self.generation) else { continue };
+            let Some(current) = self.current else { continue };
+            match result {
+                Ok(path) => {
+                    self.status.clear();
+                    if let Ok(engine) = &self.engine {
+                        if waiting.gapless {
+                            engine.play_next_gapless(path, waiting.generation);
+                        } else {
+                            engine.play(path, waiting.generation);
+                        }
+                    }
+                }
+                Err(e) => {
+                    self.failed.insert(current);
+                    self.status = format!("{}: {e}", self.tracks[current].display_title());
+                    self.advance_after(current);
+                }
+            }
+        }
+    }
+
+    /// Stelle des zuletzt gespielten Titels in der angezeigten Liste, falls er darin steht.
+    pub(super) fn mark_position(&self) -> Option<usize> {
+        let browser = self.shown()?;
+        let mark = browser.mark.as_deref()?;
+        browser.list.iter().position(|t| t.path == mark)
     }
 
     pub(super) fn column_mark(&self) -> Option<&Path> {
@@ -471,6 +835,7 @@ impl App {
         let browser = match self.source {
             SourceKind::Files => self.browser.as_mut(),
             SourceKind::Library => self.library.browser.as_mut(),
+            SourceKind::Server => self.server.browser.as_mut(),
         };
         if let Some(browser) = browser {
             browser.reveal(path);
@@ -481,6 +846,9 @@ impl App {
         let listed = |i: usize| self.shown().and_then(|b| b.list.get(i).cloned());
         match action {
             Action::PlayFrom(i) => {
+                if self.source == SourceKind::Server {
+                    self.server.played = self.server.browser.as_ref().map(|b| (b.group.clone(), b.sub.clone()));
+                }
                 let list = self.shown_tracks();
                 if i < list.len() {
                     self.replace_queue(list);
@@ -591,7 +959,7 @@ mod tests {
     use super::*;
 
     fn track(name: &str) -> Track {
-        Track { path: PathBuf::from(name), file_name: name.into(), title: None, artist: None, album: None, disc: None, track: None, duration_s: None }
+        Track { path: PathBuf::from(name), file_name: name.into(), title: None, artist: None, album: None, disc: None, track: None, duration_s: None, remote: None }
     }
 
     #[test]
@@ -701,6 +1069,132 @@ mod tests {
         }
         let b = app.browser.as_ref().unwrap();
         assert_eq!((b.group.as_deref(), b.sub.as_deref(), b.list.len(), b.scroll), (Some("Jazz"), Some("Miles"), 1, 0));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Ein Titel vom Server ohne Verbindung: kein Absturz, der Titel gilt als defekt, die Meldung sagt warum.
+    #[test]
+    fn a_server_track_without_a_connection_is_marked_failed() {
+        let mut app = App::new(None);
+        if app.engine.is_err() {
+            return;
+        }
+        let mut t = track("subsonic/1.mp3");
+        t.remote = Some(player::library::Remote { id: "1".into(), suffix: "mp3".into() });
+        app.tracks = vec![t];
+        app.start_track(0);
+        assert!(app.failed.contains(&0) && !app.status.is_empty());
+    }
+
+    /// Ein Ladefehler (Server weg) macht den Titel defekt und geht zum nächsten, ohne dass die Oberfläche wartet.
+    #[test]
+    fn a_failed_download_marks_the_track_and_moves_on() {
+        let mut app = App::new(None);
+        if app.engine.is_err() {
+            return;
+        }
+        let login = Login::new("http://127.0.0.1:1", "u", "p").unwrap();
+        let dir = std::env::temp_dir().join(format!("tiu-dl-{}", std::process::id()));
+        app.server.use_login(login, Some(dir.clone()));
+        let remote = |id: &str| {
+            let mut t = track(&format!("subsonic/{id}.mp3"));
+            t.remote = Some(player::library::Remote { id: id.into(), suffix: "mp3".into() });
+            t
+        };
+        app.tracks = vec![remote("1"), remote("2")];
+        app.start_track(0);
+        assert!(app.server.waiting.is_some());
+        for _ in 0..400 {
+            app.poll_server();
+            if app.failed.len() == 2 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(app.failed.len(), 2, "{:?}", app.status);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Die Server-Ansicht (Anmeldeformular, dann Spalten mit Fehlermeldung) zeichnet ohne Absturz.
+    #[test]
+    fn the_server_view_draws_the_form_and_then_the_columns() {
+        let mut app = App::new(None);
+        app.source = SourceKind::Server;
+        let ctx = egui::Context::default();
+        let mut frame = |app: &mut App| ctx.run_ui(egui::RawInput::default(), |ui| app.central(ui));
+        frame(&mut app);
+        app.server.use_login(Login::new("http://127.0.0.1:1", "u", "p").unwrap(), None);
+        for _ in 0..100 {
+            frame(&mut app);
+            if !app.server.poll(None) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(app.server.browser.as_ref().is_some_and(|b| b.source.status().is_some()));
+        app.server.sign_out();
+        assert!(app.server.login.is_none() && app.server.browser.is_none());
+    }
+
+    /// Künstler, Album und Titel vom Server stehen nach dem Neustart wieder in den Spalten.
+    #[test]
+    fn the_server_columns_return_to_the_last_played_track() {
+        let mut app = App::new(None);
+        app.server.use_login(Login::new("http://127.0.0.1:1", "u", "p").unwrap(), None);
+        let path = PathBuf::from("subsonic/6GNU.mp3");
+        app.server.restore_selection(Some("Kilar".into()), Some("Dracula".into()), path.clone());
+        let b = app.server.browser.as_ref().unwrap();
+        assert_eq!((b.group.as_deref(), b.sub.as_deref(), b.mark.as_ref()), (Some("Kilar"), Some("Dracula"), Some(&path)));
+        assert_eq!(app.server.played, Some((Some("Kilar".into()), Some("Dracula".into()))));
+        // Ohne Verbindung zeigt der Titel nirgends hin, das stört nichts
+        app.source = SourceKind::Server;
+        assert_eq!(app.mark_position(), None);
+    }
+
+    fn settle(b: &mut Browser) {
+        for _ in 0..400 {
+            if !b.poll() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// Ein Klick auf einen Ordner der dritten Spalte rückt alle Spalten eine Ebene tiefer, „Zurück“ wieder hinauf.
+    #[test]
+    fn the_third_folder_column_goes_one_level_deeper_and_back() {
+        let root = std::env::temp_dir().join(format!("tiu-deeper-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for f in ["Jazz/Miles/CD1/a.mp3", "Jazz/Miles/CD2/b.mp3", "Jazz/Miles/c.mp3", "Jazz/Trane/d.mp3"] {
+            std::fs::create_dir_all(root.join(f).parent().unwrap()).unwrap();
+            std::fs::write(root.join(f), b"").unwrap();
+        }
+        let mut b = Browser::files(root.clone());
+        settle(&mut b);
+        assert_eq!(b.groups, ["Jazz"]);
+        (b.group, b.sub) = (Some("Jazz".into()), Some("Miles".into()));
+        b.reload();
+        settle(&mut b);
+        assert_eq!((b.subs.clone(), b.deeps.clone()), (vec!["Miles".to_string(), "Trane".to_string()], vec!["CD1".to_string(), "CD2".to_string()]));
+        assert_eq!(b.list.len(), 3);
+        // Eine Ebene tiefer: Jazz fällt weg, Miles steht in der ersten Spalte, CD1 ist gewählt und zeigt seine Titel
+        b.descend("CD1".into());
+        settle(&mut b);
+        assert_eq!((b.group.as_deref(), b.sub.as_deref()), (Some("Miles"), Some("CD1")));
+        assert_eq!((b.groups.clone(), b.list.len()), (vec!["Miles".to_string(), "Trane".to_string()], 1));
+        assert_eq!(b.subs, ["CD1", "CD2"]);
+        assert!(b.deeps.is_empty());
+        // Zurück: wieder wie vorher
+        assert!(b.can_back());
+        b.back();
+        settle(&mut b);
+        assert_eq!((b.group.as_deref(), b.sub.as_deref()), (Some("Jazz"), Some("Miles")));
+        assert_eq!((b.groups.clone(), b.deeps.clone(), b.list.len()), (vec!["Jazz".to_string()], vec!["CD1".to_string(), "CD2".to_string()], 3));
+        // Und über den geöffneten Ordner hinaus, bis zur Wurzel des Dateisystems
+        b.back();
+        settle(&mut b);
+        assert_eq!(b.group.as_deref(), root.file_name().and_then(|n| n.to_str()));
+        assert!(b.groups.contains(&root.file_name().unwrap().to_string_lossy().into_owned()));
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

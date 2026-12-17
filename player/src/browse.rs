@@ -16,6 +16,14 @@ pub trait MediaSource: Send + Sync {
     fn tracks(&self, group: Option<&str>, sub: Option<&str>, cancel: &AtomicBool) -> Vec<Track>;
     /// Auswahl in Spalte 1 und 2, unter der die Datei steht; `None`, wenn sie nicht dazugehört.
     fn locate(&self, path: &Path) -> Option<(Option<String>, Option<String>)>;
+    /// Ordner in der dritten Ebene (nur bei Dateien): die Unterordner des gewählten Unterordners.
+    fn deeper(&self, _group: Option<&str>, _sub: Option<&str>) -> Vec<String> {
+        Vec::new()
+    }
+    /// Meldung zur Quelle (etwa ein Netzfehler), solange sie etwas zu sagen hat.
+    fn status(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Dateien unter einem Ordner: Ordner → Unterordner → Titel (tiefere Ebenen zählen zum Unterordner).
@@ -44,6 +52,13 @@ impl MediaSource for Files {
     fn subgroups(&self, group: Option<&str>) -> Vec<String> {
         // Ohne gewählten Ordner wäre der Unterordner nicht eindeutig
         group.map_or_else(Vec::new, |g| subfolders(&self.root.join(g)))
+    }
+
+    fn deeper(&self, group: Option<&str>, sub: Option<&str>) -> Vec<String> {
+        match (group, sub) {
+            (Some(g), Some(s)) => subfolders(&self.root.join(g).join(s)),
+            _ => Vec::new(),
+        }
     }
 
     fn tracks(&self, group: Option<&str>, sub: Option<&str>, cancel: &AtomicBool) -> Vec<Track> {
@@ -122,7 +137,7 @@ pub fn is_playlist(path: &Path) -> bool {
 /// Playlist im erweiterten M3U-Format (UTF-8, absolute Pfade).
 pub fn render_m3u(tracks: &[Track]) -> String {
     let mut text = String::from("#EXTM3U\n");
-    for t in tracks {
+    for t in tracks.iter().filter(|t| t.remote.is_none()) {
         let seconds = t.duration_s.map_or(-1, |d| d.round() as i64);
         let name = match &t.artist {
             Some(a) => format!("{a} - {}", t.display_title()),
@@ -188,6 +203,8 @@ mod tests {
         assert_eq!(files.groups(), ["Jazz", "Klassik"]);
         assert!(files.subgroups(None).is_empty());
         assert_eq!(files.subgroups(Some("Jazz")), ["Miles"]);
+        assert_eq!(files.deeper(Some("Jazz"), Some("Miles")), ["CD1"]);
+        assert!(files.deeper(Some("Jazz"), None).is_empty() && files.deeper(None, None).is_empty());
         assert_eq!(names(files.tracks(None, None, &go)), ["root.mp3", "b.mp3", "a.flac", "c.mp3", "d.wav"]);
         assert_eq!(names(files.tracks(Some("Jazz"), Some("Miles"), &go)), ["a.flac", "c.mp3"]);
         assert!(files.tracks(None, None, &AtomicBool::new(true)).is_empty());
