@@ -18,7 +18,8 @@ The vinyl chain is built ([chapter 7](07-vinyl.md), which also lists its limits)
 
 ## 6.3  Other open points
 
-- Try the Linux and Windows packages on real machines.
+- Try the Linux and Windows packages on real machines, above all reading the audio CD there (checked only on macOS with a real drive; the system calls for Linux and Windows have been compiled but not run).
+- CD: no track names from the network, no CD-Text; the waveform appears only after reading.
 - Developer signature and notarisation for the Mac app.
 - Choose reference devices or measured curves to compare with.
 - More tubes (the 6550 is missing because the parameter sources contradict each other), transformer hysteresis, rectifier charging pulses.

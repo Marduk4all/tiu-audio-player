@@ -223,6 +223,30 @@ impl Client {
         Ok(items(album, "song").into_iter().filter_map(song_to_track).collect())
     }
 
+    /// Alle Genres des Servers.
+    pub fn genres(&self) -> Result<Vec<String>, String> {
+        let reply = self.call("getGenres", &[])?;
+        let genres = reply.get("genres").unwrap_or(&Value::Null);
+        Ok(items(genres, "genre").into_iter().filter_map(|g| text(g, "value").or_else(|| text(g, "name"))).collect())
+    }
+
+    /// Alben eines Genres mit ihrem Künstler (Seiten zu je 500, höchstens 20).
+    pub fn genre_albums(&self, genre: &str) -> Result<Vec<(String, Album)>, String> {
+        let mut out = Vec::new();
+        for page in 0..20 {
+            let offset = (page * 500).to_string();
+            let reply = self.call("getAlbumList2", &[("type", "byGenre"), ("genre", genre), ("size", "500"), ("offset", &offset)])?;
+            let list = reply.get("albumList2").unwrap_or(&Value::Null);
+            let found = items(list, "album");
+            let n = found.len();
+            out.extend(found.into_iter().filter_map(|a| Some((text(a, "artist").unwrap_or_default(), Album { id: text(a, "id")?, name: text(a, "name").or_else(|| text(a, "title")).unwrap_or_default() }))));
+            if n < 500 {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
     /// Lädt die Originaldatei nach `dest`.
     pub fn download(&self, remote: &Remote, dest: &Path) -> Result<(), String> {
         let response = self.get("download", &[("id", &remote.id)]).call().map_err(net_error)?;
@@ -249,6 +273,7 @@ fn song_to_track(song: &Value) -> Option<Track> {
         album: text(song, "album"),
         disc: number(song, "discNumber"),
         track: number(song, "track"),
+        genre: text(song, "genre"),
         duration_s: song.get("duration").and_then(Value::as_f64),
         remote: Some(Remote { id, suffix }),
     })
@@ -263,12 +288,13 @@ pub struct Subsonic {
     artists: Mutex<Option<Vec<Artist>>>,
     albums: Mutex<HashMap<String, Vec<Album>>>,
     songs: Mutex<HashMap<String, Vec<Track>>>,
+    by_genre: Mutex<HashMap<String, Vec<(String, Album)>>>,
     error: Mutex<Option<String>>,
 }
 
 impl Subsonic {
     pub fn new(client: Arc<Client>) -> Self {
-        Self { client, artists: Mutex::default(), albums: Mutex::default(), songs: Mutex::default(), error: Mutex::default() }
+        Self { client, artists: Mutex::default(), albums: Mutex::default(), songs: Mutex::default(), by_genre: Mutex::default(), error: Mutex::default() }
     }
 
     /// Merkt den Fehler zur Anzeige und gibt den Wert oder einen Ersatz zurück.
@@ -323,6 +349,20 @@ impl Subsonic {
         list
     }
 
+    fn genre_list(&self, genre: &str) -> Vec<(String, Album)> {
+        let key = genre.to_lowercase();
+        if let Some(list) = self.by_genre.lock().unwrap().get(&key) {
+            return list.clone();
+        }
+        let result = self.client.genre_albums(genre);
+        let ok = result.is_ok();
+        let list = self.note(result, Vec::new());
+        if ok {
+            self.by_genre.lock().unwrap().insert(key, list.clone());
+        }
+        list
+    }
+
     /// Künstler mit diesem Namen (Groß- und Kleinschreibung zählt nicht).
     fn artists_named(&self, name: &str) -> Vec<Artist> {
         self.artist_list().into_iter().filter(|a| a.name.to_lowercase() == name.to_lowercase()).collect()
@@ -370,6 +410,40 @@ impl MediaSource for Subsonic {
         None
     }
 
+    fn genres(&self) -> Vec<String> {
+        names(self.note(self.client.genres(), Vec::new()).into_iter())
+    }
+
+    fn groups_in(&self, genre: Option<&str>) -> Vec<String> {
+        match genre {
+            None => self.groups(),
+            Some(g) => names(self.genre_list(g).into_iter().map(|(artist, _)| artist)),
+        }
+    }
+
+    fn subgroups_in(&self, genre: Option<&str>, group: Option<&str>) -> Vec<String> {
+        let Some(g) = genre else { return self.subgroups(group) };
+        let same = |a: &str| group.is_none_or(|x| a.to_lowercase() == x.to_lowercase());
+        names(self.genre_list(g).into_iter().filter(|(artist, _)| same(artist)).map(|(_, album)| album.name))
+    }
+
+    fn tracks_in(&self, genre: Option<&str>, group: Option<&str>, sub: Option<&str>, cancel: &AtomicBool) -> Vec<Track> {
+        let Some(g) = genre else { return self.tracks(group, sub, cancel) };
+        // Wie ohne Genre: ohne Künstler wären es zu viele Titel auf einmal
+        let Some(group) = group else { return Vec::new() };
+        let mut out = Vec::new();
+        for (artist, album) in self.genre_list(g) {
+            if cancel.load(Ordering::Relaxed) {
+                return Vec::new();
+            }
+            if artist.to_lowercase() == group.to_lowercase() && sub.is_none_or(|s| album.name.to_lowercase() == s.to_lowercase()) {
+                out.extend(self.song_list(&album.id));
+            }
+        }
+        sort_tracks(&mut out);
+        out
+    }
+
     fn status(&self) -> Option<String> {
         self.error.lock().unwrap().clone()
     }
@@ -392,8 +466,18 @@ impl Cache {
         Self { dir, tag }
     }
 
+    /// Zwischenordner ohne Server, etwa für ausgelesene CD-Titel.
+    pub fn plain(dir: PathBuf, tag: &str) -> Self {
+        Self { dir, tag: tag.to_string() }
+    }
+
     fn file(&self, remote: &Remote) -> PathBuf {
         self.dir.join(format!("{}-{}.{}", self.tag, safe(&remote.id), safe(&remote.suffix)))
+    }
+
+    /// Der Pfad, unter dem der Titel nach dem Laden steht.
+    pub fn ready_path(&self, remote: &Remote) -> PathBuf {
+        self.file(remote)
     }
 
     /// Die Datei, wenn der Titel schon geladen ist.
@@ -413,12 +497,20 @@ impl Cache {
 
     /// Lädt den Titel im Hintergrund. Erst eine `.part`-Datei, dann umbenennen: eine halbe Datei gilt nie als fertig.
     pub fn fetch(&self, client: Arc<Client>, remote: Remote) -> Receiver<Result<PathBuf, String>> {
+        let target = remote.clone();
+        self.fetch_with(&target, Box::new(move |part| client.download(&remote, part)))
+    }
+
+    /// Wie `fetch`, mit beliebiger Arbeit, die die Datei schreibt (CD auslesen).
+    pub fn fetch_with(&self, remote: &Remote, job: Box<dyn FnOnce(&Path) -> Result<(), String> + Send>) -> Receiver<Result<PathBuf, String>> {
         let (send, receive) = channel();
-        let (dir, target) = (self.dir.clone(), self.file(&remote));
+        let (dir, target) = (self.dir.clone(), self.file(remote));
         std::thread::spawn(move || {
             let result = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|()| {
-                let part = target.with_extension("part");
-                let done = client.download(&remote, &part).and_then(|()| std::fs::rename(&part, &target).map_err(|e| e.to_string()));
+                // Jeder Versuch hat seine eigene Teildatei: ein abgebrochener alter Auftrag darf die des neuen nicht löschen
+                static ATTEMPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                let part = target.with_extension(format!("{}.part", ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+                let done = job(&part).and_then(|()| std::fs::rename(&part, &target).map_err(|e| e.to_string()));
                 if done.is_err() {
                     let _ = std::fs::remove_file(&part);
                 }
@@ -465,6 +557,9 @@ mod tests {
                     let (kind, body): (&str, Vec<u8>) = match target.split('?').next().unwrap() {
                         "/rest/ping" => ("application/json", br#"{"subsonic-response":{"status":"ok"}}"#.to_vec()),
                         "/rest/getArtists" => ("application/json", ARTISTS.as_bytes().to_vec()),
+                        "/rest/getGenres" => ("application/json", br#"{"subsonic-response":{"status":"ok","genres":{"genre":[{"value":"Jazz","songCount":4,"albumCount":2},{"value":"Pop"}]}}}"#.to_vec()),
+                        "/rest/getAlbumList2" if target.contains("genre=Jazz") && target.contains("offset=0") => ("application/json", br#"{"subsonic-response":{"status":"ok","albumList2":{"album":[{"id":"70","name":"Kind of Blue","artist":"Miles Davis"},{"id":"71","title":"Bitches Brew","artist":"Miles Davis"}]}}}"#.to_vec()),
+                        "/rest/getAlbumList2" => ("application/json", br#"{"subsonic-response":{"status":"ok","albumList2":{}}}"#.to_vec()),
                         "/rest/getArtist" => ("application/json", ARTIST.as_bytes().to_vec()),
                         "/rest/getAlbum" if target.contains("id=70") => ("application/json", ALBUM.as_bytes().to_vec()),
                         "/rest/getAlbum" => ("application/json", br#"{"subsonic-response":{"status":"ok","album":{"id":"71","song":[]}}}"#.to_vec()),
@@ -538,6 +633,21 @@ mod tests {
         let first = seen.lock().unwrap()[0].clone();
         assert!(first.contains("u=andi") && first.contains("t=") && first.contains("s=") && first.contains("f=json") && !first.contains("geheim"), "{first}");
         assert!(source.status().is_none());
+    }
+
+    #[test]
+    fn the_genre_column_comes_from_the_server() {
+        let (url, _) = server();
+        let source = Subsonic::new(client(&url));
+        let go = AtomicBool::new(false);
+        assert_eq!(source.genres(), ["Jazz", "Pop"]);
+        assert_eq!(source.groups_in(Some("Jazz")), ["Miles Davis"]);
+        assert!(source.groups_in(Some("Pop")).is_empty());
+        assert_eq!(source.subgroups_in(Some("jazz"), Some("miles davis")), ["Bitches Brew", "Kind of Blue"]);
+        let titles: Vec<_> = source.tracks_in(Some("Jazz"), Some("Miles Davis"), Some("Kind of Blue"), &go).iter().map(|t| t.display_title().to_string()).collect();
+        assert_eq!(titles, ["So What", "Freddie Freeloader"]);
+        // Ohne Genre wie bisher
+        assert_eq!(source.groups_in(None), ["Miles Davis", "Sampler"]);
     }
 
     #[test]

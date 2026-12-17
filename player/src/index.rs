@@ -33,6 +33,10 @@ impl Entry {
     fn album(&self) -> &str {
         self.track.album.as_deref().unwrap_or("")
     }
+
+    fn genre(&self) -> &str {
+        self.track.genre.as_deref().unwrap_or("")
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -109,7 +113,7 @@ fn unescape(s: &str) -> String {
 
 impl Index {
     pub fn render(&self) -> String {
-        let mut text = String::from("tiu-library 1\n");
+        let mut text = String::from("tiu-library 2\n");
         for r in &self.roots {
             text.push_str(&format!("R\t{}\n", escape(&r.to_string_lossy())));
         }
@@ -128,6 +132,7 @@ impl Index {
                 number(t.disc),
                 number(t.track),
                 t.duration_s.map(|d| d.to_string()).unwrap_or_default(),
+                word(&t.genre),
             ];
             text.push_str(&format!("T\t{}\n", fields.join("\t")));
         }
@@ -137,11 +142,17 @@ impl Index {
     /// Unbekannte oder beschädigte Zeilen werden übergangen.
     pub fn parse(text: &str) -> Self {
         let mut index = Index::default();
+        // Die ältere Fassung kannte kein Genre: ihre Einträge gelten als veraltet und werden beim nächsten Einlesen
+        // neu gelesen
+        let old = !text.starts_with("tiu-library 2");
         for line in text.lines() {
-            let f: Vec<&str> = line.split('\t').collect();
+            let mut f: Vec<&str> = line.split('\t').collect();
+            if f.first() == Some(&"T") && f.len() == 11 {
+                f.push("");
+            }
             match f.as_slice() {
                 ["R", root] => index.roots.push(PathBuf::from(unescape(root))),
-                ["T", path, modified, size, title, artist, album_artist, album, disc, track, duration] => {
+                ["T", path, modified, size, title, artist, album_artist, album, disc, track, duration, genre] => {
                     let path = PathBuf::from(unescape(path));
                     let word = |s: &str| (!s.is_empty()).then(|| unescape(s));
                     let (Ok(modified), Ok(size)) = (modified.parse(), size.parse()) else { continue };
@@ -155,10 +166,11 @@ impl Index {
                             disc: disc.parse().ok(),
                             track: track.parse().ok(),
                             duration_s: duration.parse().ok(),
+                            genre: word(genre),
                             remote: None,
                         },
                         album_artist: word(album_artist),
-                        modified,
+                        modified: if old { 0 } else { modified },
                         size,
                     });
                 }
@@ -192,8 +204,12 @@ impl Library {
         names.into_values().collect()
     }
 
-    fn of<'a>(&'a self, group: Option<&'a str>) -> impl Iterator<Item = &'a Entry> {
-        self.index.entries.iter().filter(move |e| group.is_none_or(|g| self.label(e.artist()).to_lowercase() == g.to_lowercase()))
+    /// Einträge eines Genres (`None` = alle) und Künstlers (`None` = alle).
+    fn of_in<'a>(&'a self, genre: Option<&'a str>, group: Option<&'a str>) -> impl Iterator<Item = &'a Entry> {
+        self.index.entries.iter().filter(move |e| {
+            genre.is_none_or(|g| self.label(e.genre()).to_lowercase() == g.to_lowercase())
+                && group.is_none_or(|g| self.label(e.artist()).to_lowercase() == g.to_lowercase())
+        })
     }
 }
 
@@ -208,15 +224,31 @@ impl MediaSource for Library {
     }
 
     fn groups(&self) -> Vec<String> {
-        self.names(self.of(None).map(Entry::artist))
+        self.groups_in(None)
     }
 
     fn subgroups(&self, group: Option<&str>) -> Vec<String> {
-        self.names(self.of(group).map(Entry::album))
+        self.subgroups_in(None, group)
     }
 
-    fn tracks(&self, group: Option<&str>, sub: Option<&str>, _cancel: &AtomicBool) -> Vec<Track> {
-        let chosen: Vec<&Entry> = self.of(group).filter(|e| sub.is_none_or(|s| self.label(e.album()).to_lowercase() == s.to_lowercase())).collect();
+    fn tracks(&self, group: Option<&str>, sub: Option<&str>, cancel: &AtomicBool) -> Vec<Track> {
+        self.tracks_in(None, group, sub, cancel)
+    }
+
+    fn genres(&self) -> Vec<String> {
+        self.names(self.index.entries.iter().map(Entry::genre))
+    }
+
+    fn groups_in(&self, genre: Option<&str>) -> Vec<String> {
+        self.names(self.of_in(genre, None).map(Entry::artist))
+    }
+
+    fn subgroups_in(&self, genre: Option<&str>, group: Option<&str>) -> Vec<String> {
+        self.names(self.of_in(genre, group).map(Entry::album))
+    }
+
+    fn tracks_in(&self, genre: Option<&str>, group: Option<&str>, sub: Option<&str>, _cancel: &AtomicBool) -> Vec<Track> {
+        let chosen: Vec<&Entry> = self.of_in(genre, group).filter(|e| sub.is_none_or(|s| self.label(e.album()).to_lowercase() == s.to_lowercase())).collect();
         // Nach Künstler, darin wie die Titelliste (Album, CD, Nummer)
         let mut by_artist: BTreeMap<String, Vec<Track>> = BTreeMap::new();
         for e in chosen {
@@ -237,7 +269,7 @@ mod tests {
     use super::*;
 
     fn entry(path: &str, artist: Option<&str>, album_artist: Option<&str>, album: Option<&str>, number: u32) -> Entry {
-        let track = Track { path: path.into(), file_name: path.into(), title: Some(path.into()), artist: artist.map(Into::into), album: album.map(Into::into), disc: None, track: Some(number), duration_s: Some(1.5), remote: None };
+        let track = Track { path: path.into(), file_name: path.into(), title: Some(path.into()), artist: artist.map(Into::into), album: album.map(Into::into), disc: None, track: Some(number), genre: None, duration_s: Some(1.5), remote: None };
         Entry { track, album_artist: album_artist.map(Into::into), modified: 7, size: 9 }
     }
 
@@ -265,6 +297,28 @@ mod tests {
         // Auch bei abweichender Schreibweise: der Name, den die Spalte zeigt
         assert_eq!(lib.locate(Path::new("b1")), Some((Some("Miles".into()), Some("Blue".into()))));
         assert_eq!(lib.locate(Path::new("fehlt")), None);
+    }
+
+    #[test]
+    fn genres_are_a_column_in_front_and_old_files_get_read_again() {
+        let mut lib = library();
+        let tag = |lib: &mut Library, i: usize, g: &str| Arc::get_mut(&mut lib.index).unwrap().entries[i].track.genre = Some(g.into());
+        tag(&mut lib, 0, "Jazz");
+        tag(&mut lib, 1, "jazz");
+        tag(&mut lib, 2, "Pop");
+        let go = AtomicBool::new(false);
+        assert_eq!(lib.genres(), ["Jazz", "Pop", "Unbekannt"]);
+        assert_eq!(lib.groups_in(Some("Jazz")), ["Miles"]);
+        assert_eq!(lib.groups_in(Some("Pop")), ["Sampler"]);
+        assert_eq!(lib.subgroups_in(Some("Jazz"), None), ["Blue"]);
+        assert_eq!(lib.tracks_in(Some("Jazz"), Some("Miles"), None, &go).len(), 2);
+        assert!(lib.tracks_in(Some("Pop"), Some("Miles"), None, &go).is_empty());
+        // Das Genre bleibt in der Datei; eine Datei der älteren Fassung hat keins und gilt als veraltet
+        let again = Index::parse(&lib.index.render());
+        assert_eq!(again, *lib.index);
+        let old = "tiu-library 1\nT\tp\t5\t6\tTitel\tKünstler\t\tAlbum\t\t3\t1.5\n";
+        let parsed = Index::parse(old);
+        assert_eq!((parsed.entries[0].modified, parsed.entries[0].track.genre.clone()), (0, None));
     }
 
     #[test]

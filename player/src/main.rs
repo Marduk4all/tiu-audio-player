@@ -63,6 +63,7 @@ struct App {
     browser: Option<browse_ui::Browser>,
     library: browse_ui::LibraryState,
     server: browse_ui::ServerState,
+    cd: browse_ui::CdState,
     source: browse_ui::SourceKind,
     tracks: Vec<Track>,
     current: Option<usize>,
@@ -109,6 +110,14 @@ struct App {
     wave_h: f32,
     graph_h: f32,
     show_graphs: bool,
+    /// Bibliothek und Server zeigen vorn eine Spalte „Genre“ (vier statt drei Spalten).
+    genre_column: bool,
+    /// Lautstärke-Streifen: Werte (zum Engine-Stand abgeglichen) und geglätteter Ausgangspegel.
+    fader: player::fader::State,
+    out_meter: player::fader::Meter,
+    /// Breitenanteile der Spalten (drei bzw. vier Spalten), per Ziehen einstellbar und gemerkt.
+    col_weights3: [f32; 3],
+    col_weights4: [f32; 4],
     show_help: bool,
     /// Bilder der Kopfzeile (Symbol, Flaggen).
     header_images: player::header::Images,
@@ -267,6 +276,7 @@ impl App {
             browser: None,
             library: Default::default(),
             server: Default::default(),
+            cd: Default::default(),
             source: Default::default(),
             tracks: Vec::new(),
             current: None,
@@ -305,6 +315,11 @@ impl App {
             wave_h: 64.0,
             graph_h: 150.0,
             show_graphs: true,
+            genre_column: false,
+            fader: Default::default(),
+            out_meter: Default::default(),
+            col_weights3: browse_ui::equal_weights(),
+            col_weights4: browse_ui::equal_weights(),
             show_help: true,
             header_images: Default::default(),
             pending_circuit: false,
@@ -666,6 +681,18 @@ impl App {
         }
         if let Some(x) = v.flag("show_side") { self.show_side = x; }
         if let Some(x) = v.flag("show_graphs") { self.show_graphs = x; }
+        if let Some(x) = v.flag("genre_column") { self.genre_column = x; }
+        if let Some(x) = v.num("volume_db") { engine.set_volume_db(x as f32); }
+        if let Some(x) = v.num("balance") { engine.set_balance(x as f32); }
+        if let Some(x) = v.flag("muted") { engine.set_muted(x); }
+        let weights = |key: &str, out: &mut [f32]| {
+            let got: Vec<f32> = v.text(key).unwrap_or("").split(',').filter_map(|s| s.trim().parse().ok()).collect();
+            if got.len() == out.len() && got.iter().all(|w| w.is_finite() && *w > 0.0) {
+                out.copy_from_slice(&got);
+            }
+        };
+        weights("col_w3", &mut self.col_weights3);
+        weights("col_w4", &mut self.col_weights4);
         if let Some(x) = v.flag("show_help") { self.show_help = x; }
         if let Some(x) = v.num("wave_h") { self.wave_h = (x as f32).clamp(24.0, 400.0); }
         if let Some(x) = v.num("graph_h") { self.graph_h = (x as f32).clamp(60.0, 600.0); }
@@ -960,6 +987,12 @@ impl App {
             ("route", route.to_string()),
             ("show_side", self.show_side.to_string()),
             ("show_graphs", self.show_graphs.to_string()),
+            ("genre_column", self.genre_column.to_string()),
+            ("volume_db", engine.volume_db().to_string()),
+            ("balance", engine.balance().to_string()),
+            ("muted", engine.muted().to_string()),
+            ("col_w3", self.col_weights3.iter().map(|w| format!("{w:.4}")).collect::<Vec<_>>().join(",")),
+            ("col_w4", self.col_weights4.iter().map(|w| format!("{w:.4}")).collect::<Vec<_>>().join(",")),
             ("show_help", self.show_help.to_string()),
             ("wave_h", self.wave_h.to_string()),
             ("graph_h", self.graph_h.to_string()),
@@ -1465,6 +1498,11 @@ impl App {
             let mut action = None;
             let height = ui.available_height();
             egui::Panel::bottom("queue").resizable(true).default_size(height * 0.4).size_range(80.0..=(height * 0.75).max(100.0)).show(ui, |ui| {
+                // Rechts am Rand der Warteschlange: der Lautstärke-Streifen in voller Höhe
+                egui::Panel::right("volume_strip").resizable(false).exact_size(player::fader::WIDTH + 8.0).show_separator_line(false).show(ui, |ui| {
+                    ui.add_space(2.0);
+                    self.volume_strip(ui);
+                });
                 if self.source == browse_ui::SourceKind::Files && self.browser.is_some() {
                     // Die Spalten oben zeigen nur Ordner: die Titel des gewählten Ordners stehen links neben der Warteschlange
                     ui.columns(2, |cols| {
@@ -1484,6 +1522,18 @@ impl App {
                 self.run_action(a);
             }
         });
+    }
+
+    /// Lautstärke, Mute und Balance mit Stereo-Pegel.
+    fn volume_strip(&mut self, ui: &mut egui::Ui) {
+        let Ok(engine) = &self.engine else { return };
+        let mut state = player::fader::State { db: engine.volume_db(), muted: engine.muted(), balance: engine.balance() };
+        if player::fader::show(ui, &mut state, &self.out_meter) {
+            engine.set_volume_db(state.db);
+            engine.set_muted(state.muted);
+            engine.set_balance(state.balance);
+        }
+        self.fader = state;
     }
 
     /// Unten: die Warteschlange, also die Titel, die nacheinander gespielt werden.
@@ -2295,6 +2345,10 @@ impl App {
             hint(ui, &tf!("Spitzenpegel {avg:.1} dBFS", "Peak level {avg:.1} dBFS"));
         }
 
+        ui.add_space(4.0);
+        ui.checkbox(&mut self.genre_column, t("Genre als zusätzliche Spalte (Bibliothek, Server)", "Genre as an extra column (library, server)"))
+            .on_hover_text(t("Zeigt statt dreier vier Spalten: Genre, Künstler, Album, Titel. Das Genre kommt aus den Tags der Dateien bzw. vom Server.", "Shows four columns instead of three: genre, artist, album, track. The genre comes from the files' tags or from the server."));
+
         ui.separator();
         player::theme::heading(ui, t("Ausgang", "Output"));
         let mut trim = engine.out_trim_db();
@@ -2598,6 +2652,10 @@ impl eframe::App for App {
             let (pos, neg) = engine.take_peaks();
             let dt = ctx.input(|i| i.stable_dt) as f64;
             self.meter.update(pos, neg, dt, self.integration_s);
+            let playing = self.current.is_some() && !engine.is_paused();
+            let out = engine.take_out_peaks();
+            self.out_meter.limiting = if playing && engine.out_limiter() { engine.limiter_peek(1000) } else { None };
+            self.out_meter.update(if playing { out } else { (0.0, 0.0) }, dt as f32);
         }
         // Meldungen des Decoder-Threads wecken die Oberfläche nicht von selbst; Positionsanzeige und
         // Pegelmarken brauchen etwa 30 Bilder pro Sekunde.

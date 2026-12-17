@@ -102,6 +102,15 @@ struct Shared {
     speaker_mix: AtomicU32,
     /// Feste Reserve am Ausgang in dB (≤ 0, als f32-Bits); gilt für alles, auch für den Bypass.
     out_trim_db: AtomicU32,
+    /// Lautstärke des Faders in dB (−∞ bis +10, als f32-Bits; ≤ `VOLUME_MIN_DB` heißt stumm).
+    volume_db: AtomicU32,
+    /// Stumm geschaltet (der Fader bleibt dabei stehen).
+    muted: AtomicBool,
+    /// Balance von −1 (links) bis +1 (rechts), als f32-Bits.
+    balance: AtomicU32,
+    /// Größte Ausgangspegel links und rechts seit dem letzten Abholen (f32-Bits, nicht negativ), nach allen Stufen.
+    out_peak_l: AtomicU32,
+    out_peak_r: AtomicU32,
     /// Ausgangs-Limiter (True Peak) eingeschaltet.
     out_limiter: AtomicBool,
     /// Zeitstempel (ms) des letzten hörbaren Eingriffs des Limiters, 0 = noch nie.
@@ -138,6 +147,8 @@ struct Dsp {
     limiter: TruePeakLimiter,
     /// Zuletzt angewendeter Ausgangsgain (linear), wird weich auf den Sollwert geführt.
     trim_gain: f32,
+    /// Aktuelle Verstärkung links und rechts durch Fader, Mute und Balance (wird je Block sanft nachgeführt).
+    fader_gain: [f32; 2],
     fade_pos: usize,
     fade_len: usize,
     rate: u32,
@@ -258,6 +269,7 @@ fn apply_interference(m: &mut TubeModel, v: [f32; 3]) {
 impl Dsp {
     fn new(sample_rate: u32, shared: Arc<Shared>, mut model: TubeModel, models: Receiver<Box<TubeModel>>) -> Self {
         let shared_trim_bits = shared.out_trim_db.load(Ordering::Relaxed);
+        let fader_gain = fader_target(&shared);
         let bypass = shared.tube_bypass.load(Ordering::Relaxed);
         let drive_db = f32::from_bits(shared.tube_drive_db.load(Ordering::Relaxed));
         let stage_db = f32::from_bits(shared.tube_stage_db.load(Ordering::Relaxed));
@@ -303,6 +315,7 @@ impl Dsp {
             scratch_new: Vec::new(),
             limiter: TruePeakLimiter::new(sample_rate),
             trim_gain: 10f32.powf(f32::from_bits(shared_trim_bits) / 20.0),
+            fader_gain,
             fade_pos: 0,
             fade_len: (sample_rate as usize / 50).max(64), // 20 ms
             rate: sample_rate,
@@ -373,6 +386,11 @@ impl Dsp {
             tube_stage_db: AtomicU32::new(0.0f32.to_bits()),
             speaker_mix: AtomicU32::new(1.0f32.to_bits()),
             out_trim_db: AtomicU32::new(0.0f32.to_bits()),
+            volume_db: AtomicU32::new(0.0f32.to_bits()),
+            muted: AtomicBool::new(false),
+            balance: AtomicU32::new(0.0f32.to_bits()),
+            out_peak_l: AtomicU32::new(0),
+            out_peak_r: AtomicU32::new(0),
             out_limiter: AtomicBool::new(true),
             limit_stamp: AtomicU32::new(0),
             limit_db: AtomicU32::new(0),
@@ -617,6 +635,17 @@ impl Dsp {
             frame[1] *= self.trim_gain;
         }
         self.trim_gain = target;
+        // Fader, Mute und Balance: sanft nachgeführt, damit es nicht knackt
+        let goal = fader_target(&self.shared);
+        for ch in 0..2 {
+            let step = (goal[ch] - self.fader_gain[ch]) / frames as f32;
+            let mut g = self.fader_gain[ch];
+            for frame in self.scratch.chunks_exact_mut(2) {
+                g += step;
+                frame[ch] *= g;
+            }
+            self.fader_gain[ch] = goal[ch];
+        }
         // Letzte Stufe: True-Peak-Limiter. Er läuft auch bei ausgeschalteten Strecken (Schutz vor Übersteuern).
         let limit_on = self.shared.out_limiter.load(Ordering::Relaxed);
         let reduction = self.limiter.process(&mut self.scratch, limit_on);
@@ -624,6 +653,14 @@ impl Dsp {
             self.shared.limit_stamp.store(Self::now_ms().max(1), Ordering::Relaxed);
             self.shared.limit_db.fetch_max(reduction.to_bits(), Ordering::Relaxed);
         }
+        // Ausgangspegel für die Anzeige (hinter Fader und Limiter)
+        let (mut left, mut right) = (0.0f32, 0.0f32);
+        for frame in self.scratch.chunks_exact(2) {
+            left = left.max(frame[0].abs());
+            right = right.max(frame[1].abs());
+        }
+        self.shared.out_peak_l.fetch_max(left.to_bits(), Ordering::Relaxed);
+        self.shared.out_peak_r.fetch_max(right.to_bits(), Ordering::Relaxed);
         // Rechenlast: Rechenzeit dieses Blocks durch seine Audiodauer, geglättet über etwa eine Sekunde Audio
         let audio_s = (input.len() / 2) as f64 / self.rate as f64;
         if audio_s > 0.0 {
@@ -636,6 +673,19 @@ impl Dsp {
         self.staged = staged;
         &self.scratch
     }
+}
+
+/// Unterhalb dieses Werts gilt der Fader als ganz unten (−∞ dB, stumm).
+pub const VOLUME_MIN_DB: f32 = -80.0;
+/// Obere Grenze des Faders.
+pub const VOLUME_MAX_DB: f32 = 10.0;
+
+/// Verstärkung links und rechts aus Fader, Mute und Balance. Balance dämpft nur die Seite, von der weg gedreht wird.
+fn fader_target(shared: &Shared) -> [f32; 2] {
+    let db = f32::from_bits(shared.volume_db.load(Ordering::Relaxed));
+    let volume = if shared.muted.load(Ordering::Relaxed) || db <= VOLUME_MIN_DB { 0.0 } else { 10f32.powf(db.min(VOLUME_MAX_DB) / 20.0) };
+    let balance = f32::from_bits(shared.balance.load(Ordering::Relaxed)).clamp(-1.0, 1.0);
+    [volume * (1.0 - balance.max(0.0)), volume * (1.0 + balance.min(0.0))]
 }
 
 /// Grundeinstellung der festen Reserve am Ausgang.
@@ -715,6 +765,11 @@ impl Engine {
             tube_stage_db: AtomicU32::new(0.0f32.to_bits()),
             speaker_mix: AtomicU32::new(1.0f32.to_bits()),
             out_trim_db: AtomicU32::new(DEFAULT_OUT_TRIM_DB.to_bits()),
+            volume_db: AtomicU32::new(0.0f32.to_bits()),
+            muted: AtomicBool::new(false),
+            balance: AtomicU32::new(0.0f32.to_bits()),
+            out_peak_l: AtomicU32::new(0),
+            out_peak_r: AtomicU32::new(0),
             out_limiter: AtomicBool::new(true),
             limit_stamp: AtomicU32::new(0),
             limit_db: AtomicU32::new(0),
@@ -871,6 +926,42 @@ impl Engine {
             self.shared.limit_db.store(0, Ordering::Relaxed);
             None
         }
+    }
+
+    /// Wie `limiter_active`, nur ohne die Anzeige der Lampe an anderer Stelle zurückzusetzen.
+    pub fn limiter_peek(&self, hold_ms: u32) -> Option<f32> {
+        let stamp = self.shared.limit_stamp.load(Ordering::Relaxed);
+        let recent = stamp != 0 && Dsp::now_ms().wrapping_sub(stamp) < hold_ms;
+        recent.then(|| f32::from_bits(self.shared.limit_db.load(Ordering::Relaxed)))
+    }
+
+    pub fn set_volume_db(&self, db: f32) {
+        self.shared.volume_db.store(db.clamp(VOLUME_MIN_DB, VOLUME_MAX_DB).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn volume_db(&self) -> f32 {
+        f32::from_bits(self.shared.volume_db.load(Ordering::Relaxed))
+    }
+
+    pub fn set_muted(&self, muted: bool) {
+        self.shared.muted.store(muted, Ordering::Relaxed);
+    }
+
+    pub fn muted(&self) -> bool {
+        self.shared.muted.load(Ordering::Relaxed)
+    }
+
+    pub fn set_balance(&self, balance: f32) {
+        self.shared.balance.store(balance.clamp(-1.0, 1.0).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn balance(&self) -> f32 {
+        f32::from_bits(self.shared.balance.load(Ordering::Relaxed))
+    }
+
+    /// Größte Ausgangspegel (links, rechts; linear) seit dem letzten Aufruf.
+    pub fn take_out_peaks(&self) -> (f32, f32) {
+        (f32::from_bits(self.shared.out_peak_l.swap(0, Ordering::Relaxed)), f32::from_bits(self.shared.out_peak_r.swap(0, Ordering::Relaxed)))
     }
 
     /// Größte positive und negative Eingangsspitze (Betrag, linear) seit dem letzten Aufruf.
@@ -1966,6 +2057,35 @@ mod tests {
         dsp.shared.tube_bypass.store(true, Ordering::Relaxed);
         dsp.process_chunk(&vec![0.1f32; 2 * 4800]);
         assert!(!dsp.model.is_asleep());
+    }
+
+    /// Fader, Mute und Balance wirken auf den Ausgang; die Anzeige misst dahinter.
+    #[test]
+    fn the_fader_mute_and_balance_shape_the_output_and_the_meter_follows() {
+        let input: Vec<f32> = (0..9600).flat_map(|i| { let x = (i as f32 * 0.13).sin() * 0.4; [x, x] }).collect();
+        let run = |set: &dyn Fn(&Shared)| {
+            let (mut dsp, _tx) = Dsp::with(48000, true, 0.0);
+            set(&dsp.shared);
+            dsp.fader_gain = fader_target(&dsp.shared);
+            let mut out = Vec::new();
+            for block in input.chunks(960) {
+                out.extend_from_slice(dsp.process_chunk(block));
+            }
+            let peak = |ch: usize| out[4000..].chunks_exact(2).fold(0f32, |a, f| a.max(f[ch].abs()));
+            let metered = (f32::from_bits(dsp.shared.out_peak_l.load(Ordering::Relaxed)), f32::from_bits(dsp.shared.out_peak_r.load(Ordering::Relaxed)));
+            (peak(0), peak(1), metered)
+        };
+        let (l0, r0, _) = run(&|_| {});
+        let (l6, _, _) = run(&|s| s.volume_db.store((-6.0f32).to_bits(), Ordering::Relaxed));
+        assert!((l6 / l0 - 0.501).abs() < 0.01, "{}", l6 / l0);
+        let (lm, rm, meter) = run(&|s| s.muted.store(true, Ordering::Relaxed));
+        assert!(lm == 0.0 && rm == 0.0 && meter == (0.0, 0.0));
+        let (lb, rb, meter) = run(&|s| s.balance.store(1.0f32.to_bits(), Ordering::Relaxed));
+        assert!(lb == 0.0 && (rb / r0 - 1.0).abs() < 0.01 && meter.0 == 0.0 && meter.1 > 0.0);
+        // Ganz unten am Fader (−∞) ist es still
+        let (lz, _, _) = run(&|s| s.volume_db.store(VOLUME_MIN_DB.to_bits(), Ordering::Relaxed));
+        assert_eq!(lz, 0.0);
+        assert!(l0 > 0.05);
     }
 
     /// Die feste Reserve wirkt gleich auf Bypass und Kette, damit A/B bei gleicher Lautstärke geht.

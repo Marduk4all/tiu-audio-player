@@ -26,10 +26,11 @@
 
 ## Der Player
 
-- **Drei Quellen:** Dateien in drei Ordnerebenen, Bibliothek nach Tags (Künstler, Album, Titel) oder Subsonic-/OpenSubsonic-Server wie Navidrome.
+- **Vier Quellen:** Dateien in drei Ordnerebenen, **Audio-CD** (sektorweise gelesen, mit Auswerfen), Bibliothek nach Tags (wahlweise mit Genre-Spalte) oder Subsonic-/OpenSubsonic-Server wie Navidrome. Spaltenbreiten einstellbar.
 - **Warteschlange und M3U-Playlists**, lückenlose Wiedergabe, MP3, M4A, FLAC, Ogg, WAV, AIFF.
 - **Merkt sich** den zuletzt gespielten Titel, auch auf dem Server.
 - **Wellenform** mit dem Titel als Wasserzeichen.
+- **Lautstärke-Streifen:** vertikaler Fader (+10 dB bis −∞), Stereo-Pegel, Mute, Balance und Clip-Lampe.
 - **Ausgangsschutz:** Reserve und True-Peak-Limiter.
 - **Offline:** kein Konto, keine Telemetrie. Oberfläche auf Deutsch und Englisch.
 

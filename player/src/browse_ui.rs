@@ -20,6 +20,7 @@ const SCROLL_FRAMES: u8 = 10;
 
 /// Inhalt der drei Spalten zu einer Auswahl.
 struct Loaded {
+    genres: Vec<String>,
     groups: Vec<String>,
     subs: Vec<String>,
     deeps: Vec<String>,
@@ -28,6 +29,10 @@ struct Loaded {
 
 pub struct Browser {
     source: Arc<dyn MediaSource>,
+    /// Gewähltes Genre; nur mit `with_genre` (vierte Spalte vorn) von Bedeutung.
+    genre: Option<String>,
+    genres: Vec<String>,
+    with_genre: bool,
     group: Option<String>,
     sub: Option<String>,
     groups: Vec<String>,
@@ -81,6 +86,15 @@ impl Browser {
         self.mark_keep_and_reload();
     }
 
+    /// Vierte Spalte „Genre“ vorn ein- oder ausschalten. Künstler und Album bleiben gewählt (auch die, die beim Start
+    /// gemerkt wurden), das Genre steht auf „Alle“.
+    fn set_genre_mode(&mut self, on: bool) {
+        self.with_genre = on;
+        self.genre = None;
+        self.genres.clear();
+        self.reload();
+    }
+
     fn mark_keep_and_reload(&mut self) {
         self.filter.clear();
         self.scroll = SCROLL_FRAMES;
@@ -88,7 +102,7 @@ impl Browser {
     }
 
     fn new(source: Arc<dyn MediaSource>) -> Self {
-        let mut b = Self { source, group: None, sub: None, groups: Vec::new(), subs: Vec::new(), deeps: Vec::new(), root: None, list: Vec::new(), filter: String::new(), mark: None, scroll: 0, job: None };
+        let mut b = Self { source, genre: None, genres: Vec::new(), with_genre: false, group: None, sub: None, groups: Vec::new(), subs: Vec::new(), deeps: Vec::new(), root: None, list: Vec::new(), filter: String::new(), mark: None, scroll: 0, job: None };
         b.reload();
         b
     }
@@ -102,12 +116,23 @@ impl Browser {
         let cancel = Arc::new(AtomicBool::new(false));
         let (send, receive) = channel();
         let (source, group, sub, stop) = (self.source.clone(), self.group.clone(), self.sub.clone(), cancel.clone());
+        let genre_mode = self.with_genre;
+        let genre = self.genre.clone();
         std::thread::spawn(move || {
-            let groups = source.groups();
-            let subs = source.subgroups(group.as_deref());
+            let (genres, groups, subs, tracks);
+            if genre_mode {
+                genres = source.genres();
+                groups = source.groups_in(genre.as_deref());
+                subs = source.subgroups_in(genre.as_deref(), group.as_deref());
+                tracks = source.tracks_in(genre.as_deref(), group.as_deref(), sub.as_deref(), &stop);
+            } else {
+                genres = Vec::new();
+                groups = source.groups();
+                subs = source.subgroups(group.as_deref());
+                tracks = source.tracks(group.as_deref(), sub.as_deref(), &stop);
+            }
             let deeps = source.deeper(group.as_deref(), sub.as_deref());
-            let tracks = source.tracks(group.as_deref(), sub.as_deref(), &stop);
-            let _ = send.send(Loaded { groups, subs, deeps, tracks });
+            let _ = send.send(Loaded { genres, groups, subs, deeps, tracks });
         });
         self.job = Some((cancel, receive));
     }
@@ -115,7 +140,7 @@ impl Browser {
     /// Die Spalten dorthin stellen, wo die Datei steht; ohne Fund bleibt alles, wie es ist.
     fn reveal(&mut self, path: &Path) {
         if let Some((group, sub)) = self.source.locate(path) {
-            (self.group, self.sub) = (group, sub);
+            (self.genre, self.group, self.sub) = (None, group, sub);
             (self.mark, self.scroll) = (Some(path.to_path_buf()), SCROLL_FRAMES);
             self.reload();
         }
@@ -126,7 +151,7 @@ impl Browser {
         if let Some((_, receive)) = &self.job {
             match receive.try_recv() {
                 Ok(l) => {
-                    (self.groups, self.subs, self.deeps, self.list) = (l.groups, l.subs, l.deeps, l.tracks);
+                    (self.genres, self.groups, self.subs, self.deeps, self.list) = (l.genres, l.groups, l.subs, l.deeps, l.tracks);
                     self.job = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.job = None,
@@ -148,6 +173,7 @@ pub enum SourceKind {
     Files,
     Library,
     Server,
+    Cd,
 }
 
 impl SourceKind {
@@ -157,11 +183,12 @@ impl SourceKind {
             SourceKind::Files => "files",
             SourceKind::Library => "library",
             SourceKind::Server => "server",
+            SourceKind::Cd => "cd",
         }
     }
 
     pub fn from_key(key: &str) -> Option<Self> {
-        [SourceKind::Files, SourceKind::Library, SourceKind::Server].into_iter().find(|s| s.key() == key)
+        [SourceKind::Files, SourceKind::Library, SourceKind::Server, SourceKind::Cd].into_iter().find(|s| s.key() == key)
     }
 }
 
@@ -195,6 +222,8 @@ pub struct ServerState {
     /// Laufende Ladevorgänge: Kennung des Titels und Empfänger.
     pub downloads: Vec<(String, Receiver<Result<PathBuf, String>>)>,
     pub waiting: Option<Waiting>,
+    /// CD-Titel, die schon abspielbar sind, obwohl sie noch ausgelesen werden: Kennung und Empfänger des Pfads.
+    pub early: Vec<(String, Receiver<PathBuf>)>,
     /// Wo der zuletzt aus den Spalten gespielte Titel steht: Künstler und Album (beim Server lassen sie sich nicht
     /// aus dem Titel ableiten wie bei Dateien und Bibliothek).
     pub played: Option<(Option<String>, Option<String>)>,
@@ -272,6 +301,79 @@ impl ServerState {
         }
         let reading = self.browser.as_mut().is_some_and(Browser::poll);
         reading || self.connecting.is_some() || !self.downloads.is_empty()
+    }
+}
+
+/// Die eingelegten CDs: werden beim ersten Öffnen und auf Knopfdruck gesucht (Laufwerk und Netz im Hintergrund).
+#[derive(Default)]
+pub struct CdState {
+    browser: Option<Browser>,
+    scan: Option<Receiver<Vec<player::cd::Disc>>>,
+    searched: bool,
+    eject: Option<Receiver<Result<(), String>>>,
+}
+
+/// Wie ein Titel geholt wird, wenn er nicht direkt spielbar ist: vom Server oder von der CD (auch wenn er als Datei
+/// auf dem CD-Volume ankam).
+fn remote_of(track: &Track) -> Option<player::library::Remote> {
+    track.remote.clone().or_else(|| player::cd::remote_for_file(&track.path))
+}
+
+/// Zwischenordner für ausgelesene CD-Titel, getrennt vom Server, damit sich beide nicht gegenseitig aufräumen.
+fn cd_cache() -> Option<Cache> {
+    super::cache_dir().map(|d| Cache::plain(d.join("cd"), "cd"))
+}
+
+impl CdState {
+    /// CD auswerfen (im Hintergrund, das dauert einen Moment); danach ist die Suche leer.
+    fn eject(&mut self) {
+        let (send, receive) = channel();
+        std::thread::spawn(move || {
+            let _ = send.send(player::cd::eject_all());
+        });
+        self.eject = Some(receive);
+    }
+
+    /// Meldung nach dem Auswerfen, sobald es fertig ist.
+    fn poll_eject(&mut self) -> Option<String> {
+        let result = self.eject.as_ref()?.try_recv().ok()?;
+        self.eject = None;
+        self.browser = None;
+        Some(match result {
+            Ok(()) => t("CD ausgeworfen", "CD ejected").to_string(),
+            Err(e) => format!("{}: {e}", t("Auswerfen fehlgeschlagen", "Eject failed")),
+        })
+    }
+
+    fn search(&mut self) {
+        if !self.searched {
+            // Reste eines früheren Starts (halb gelesene Titel) wegräumen
+            if let Some(cache) = cd_cache() {
+                cache.clean(0);
+            }
+        }
+        let (send, receive) = channel();
+        std::thread::spawn(move || {
+            let _ = send.send(player::cd::find_discs());
+        });
+        (self.scan, self.searched) = (Some(receive), true);
+    }
+
+    /// Ergebnis der Suche abholen; `true`, solange gesucht wird.
+    pub fn poll(&mut self) -> bool {
+        if let Some(receive) = &self.scan {
+            match receive.try_recv() {
+                Ok(discs) => {
+                    self.scan = None;
+                    let have = !discs.is_empty();
+                    self.browser = have.then(|| Browser::new(Arc::new(player::cd::CdSource { discs })));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.scan = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        let reading = self.browser.as_mut().is_some_and(Browser::poll);
+        reading || self.scan.is_some()
     }
 }
 
@@ -461,6 +563,65 @@ fn track_list(ui: &mut egui::Ui, browser: &Browser, marked: Option<&Path>, at: O
     });
 }
 
+/// Anteile gleich breiter Spalten.
+pub fn equal_weights<const N: usize>() -> [f32; N] {
+    [1.0 / N as f32; N]
+}
+
+/// Schmalste Spalte als Anteil der Gesamtbreite.
+const MIN_WEIGHT: f32 = 0.08;
+
+/// Wie `Ui::columns`, aber mit ziehbaren Trennern. `weights` sind die Anteile der Spalten (Summe 1); ein Doppelklick
+/// auf einen Trenner verteilt alle wieder gleich. Die neue Breite gilt ab dem nächsten Bild.
+fn columns_resizable<R>(ui: &mut egui::Ui, id: &str, weights: &mut [f32], add: impl FnOnce(&mut [egui::Ui]) -> R) -> R {
+    let n = weights.len();
+    let sum: f32 = weights.iter().sum();
+    if !sum.is_finite() || sum <= 0.0 || weights.iter().any(|w| !w.is_finite() || *w <= 0.0) {
+        weights.fill(1.0 / n as f32);
+    } else {
+        weights.iter_mut().for_each(|w| *w /= sum);
+    }
+    let spacing = ui.spacing().item_spacing.x.max(8.0);
+    let total = (ui.available_width() - spacing * (n as f32 - 1.0)).max(n as f32 * 20.0);
+    let top_left = ui.cursor().min;
+    let bottom = ui.max_rect().bottom();
+    let widths: Vec<f32> = weights.iter().map(|w| w * total).collect();
+    let mut x = top_left.x;
+    let mut columns: Vec<egui::Ui> = widths
+        .iter()
+        .map(|w| {
+            let rect = egui::Rect::from_min_max(egui::pos2(x, top_left.y), egui::pos2(x + w, bottom));
+            x += w + spacing;
+            let mut column = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down_justified(egui::Align::LEFT)));
+            column.set_width(*w);
+            column
+        })
+        .collect();
+    let result = add(&mut columns);
+    let height = columns.iter().map(|c| c.min_size().y).fold(0.0, f32::max);
+    for i in 0..n - 1 {
+        let at = top_left.x + widths[..=i].iter().sum::<f32>() + spacing * i as f32;
+        let gap = egui::Rect::from_min_size(egui::pos2(at, top_left.y), egui::vec2(spacing, height));
+        let response = ui.interact(gap, ui.id().with((id, i)), egui::Sense::click_and_drag()).on_hover_text(t("Ziehen: Breite ändern. Doppelklick: alle gleich breit", "Drag: change width. Double-click: all equal"));
+        if response.hovered() || response.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            ui.painter().vline(gap.center().x, gap.y_range(), egui::Stroke::new(1.5, ui.visuals().widgets.hovered.bg_stroke.color));
+        }
+        if response.double_clicked() {
+            weights.fill(1.0 / n as f32);
+        } else if response.dragged() {
+            let delta = response.drag_delta().x / total;
+            let delta = delta.clamp(MIN_WEIGHT - weights[i], weights[i + 1] - MIN_WEIGHT);
+            weights[i] += delta;
+            weights[i + 1] -= delta;
+            ui.ctx().request_repaint();
+        }
+    }
+    let size = egui::vec2(ui.available_width(), height);
+    ui.advance_cursor_after_rect(egui::Rect::from_min_size(top_left, size));
+    result
+}
+
 fn column(ui: &mut egui::Ui, id: &str, title: &str, names: &[String], chosen: &Option<String>, filter: Option<&mut String>, scroll: bool) -> Option<Option<String>> {
     let mut picked = None;
     let needle = filter.as_ref().map(|f| f.to_lowercase()).unwrap_or_default();
@@ -558,6 +719,7 @@ impl App {
             SourceKind::Files => self.browser.as_ref(),
             SourceKind::Library => self.library.browser.as_ref(),
             SourceKind::Server => self.server.browser.as_ref(),
+            SourceKind::Cd => self.cd.browser.as_ref(),
         }
     }
 
@@ -590,15 +752,26 @@ impl App {
             .on_hover_text(t("Oder einfach ins Fenster ziehen", "Or just drop it onto the window"));
     }
 
+    fn eject_button(&mut self, ui: &mut egui::Ui) {
+        let busy = self.cd.eject.is_some();
+        if ui.add_enabled(!busy, egui::Button::new("⏏")).on_hover_text(t("CD auswerfen", "Eject the CD")).clicked() {
+            self.cd.eject();
+        }
+    }
+
     /// Umschalter zwischen den Quellen, bei der Bibliothek mit ihrer Verwaltung.
     fn source_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.source, SourceKind::Files, t("Dateien", "Files"));
+            ui.selectable_value(&mut self.source, SourceKind::Cd, "CD");
             ui.selectable_value(&mut self.source, SourceKind::Library, t("Bibliothek", "Library"));
             ui.selectable_value(&mut self.source, SourceKind::Server, t("Server", "Server"));
             ui.separator();
             if self.source == SourceKind::Files {
                 self.open_menu(ui);
+                if self.browser.as_ref().and_then(|b| b.root.as_deref()).is_some_and(player::cd_sys::on_cd) {
+                    self.eject_button(ui);
+                }
                 let can = self.browser.as_ref().is_some_and(Browser::can_back);
                 if ui.add_enabled(can, egui::Button::new(t("‹ Zurück", "‹ Back"))).on_hover_text(t("Eine Ordnerebene nach oben", "Up one folder level")).clicked() {
                     if let Some(b) = self.browser.as_mut() {
@@ -609,6 +782,17 @@ impl App {
             }
             if self.source == SourceKind::Server {
                 self.server_bar(ui);
+                return;
+            }
+            if self.source == SourceKind::Cd {
+                if ui.button(t("Neu suchen", "Search again")).on_hover_text(t("Nach einer eingelegten Audio-CD suchen", "Look for an inserted audio CD")).clicked() {
+                    self.cd.search();
+                }
+                self.eject_button(ui);
+                if self.cd.scan.is_some() {
+                    ui.spinner();
+                    ui.weak(t("Suche CD …", "Looking for a CD …"));
+                }
                 return;
             }
             if ui.button(t("Ordner hinzufügen …", "Add folder …")).on_hover_text(t("Alle Titel darunter nach ihren Tags in die Bibliothek aufnehmen", "Add all tracks below it to the library, sorted by their tags")).clicked() {
@@ -648,7 +832,7 @@ impl App {
         self.source_bar(ui);
         let (first, second) = match self.source {
             SourceKind::Files => (t("Ordner", "Folder"), t("Unterordner", "Subfolder")),
-            SourceKind::Library | SourceKind::Server => (t("Künstler", "Artist"), "Album"),
+            SourceKind::Library | SourceKind::Server | SourceKind::Cd => (t("Künstler", "Artist"), "Album"),
         };
         let files = self.source == SourceKind::Files;
         let search = !files;
@@ -656,19 +840,29 @@ impl App {
             self.server_form(ui);
             return None;
         }
+        if self.source == SourceKind::Cd && !self.cd.searched {
+            self.cd.search();
+        }
+        let want_genre = self.genre_column && matches!(self.source, SourceKind::Library | SourceKind::Server);
         let shown = match self.source {
             SourceKind::Files => self.browser.as_mut(),
             SourceKind::Library => self.library.browser.as_mut(),
             SourceKind::Server => self.server.browser.as_mut(),
+            SourceKind::Cd => self.cd.browser.as_mut(),
         };
         let Some(browser) = shown else {
             ui.label(match self.source {
+                SourceKind::Cd if self.cd.scan.is_some() => "",
+                SourceKind::Cd => t("Keine Audio-CD gefunden. CD einlegen und „Neu suchen“ drücken.", "No audio CD found. Insert one and press “Search again”."),
                 SourceKind::Files => t("Über „Öffnen … → Ordner“ einen Ordner wählen.", "Choose a folder via “Open … → Folder”."),
                 SourceKind::Server => "",
                 SourceKind::Library => t("Die Bibliothek ist leer. „Ordner hinzufügen“ liest die Tags aller Titel darunter.", "The library is empty. “Add folder” reads the tags of all tracks below it."),
             });
             return None;
         };
+        if browser.with_genre != want_genre {
+            browser.set_genre_mode(want_genre);
+        }
         let scroll = browser.scroll > 0 && !browser.loading();
         // Markiert: der laufende Titel, nach dem Start der zuletzt gespielte
         let marked = self.current.and_then(|i| self.tracks.get(i)).map(|t| t.path.as_path()).or(browser.mark.as_deref());
@@ -679,7 +873,19 @@ impl App {
         }
         let mut action = None;
         let mut deeper = None;
-        ui.columns(3, |cols| {
+        let four = browser.with_genre;
+        let weights: &mut [f32] = if four { &mut self.col_weights4 } else { &mut self.col_weights3 };
+        columns_resizable(ui, if four { "cols4" } else { "cols3" }, weights, |cols| {
+            let cols = if four {
+                if let Some(g) = column(&mut cols[0], "col_genre", "Genre", &browser.genres, &browser.genre, None, scroll) {
+                    (browser.genre, browser.group, browser.sub) = (g, None, None);
+                    (browser.groups, browser.subs) = (Vec::new(), Vec::new());
+                    browser.reload();
+                }
+                &mut cols[1..]
+            } else {
+                &mut cols[..]
+            };
             if let Some(g) = column(&mut cols[0], "col_group", first, &browser.groups, &browser.group, search.then_some(&mut browser.filter), scroll) {
                 (browser.group, browser.sub) = (g, None);
                 browser.subs.clear();
@@ -727,19 +933,36 @@ impl App {
     /// Die Datei zu einem Titel: bei Dateien der Pfad, bei Titeln vom Server die geladene Kopie (sonst `None`).
     pub(super) fn local_path(&self, index: usize) -> Option<PathBuf> {
         let track = self.tracks.get(index)?;
-        match &track.remote {
+        match remote_of(track) {
             None => Some(track.path.clone()),
-            Some(remote) => self.server.cache.as_ref()?.ready(remote),
+            Some(remote) => self.cache_for(&remote)?.ready(&remote),
+        }
+    }
+
+    /// Wo ein Titel mit dieser Kennung zwischengespeichert wird: CD-Titel im eigenen Ordner, der Rest beim Server.
+    fn cache_for(&self, remote: &player::library::Remote) -> Option<Cache> {
+        if remote.id.starts_with("cd:") {
+            cd_cache()
+        } else {
+            self.server.cache.clone()
         }
     }
 
     fn request_download(&mut self, index: usize) {
-        let Some(remote) = self.tracks.get(index).and_then(|t| t.remote.clone()) else { return };
-        let (Some(client), Some(cache)) = (self.server.client.clone(), self.server.cache.clone()) else { return };
+        let Some(remote) = self.tracks.get(index).and_then(remote_of) else { return };
+        let Some(cache) = self.cache_for(&remote) else { return };
         if cache.ready(&remote).is_some() || self.server.downloads.iter().any(|(id, _)| *id == remote.id) {
             return;
         }
-        let receive = cache.fetch(client, remote.clone());
+        let receive = if remote.id.starts_with("cd:") {
+            let (id, target) = (remote.id.clone(), cache.ready_path(&remote));
+            let (send, early) = channel();
+            self.server.early.push((remote.id.clone(), early));
+            cache.fetch_with(&remote, Box::new(move |part| player::cd::rip(&id, part, &target, Some(send))))
+        } else {
+            let Some(client) = self.server.client.clone() else { return };
+            cache.fetch(client, remote.clone())
+        };
         self.server.downloads.push((remote.id, receive));
     }
 
@@ -755,10 +978,11 @@ impl App {
                     engine.play(path, generation);
                 }
             }
-        } else if let Some(remote) = self.tracks[index].remote.clone() {
-            if self.server.client.is_none() || self.server.cache.is_none() {
+        } else if let Some(remote) = remote_of(&self.tracks[index]) {
+            let is_cd = remote.id.starts_with("cd:");
+            if (!is_cd && self.server.client.is_none()) || self.cache_for(&remote).is_none() {
                 self.failed.insert(index);
-                self.status = t("Nicht mit dem Server verbunden", "Not connected to the server").into();
+                self.status = if is_cd { t("Kein Zwischenordner für die CD", "No temporary folder for the CD") } else { t("Nicht mit dem Server verbunden", "Not connected to the server") }.into();
                 if gapless {
                     self.advance_after(index);
                 }
@@ -768,12 +992,20 @@ impl App {
                 if let Ok(engine) = &self.engine {
                     engine.stop();
                 }
+                if is_cd {
+                    // Was noch von der CD gelesen wird, gehört zu einem Titel, den niemand mehr hören will
+                    player::cd::cancel_all();
+                    self.server.downloads.retain(|(id, _)| !id.starts_with("cd:"));
+                    self.server.early.retain(|(id, _)| !id.starts_with("cd:"));
+                }
             }
             self.request_download(index);
             self.server.waiting = Some(Waiting { id: remote.id, generation, gapless });
-            self.status = tf!("Lade „{}“ …", "Loading “{}” …", self.tracks[index].display_title());
+            self.status = if is_cd { tf!("Lese „{}“ von der CD …", "Reading “{}” from the CD …", self.tracks[index].display_title()) } else { tf!("Lade „{}“ …", "Loading “{}” …", self.tracks[index].display_title()) };
         }
-        if let Some(next) = self.next_playable(index) {
+        // CD-Titel werden erst vorgeladen, wenn der laufende fertig ist (siehe `poll_server`): zwei Aufträge zugleich
+        // lassen den Lesekopf springen
+        if let Some(next) = self.next_playable(index).filter(|n| !remote_of(&self.tracks[*n]).is_some_and(|r| r.id.starts_with("cd:"))) {
             self.request_download(next);
         }
     }
@@ -781,6 +1013,10 @@ impl App {
     /// Server und Ladevorgänge weiterbringen; ein fertiger Titel, auf den gewartet wird, startet.
     pub(super) fn poll_server(&mut self) {
         self.server.poll(super::cache_dir());
+        self.cd.poll();
+        if let Some(message) = self.cd.poll_eject() {
+            self.status = message;
+        }
         let mut done = Vec::new();
         self.server.downloads.retain(|(id, receive)| match receive.try_recv() {
             Ok(result) => {
@@ -793,8 +1029,38 @@ impl App {
                 false
             }
         });
+        let mut ready = Vec::new();
+        self.server.early.retain(|(id, receive)| match receive.try_recv() {
+            Ok(path) => {
+                ready.push((id.clone(), path));
+                false
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => true,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => false,
+        });
+        for (id, path) in ready {
+            // Der Titel ist schon abspielbar, der Rest wird noch gelesen
+            if self.server.waiting.as_ref().is_some_and(|w| w.id == id && w.generation == self.generation && !w.gapless) {
+                let waiting = self.server.waiting.take().expect("geprüft");
+                self.status.clear();
+                if let Ok(engine) = &self.engine {
+                    engine.play(path, waiting.generation);
+                }
+            }
+        }
         for (id, result) in done {
-            if let Some(cache) = &self.server.cache {
+            if id.starts_with("cd:") && result.is_ok() {
+                // Der laufende CD-Titel ist ganz da: jetzt den nächsten lesen
+                if let Some(next) = self.current.and_then(|c| self.next_playable(c)) {
+                    self.request_download(next);
+                }
+            }
+            if id.starts_with("cd:") {
+                if let Some(cache) = cd_cache() {
+                    // Ein ausgelesener Titel ist groß (rund 40 MB): nur die letzten drei bleiben
+                    cache.clean(3);
+                }
+            } else if let Some(cache) = &self.server.cache {
                 cache.clean(12);
             }
             let Some(waiting) = self.server.waiting.take_if(|w| w.id == id && w.generation == self.generation) else { continue };
@@ -836,6 +1102,7 @@ impl App {
             SourceKind::Files => self.browser.as_mut(),
             SourceKind::Library => self.library.browser.as_mut(),
             SourceKind::Server => self.server.browser.as_mut(),
+            SourceKind::Cd => self.cd.browser.as_mut(),
         };
         if let Some(browser) = browser {
             browser.reveal(path);
@@ -959,7 +1226,7 @@ mod tests {
     use super::*;
 
     fn track(name: &str) -> Track {
-        Track { path: PathBuf::from(name), file_name: name.into(), title: None, artist: None, album: None, disc: None, track: None, duration_s: None, remote: None }
+        Track { path: PathBuf::from(name), file_name: name.into(), title: None, artist: None, album: None, disc: None, track: None, genre: None, duration_s: None, remote: None }
     }
 
     #[test]
@@ -1146,6 +1413,10 @@ mod tests {
         let b = app.server.browser.as_ref().unwrap();
         assert_eq!((b.group.as_deref(), b.sub.as_deref(), b.mark.as_ref()), (Some("Kilar"), Some("Dracula"), Some(&path)));
         assert_eq!(app.server.played, Some((Some("Kilar".into()), Some("Dracula".into()))));
+        // Die Genre-Spalte beim Start (Einstellung) darf die gemerkte Auswahl nicht löschen
+        let b = app.server.browser.as_mut().unwrap();
+        b.set_genre_mode(true);
+        assert_eq!((b.group.as_deref(), b.sub.as_deref(), b.mark.as_ref()), (Some("Kilar"), Some("Dracula"), Some(&path)));
         // Ohne Verbindung zeigt der Titel nirgends hin, das stört nichts
         app.source = SourceKind::Server;
         assert_eq!(app.mark_position(), None);

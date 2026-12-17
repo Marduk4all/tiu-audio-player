@@ -262,4 +262,6 @@ Später möglich: Röhren-Phonovorstufe aus den vorhandenen Stufen, MC-Übertrag
 
 **Schlafendes Röhrenmodell (17. Dez. 2026):** Nach zehn Sekunden Bypass (Tube Stage aus oder Gesamt-Bypass) rechnet das Röhrenmodell nicht mehr mit (`tube-dsp/src/model.rs`, `SLEEP_AFTER_S`); beim Zurückschalten wird es geleert, läuft 0,12 s unhörbar mit und wird dann eingeblendet. Die Platte spart die Rechenzeit schon vorher sofort. Ungeprüft: Hörtest und gemessene Rechenlast.
 
+**Release 0.6.0 (17. Dez. 2026):** CD-Wiedergabe (Reiter „CD“, sektorweises Lesen in einen Zwischenordner, Auswerfen), Genre-Spalte bei Bibliothek und Server (Option), ziehbare Spaltenbreiten, Lautstärke-Streifen (Fader, Stereo-Pegel, Mute, Balance, Clip-Lampe), natürliche Sortierung und Namen ohne Endung. Lesen der CD unter Linux und Windows nur übersetzt, nicht auf Hardware geprüft.
+
 **Release 0.5.0 (17. Dez. 2026):** Subsonic-Client „Server“, schlafendes Röhrenmodell im Bypass, Dateibrowser mit drei Ordnerebenen und Zurück-Knopf, Menü „Optionen“, fettes blaues Wasserzeichen vor der Wellenform. Screenshots noch auf 0.4.x (Oberfläche seitdem verändert).

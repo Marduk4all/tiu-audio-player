@@ -21,8 +21,19 @@ pub struct Source {
 
 impl Source {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let file = File::open(path).map_err(|e| crate::tf!("Datei nicht lesbar: {e}", "File cannot be read: {e}"))?;
-        let mss = MediaSourceStream::new(Box::new(file), Default::default());
+        let unreadable = |e: std::io::Error| crate::tf!("Datei nicht lesbar: {e}", "File cannot be read: {e}");
+        // Ein CD-Titel, der noch ausgelesen wird, ist eine wachsende Datei; ist er fertig, steht er unter neuem Namen
+        let (path, grow) = match crate::cd::growing(path) {
+            Some(Ok(grow)) => (path.to_path_buf(), Some(grow)),
+            Some(Err(done)) if done.is_file() => (done, None),
+            _ => (path.to_path_buf(), None),
+        };
+        let path = path.as_path();
+        let file: Box<dyn symphonia::core::io::MediaSource> = match grow {
+            Some(grow) => Box::new(crate::cd::GrowingFile::open(path, grow).map_err(unreadable)?),
+            None => Box::new(File::open(path).map_err(unreadable)?),
+        };
+        let mss = MediaSourceStream::new(file, Default::default());
         let mut hint = Hint::new();
         if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
             hint.with_extension(ext);

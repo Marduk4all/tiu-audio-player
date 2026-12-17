@@ -21,6 +21,8 @@ pub struct Track {
     pub album: Option<String>,
     pub disc: Option<u32>,
     pub track: Option<u32>,
+    /// Genre laut Tag, falls bekannt.
+    pub genre: Option<String>,
     /// Laufzeit laut Dateikopf (Sekunden), falls bekannt.
     pub duration_s: Option<f64>,
     /// Gesetzt bei Titeln vom Server; `path` ist dann nur eine Kennung, keine Datei.
@@ -36,14 +38,57 @@ pub fn is_audio_file(path: &Path) -> bool {
 }
 
 impl Track {
-    /// Ohne Titel-Tag wird der Dateiname angezeigt.
+    /// Ohne Titel-Tag wird der Dateiname angezeigt, ohne die Endung eines Audioformats.
     pub fn display_title(&self) -> &str {
-        self.title.as_deref().unwrap_or(&self.file_name)
+        self.title.as_deref().unwrap_or_else(|| without_extension(&self.file_name))
     }
 
     /// Dateien ohne Titel-Tag gelten als „fehlende Tags“ und stehen am Ende.
     pub fn is_tagged(&self) -> bool {
         self.title.is_some()
+    }
+}
+
+/// Dateiname ohne die Endung, wenn es die eines Audioformats ist („01 Lied.flac“ → „01 Lied“).
+fn without_extension(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && EXTENSIONS.iter().any(|x| ext.eq_ignore_ascii_case(x)) => stem,
+        _ => name,
+    }
+}
+
+/// Vergleicht Texte so, dass Zahlen als Zahlen gelten („2“ vor „10“), Buchstaben ohne Groß-/Kleinschreibung.
+pub fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (a.peek().copied(), b.peek().copied()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
+                let mut number = |it: &mut std::iter::Peekable<std::str::Chars>| {
+                    let mut digits = String::new();
+                    while let Some(c) = it.next_if(char::is_ascii_digit) {
+                        digits.push(c);
+                    }
+                    let trimmed = digits.trim_start_matches('0').to_string();
+                    trimmed
+                };
+                let (na, nb) = (number(&mut a), number(&mut b));
+                let order = na.len().cmp(&nb.len()).then_with(|| na.cmp(&nb));
+                if order != Ordering::Equal {
+                    return order;
+                }
+            }
+            (Some(x), Some(y)) => {
+                let order = x.to_lowercase().cmp(y.to_lowercase());
+                if order != Ordering::Equal {
+                    return order;
+                }
+                a.next();
+                b.next();
+            }
+        }
     }
 }
 
@@ -67,6 +112,7 @@ pub fn read_track(path: &Path) -> Track {
         disc: None,
         track: None,
         duration_s: None,
+        genre: None,
         remote: None,
     };
     if let Ok(tagged) = lofty::read_from_path(path) {
@@ -78,6 +124,7 @@ pub fn read_track(path: &Path) -> Track {
             track.album = clean(tag.album());
             track.disc = tag.disk();
             track.track = tag.track();
+            track.genre = clean(tag.genre());
         }
     }
     track
@@ -109,8 +156,8 @@ fn compare(a: &Track, b: &Track) -> Ordering {
         // Zahlen werden als Zahlen verglichen (2 vor 10); fehlende Nummern zuletzt.
         .then_with(|| a.disc.unwrap_or(1).cmp(&b.disc.unwrap_or(1)))
         .then_with(|| a.track.unwrap_or(u32::MAX).cmp(&b.track.unwrap_or(u32::MAX)))
-        .then_with(|| a.display_title().to_lowercase().cmp(&b.display_title().to_lowercase()))
-        .then_with(|| a.file_name.to_lowercase().cmp(&b.file_name.to_lowercase()))
+        .then_with(|| natural_cmp(a.display_title(), b.display_title()))
+        .then_with(|| natural_cmp(&a.file_name, &b.file_name))
 }
 
 pub fn sort_tracks(tracks: &mut [Track]) {
@@ -131,7 +178,8 @@ mod tests {
             disc,
             track,
             duration_s: None,
-            remote: None,
+            genre: None,
+        remote: None,
         }
     }
 
@@ -161,6 +209,15 @@ mod tests {
     }
 
     #[test]
+    fn numbers_in_names_sort_as_numbers() {
+        let mut names = ["10 Zehn", "2 Zwei", "1 Eins", "12 Zwölf", "11 Elf", "02b"];
+        names.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(names, ["1 Eins", "2 Zwei", "02b", "10 Zehn", "11 Elf", "12 Zwölf"]);
+        assert_eq!(without_extension("01 Lied.FLAC"), "01 Lied");
+        assert_eq!(without_extension("Lied v1.5"), "Lied v1.5");
+    }
+
+    #[test]
     fn albums_sorted_case_insensitive_then_tracks() {
         let mut v = vec![
             t("b1.mp3", Some("b1"), Some("beta"), None, Some(1)),
@@ -180,7 +237,7 @@ mod tests {
         ];
         sort_tracks(&mut v);
         assert_eq!(files(&v), ["a.mp3", "aaa.mp3", "zzz.mp3"]);
-        assert_eq!(v[1].display_title(), "aaa.mp3");
+        assert_eq!(v[1].display_title(), "aaa");
     }
 
     #[test]
@@ -235,7 +292,7 @@ mod tests {
 
         let tracks = scan_folder(&dir).unwrap();
         let titles: Vec<&str> = tracks.iter().map(|t| t.display_title()).collect();
-        assert_eq!(titles, ["Eins", "Zwei", "Zehn", "Eins auf CD 2", "x_untagged.mp3"]);
+        assert_eq!(titles, ["Eins", "Zwei", "Zehn", "Eins auf CD 2", "x_untagged"]);
         assert_eq!(tracks[2].track, Some(10));
         assert_eq!(tracks[3].disc, Some(2));
         assert!(!tracks[4].is_tagged());

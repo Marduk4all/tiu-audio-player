@@ -18,7 +18,8 @@ Die Phono-Strecke ist gebaut ([Kapitel 7](07-phono.md), dort auch ihre Grenzen).
 
 ## 6.3  Weitere offene Punkte
 
-- Test der Linux- und Windows-Pakete auf echten Rechnern.
+- Test der Linux- und Windows-Pakete auf echten Rechnern, vor allem das Lesen der Audio-CD dort (nur auf macOS mit einem echten Laufwerk geprüft; die Systemaufrufe für Linux und Windows sind nur übersetzt, nicht gelaufen).
+- CD: keine Titelnamen aus dem Netz, keine CD-Text-Auswertung; die Wellenform erscheint erst nach dem Lesen.
 - Entwicklersignatur und Notarisierung der Mac-App.
 - Referenzgeräte oder Messkurven zum Vergleichen festlegen.
 - Weitere Röhren (6550 fehlt wegen widersprüchlicher Parameterquellen), Hysterese im Übertrager, Gleichrichter-Ladeimpulse.

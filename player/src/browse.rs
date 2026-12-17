@@ -20,6 +20,20 @@ pub trait MediaSource: Send + Sync {
     fn deeper(&self, _group: Option<&str>, _sub: Option<&str>) -> Vec<String> {
         Vec::new()
     }
+    /// Genres für die vierte Spalte (nur Bibliothek und Server); die Quelle kennt sie, oder die Liste ist leer.
+    fn genres(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Spalte „Künstler“, wenn zuerst ein Genre gewählt ist (`None` = alle Genres).
+    fn groups_in(&self, _genre: Option<&str>) -> Vec<String> {
+        self.groups()
+    }
+    fn subgroups_in(&self, _genre: Option<&str>, group: Option<&str>) -> Vec<String> {
+        self.subgroups(group)
+    }
+    fn tracks_in(&self, _genre: Option<&str>, group: Option<&str>, sub: Option<&str>, cancel: &AtomicBool) -> Vec<Track> {
+        self.tracks(group, sub, cancel)
+    }
     /// Meldung zur Quelle (etwa ein Netzfehler), solange sie etwas zu sagen hat.
     fn status(&self) -> Option<String> {
         None
@@ -89,7 +103,7 @@ fn entries(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
             files.push(path);
         }
     }
-    dirs.sort_by_key(|p| p.to_string_lossy().to_lowercase());
+    dirs.sort_by(|a, b| crate::library::natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
     (dirs, files)
 }
 

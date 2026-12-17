@@ -26,10 +26,11 @@
 
 ## The player
 
-- **Three sources:** files in three folder levels, a library sorted by tags (artist, album, track), or a Subsonic/OpenSubsonic server such as Navidrome.
+- **Four sources:** files in three folder levels, an **audio CD** (read sector by sector, with eject), a library sorted by tags (optionally with a genre column), or a Subsonic/OpenSubsonic server such as Navidrome. Column widths are adjustable.
 - **Queue and M3U playlists**, gapless playback, MP3, M4A, FLAC, Ogg, WAV, AIFF.
 - **Remembers** the last played track, also on the server.
 - **Waveform** with the title as a watermark.
+- **Volume strip:** vertical fader (+10 dB to −∞), stereo level meter, mute, balance and a clip lamp.
 - **Output protection:** headroom and a true-peak limiter.
 - **Offline:** no account, no telemetry. English and German interface.
 
