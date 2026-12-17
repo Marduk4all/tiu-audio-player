@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+ab_glyph = "0.2"
 audioadapter-buffers = "5.2.0"
 cpal = "0.18.2"
 eframe = "0.38.0"

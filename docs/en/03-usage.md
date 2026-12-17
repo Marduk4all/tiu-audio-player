@@ -49,7 +49,6 @@ All quirks of real devices, in signal order, each one switchable. On the tube si
 
 | Block | Contents |
 |---|---|
-| Calculation accuracy | 8× oversampling (option, twice the computing effort) |
 | Component tolerance | spread of all parts, *Re-roll* for another random series |
 | Tube condition | age, warm-up, *Warm up again* |
 | 1  Source and input | input network, source resistance |
@@ -60,8 +59,8 @@ All quirks of real devices, in signal order, each one switchable. On the tube si
 | 6  Negative feedback | switch, amount 0 to 24 dB, presence, *Value of the output stage* |
 | 7  Speaker | speaker cable (choice) |
 | 8  Interference | hum, noise, mains frequency 50/60 Hz |
-| Display | measuring window 0.1 to 1 s, heights of graphs and waveform |
-| Output | output headroom −12 to 0 dB (default −5 dB), true-peak limiter; applies to both chains and the bypass ([1.14](01-signal-path.md#114--output-headroom-and-limiter-true-peak)) |
+
+**Options (⚙ at the very top, after *Bypass*):** Everything that applies to the whole program is in this menu rather than in the tabs: calculation accuracy (8× oversampling), display (measuring window, note on the heights) and output (output headroom, true-peak limiter).
 
 Note: tolerance and age take effect when you release the slider, because the circuit is then rebuilt.
 

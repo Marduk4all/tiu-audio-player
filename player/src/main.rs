@@ -21,7 +21,7 @@ use player::settings::{self, Values};
 use player::waveform::{self, Waveform};
 
 /// Breite der Schalterreihe in der Titelzeile (Platte, Röhre, Bypass, Hilfe, CPU, Limiter).
-const STAGE_BUTTONS_WIDTH: f32 = 640.0;
+const STAGE_BUTTONS_WIDTH: f32 = 740.0;
 
 /// Ab dieser Fensterbreite stehen die Wiedergabeknöpfe in der Zeile des Gesamt-Presets.
 const TRANSPORT_IN_PRESET_ROW: f32 = 800.0;
@@ -1095,6 +1095,9 @@ impl App {
                 }
             });
         }
+        ui.menu_button(egui::RichText::new(t("⚙ Optionen", "⚙ Options")).strong(), |ui| self.global_options(ui))
+            .response
+            .on_hover_text(t("Einstellungen für das ganze Programm: Rechengenauigkeit, Anzeige, Ausgang", "Settings for the whole program: calculation accuracy, display, output"));
         let help = ui.add_sized([26.0, 24.0], egui::Button::new(egui::RichText::new("?").strong()).selected(self.show_help));
         if help.on_hover_text(t("Hilfe- und Beschreibungstexte ein- oder ausblenden", "Show or hide help and description texts")).clicked() {
             self.show_help = !self.show_help;
@@ -1111,12 +1114,12 @@ impl App {
                      Gemessen wird, wie viel Zeit das Röhrenmodell braucht, um die Musik zu berechnen, im Verhältnis zur Dauer der Musik. Bezogen auf einen einzelnen Prozessorkern: 33 % heißt, ein Drittel der verfügbaren Zeit ist belegt.\n\
                      Wichtig ist nur: Über 100 % kommt die Berechnung nicht mehr hinterher, dann knackt oder stockt der Ton. Bis etwa 80 % ist alles sicher (grau, ab 50 % orange, ab 80 % rot).\n\
                      Die Aktivitätsanzeige des Computers nennt andere Zahlen: Sie zeigt den ganzen Player samt Oberfläche, und die Gesamtauslastung ist ein Mittel über alle Kerne.\n\
-                     Mehr Last verursachen: Gegentakt-Endstufe, starke Gegenkopplung, zwei Vorstufen und das 8-fache Oversampling (Feinheiten, Rechengenauigkeit). „CPU – %“: gerade keine Wiedergabe.",
+                     Mehr Last verursachen: Gegentakt-Endstufe, starke Gegenkopplung, zwei Vorstufen und das 8-fache Oversampling (Optionen, Rechengenauigkeit). „CPU – %“: gerade keine Wiedergabe.",
                      "Computing load of the tube sound\n\
                      This measures how much time the tube model needs to compute the music, relative to the length of the music. Relative to a single processor core: 33 % means a third of the available time is used.\n\
                      All that matters: above 100 % the computation can no longer keep up and the sound crackles or stutters. Up to about 80 % everything is safe (grey, orange from 50 %, red from 80 %).\n\
                      The computer's activity monitor shows other numbers: it shows the whole player including its window, and the total load is an average over all cores.\n\
-                     More load comes from: push-pull output stage, strong feedback, two preamp stages and 8× oversampling (Details, Calculation accuracy). “CPU – %”: nothing playing right now.")
+                     More load comes from: push-pull output stage, strong feedback, two preamp stages and 8× oversampling (Options, Calculation accuracy). “CPU – %”: nothing playing right now.")
                 );
             // Warnlampe des Ausgangs-Limiters: leuchtet rot, solange er eingreift (und 1,5 s danach).
             // Unsichtbar, solange er nicht arbeitet (der Platz bleibt frei, damit nichts springt).
@@ -2263,13 +2266,10 @@ impl App {
         hint(ui, text);
     }
 
-    /// Reiter „Feinheiten“: alle Eigenheiten echter Geräte, von oben nach unten in Signalreihenfolge,
-    /// jede einzeln abschaltbar. Die Bauteilstreuung gilt für alle Teile.
-    fn tab_details_tube(&mut self, ui: &mut egui::Ui) {
+    /// Menü „Optionen“ ganz oben: alles, was für das ganze Programm gilt und in keinem Reiter einer Strecke steht.
+    fn global_options(&mut self, ui: &mut egui::Ui) {
         let Ok(engine) = &self.engine else { return };
-        hint(ui, t("Eigenheiten echter Geräte, in der Reihenfolge des Signals. Jede lässt sich einzeln ausschalten; die Grundeinstellung klingt sauber.", "Quirks of real devices, in signal order. Each can be switched off individually; the default setting sounds clean."));
-        ui.add_space(6.0);
-
+        ui.set_min_width(360.0);
         player::theme::heading(ui, t("Rechengenauigkeit", "Calculation accuracy"));
         let mut eight = engine.oversampling() == 8;
         if ui
@@ -2282,6 +2282,46 @@ impl App {
         }
         hint(ui, t("Bei normalen Pegeln kein hörbarer Unterschied; nur bei lauter Übersteuerung mit hohen Tönen kommen weniger Störlinien.", "No audible difference at normal levels; only with loud overdrive and high tones are there fewer spurious lines."));
         ui.add_space(4.0);
+
+        ui.separator();
+        player::theme::heading(ui, t("Anzeige", "Display"));
+        hint(ui, t("Am schmalen Griff über den Grafiken und über der Wellenform lässt sich die Höhe ziehen.", "Drag the narrow handle above the graphs and above the waveform to change the height."));
+        ui.horizontal(|ui| {
+            ui.label(t("Messfenster", "Measuring window"));
+            ui.add(egui::DragValue::new(&mut self.integration_s).range(0.1..=1.0).speed(0.01).fixed_decimals(2).suffix(" s"))
+                .on_hover_text(t("Länge des Messfensters: Pegelmarken, Spitzenpegel und Klirranzeige werden einmal je Fenster aktualisiert und gelten für die größte Spitze darin", "Length of the measuring window: level marks, peak level and distortion display are updated once per window and apply to the largest peak in it"));
+        });
+        if let Some(avg) = self.meter.level_db() {
+            hint(ui, &tf!("Spitzenpegel {avg:.1} dBFS", "Peak level {avg:.1} dBFS"));
+        }
+
+        ui.separator();
+        player::theme::heading(ui, t("Ausgang", "Output"));
+        let mut trim = engine.out_trim_db();
+        let slider = wide_slider(ui, egui::Slider::new(&mut trim, -12.0..=0.0).custom_formatter(|v, _| format!("{:.1} dB", v)));
+        slider.clone().on_hover_text(t("Feste Reserve am Ausgang, hinter beiden Strecken und auch im Bypass: so bleibt der Vergleich bei gleicher Lautstärke, und der Limiter muss nie eingreifen.", "Fixed headroom at the output, after both chains and also in bypass: the comparison stays at equal loudness and the limiter never has to work."));
+        if slider.changed() {
+            engine.set_out_trim_db(trim);
+        }
+        hint(ui, t("Ausgangsreserve. Gilt für alles gleich (auch Bypass); −5 dB ist die Grundeinstellung. Nur der Gesamtpegel ändert sich, nicht der Klang.", "Output headroom. Applies equally to everything (also bypass); −5 dB is the default. Only the overall level changes, not the sound."));
+        ui.add_space(4.0);
+        let mut limiter = engine.out_limiter();
+        if ui
+            .checkbox(&mut limiter, t("True-Peak-Limiter (−0,5 dBTP)", "True-peak limiter (−0.5 dBTP)"))
+            .on_hover_text(t("Letzte Stufe vor der Soundkarte. Hält auch die Spitzen zwischen den Abtastwerten unter −0,5 dB, sodass nichts digital übersteuert. Die Lampe oben leuchtet rot, wenn er eingreift. Verzögert den Ton um etwa 5 ms.", "Last stage before the sound card. Keeps even the peaks between the samples below −0.5 dB so that nothing clips digitally. The lamp at the top turns red when it works. Delays the sound by about 5 ms."))
+            .changed()
+        {
+            engine.set_out_limiter(limiter);
+        }
+        hint(ui, t("Bei normalen Pegeln ohne Wirkung. Nur ausschalten, um das ungebremste Signal zu hören oder zu messen.", "No effect at normal levels. Switch off only to hear or measure the unrestrained signal."));
+    }
+
+    /// Reiter „Feinheiten“: alle Eigenheiten echter Geräte, von oben nach unten in Signalreihenfolge,
+    /// jede einzeln abschaltbar. Die Bauteilstreuung gilt für alle Teile.
+    fn tab_details_tube(&mut self, ui: &mut egui::Ui) {
+        let Ok(engine) = &self.engine else { return };
+        hint(ui, t("Eigenheiten echter Geräte, in der Reihenfolge des Signals. Jede lässt sich einzeln ausschalten; die Grundeinstellung klingt sauber.", "Quirks of real devices, in signal order. Each can be switched off individually; the default setting sounds clean."));
+        ui.add_space(6.0);
 
         player::theme::heading(ui, t("Bauteilstreuung (alle Teile)", "Component tolerance (all parts)"));
         hint(ui, t("Jeder Kanal bekommt leicht andere Röhren und Bauteilwerte (Röhren, Widerstände, Kondensatoren, Übertrager), wie bei echten Geräten. 0 % = alle Teile genau gleich.", "Each channel gets slightly different tubes and component values (tubes, resistors, capacitors, transformer), as in real devices. 0 % = all parts exactly equal."));
@@ -2506,38 +2546,6 @@ impl App {
         if changed {
             engine.set_interference(self.hum_db, self.noise_db, self.mains_hz);
         }
-
-        ui.separator();
-        player::theme::heading(ui, t("Anzeige", "Display"));
-        hint(ui, t("Am schmalen Griff über den Grafiken und über der Wellenform lässt sich die Höhe ziehen.", "Drag the narrow handle above the graphs and above the waveform to change the height."));
-        ui.horizontal(|ui| {
-            ui.label(t("Messfenster", "Measuring window"));
-            ui.add(egui::DragValue::new(&mut self.integration_s).range(0.1..=1.0).speed(0.01).fixed_decimals(2).suffix(" s"))
-                .on_hover_text(t("Länge des Messfensters: Pegelmarken, Spitzenpegel und Klirranzeige werden einmal je Fenster aktualisiert und gelten für die größte Spitze darin", "Length of the measuring window: level marks, peak level and distortion display are updated once per window and apply to the largest peak in it"));
-        });
-        if let Some(avg) = self.meter.level_db() {
-            hint(ui, &tf!("Spitzenpegel {avg:.1} dBFS", "Peak level {avg:.1} dBFS"));
-        }
-
-        ui.separator();
-        player::theme::heading(ui, t("Ausgang", "Output"));
-        let mut trim = engine.out_trim_db();
-        let slider = wide_slider(ui, egui::Slider::new(&mut trim, -12.0..=0.0).custom_formatter(|v, _| format!("{:.1} dB", v)));
-        slider.clone().on_hover_text(t("Feste Reserve am Ausgang, hinter beiden Strecken und auch im Bypass: so bleibt der Vergleich bei gleicher Lautstärke, und der Limiter muss nie eingreifen.", "Fixed headroom at the output, after both chains and also in bypass: the comparison stays at equal loudness and the limiter never has to work."));
-        if slider.changed() {
-            engine.set_out_trim_db(trim);
-        }
-        hint(ui, t("Ausgangsreserve. Gilt für alles gleich (auch Bypass); −5 dB ist die Grundeinstellung. Nur der Gesamtpegel ändert sich, nicht der Klang.", "Output headroom. Applies equally to everything (also bypass); −5 dB is the default. Only the overall level changes, not the sound."));
-        ui.add_space(4.0);
-        let mut limiter = engine.out_limiter();
-        if ui
-            .checkbox(&mut limiter, t("True-Peak-Limiter (−0,5 dBTP)", "True-peak limiter (−0.5 dBTP)"))
-            .on_hover_text(t("Letzte Stufe vor der Soundkarte. Hält auch die Spitzen zwischen den Abtastwerten unter −0,5 dB, sodass nichts digital übersteuert. Die Lampe oben leuchtet rot, wenn er eingreift. Verzögert den Ton um etwa 5 ms.", "Last stage before the sound card. Keeps even the peaks between the samples below −0.5 dB so that nothing clips digitally. The lamp at the top turns red when it works. Delays the sound by about 5 ms."))
-            .changed()
-        {
-            engine.set_out_limiter(limiter);
-        }
-        hint(ui, t("Bei normalen Pegeln ohne Wirkung. Nur ausschalten, um das ungebremste Signal zu hören oder zu messen.", "No effect at normal levels. Switch off only to hear or measure the unrestrained signal."));
     }
 
     fn tab_test(&mut self, ui: &mut egui::Ui) {

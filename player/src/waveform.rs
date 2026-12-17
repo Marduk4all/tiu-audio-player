@@ -100,37 +100,96 @@ pub fn format_time(secs: f64) -> String {
     }
 }
 
+/// Fette Schrift als Bild: der Titel in der mitgelieferten Schrift, jeder Buchstabe um einen Rand verdickt, weiß mit
+/// Deckkraft als Maske (zum Einfärben beim Malen). Passt sich in der Größe der Breite `avail` (Punkte) an. Das Bild
+/// wird je Titel und Größe nur einmal gebaut. `None`, wenn die Schrift ein Zeichen nicht hat.
+fn bold_text(ctx: &egui::Context, text: &str, size: f32, avail: f32) -> Option<egui::TextureHandle> {
+    use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+    let ppp = ctx.pixels_per_point();
+    let key = egui::Id::new(("bold_text", text, (size * 4.0) as i32, (avail * 4.0) as i32, (ppp * 100.0) as i32));
+    if let Some(cached) = ctx.data(|d| d.get_temp::<Option<egui::TextureHandle>>(key)) {
+        return cached;
+    }
+    let made = (|| {
+        let defaults = egui::FontDefinitions::default();
+        let bytes = &defaults.font_data.get("Ubuntu-Light")?.font;
+        let font = FontRef::try_from_slice((**bytes).as_ref()).ok()?;
+        let layout = |px: f32| -> Option<(Vec<(ab_glyph::Glyph, char)>, f32)> {
+            let scaled = font.as_scaled(PxScale::from(px));
+            let (mut x, mut last, mut out) = (0.0f32, None, Vec::new());
+            for c in text.chars() {
+                let id = font.glyph_id(c);
+                if id.0 == 0 && !c.is_whitespace() {
+                    return None;
+                }
+                if let Some(l) = last {
+                    x += scaled.kern(l, id);
+                }
+                out.push((id.with_scale_and_position(PxScale::from(px), ab_glyph::point(x, scaled.ascent())), c));
+                x += scaled.h_advance(id);
+                last = Some(id);
+            }
+            Some((out, x))
+        };
+        // Größe in Bildpunkten; die Verdickung (Radius) wächst mit der Schrift
+        let mut px = size * ppp;
+        let (_, width) = layout(px)?;
+        let max = avail * ppp;
+        if width + px * 0.35 + 6.0 > max {
+            px = (px * max / (width + px * 0.35 + 6.0)).max(10.0);
+        }
+        let (glyphs, width) = layout(px)?;
+        let radius = (px / 16.0).max(1.0);
+        let r = radius.ceil() as i32;
+        let scaled = font.as_scaled(PxScale::from(px));
+        let (w, h) = ((width.ceil() as i32 + 2 * r + 2).max(1) as usize, ((scaled.ascent() - scaled.descent()).ceil() as i32 + 2 * r + 2).max(1) as usize);
+        let mut plain = vec![0u8; w * h];
+        for (glyph, _) in glyphs {
+            if let Some(outline) = font.outline_glyph(glyph) {
+                let b = outline.px_bounds();
+                outline.draw(|x, y, c| {
+                    let (gx, gy) = (b.min.x as i32 + x as i32 + r + 1, b.min.y as i32 + y as i32 + r + 1);
+                    if gx >= 0 && gy >= 0 && (gx as usize) < w && (gy as usize) < h {
+                        let i = gy as usize * w + gx as usize;
+                        plain[i] = plain[i].max((c * 255.0) as u8);
+                    }
+                });
+            }
+        }
+        // Verdicken: jeder Bildpunkt nimmt den größten Wert in einer Kreisscheibe um sich herum
+        let mut fat = vec![0u8; w * h];
+        let disc: Vec<(i32, i32)> = (-r..=r).flat_map(|dy| (-r..=r).map(move |dx| (dx, dy))).filter(|(dx, dy)| ((dx * dx + dy * dy) as f32).sqrt() <= radius + 0.25).collect();
+        for y in 0..h as i32 {
+            for x in 0..w as i32 {
+                let v = plain[y as usize * w + x as usize];
+                if v == 0 {
+                    continue;
+                }
+                for (dx, dy) in &disc {
+                    let (nx, ny) = (x + dx, y + dy);
+                    if nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h {
+                        let i = ny as usize * w + nx as usize;
+                        fat[i] = fat[i].max(v);
+                    }
+                }
+            }
+        }
+        let pixels = fat.iter().map(|&a| egui::Color32::from_white_alpha(a)).collect();
+        let image = egui::ColorImage::new([w, h], pixels);
+        Some(ctx.load_texture("watermark", image, egui::TextureOptions::NEAREST))
+    })();
+    ctx.data_mut(|d| d.insert_temp(key, made.clone()));
+    made
+}
+
 /// Zeichnet die Wellenform mit Abspielposition. Anklicken oder Ziehen wählt eine Stelle:
 /// beim Loslassen kommt die Zeit in Sekunden zurück. `drag` merkt sich die Stelle während des Ziehens.
-/// `title`: Titel des laufenden Stücks, groß, fett und mittig als blasses Wasserzeichen in der Farbe der Wellenform hinter der Wellenform.
+/// `title`: Titel des laufenden Stücks, groß und mittig als durchscheinendes blaues Wasserzeichen vor der Wellenform (auch vor dem abgespielten Teil).
 pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, duration_s: f64, position_s: f64, drag: &mut Option<f64>, title: Option<&str>) -> Option<f64> {
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
     let visuals = ui.visuals().clone();
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 4.0, visuals.extreme_bg_color);
-    if let Some(title) = title.filter(|t| !t.is_empty()) {
-        // Groß, fett (mehrfach mit kleinem Versatz gezeichnet, die Schrift hat keinen Fettschnitt), mittig, blass;
-        // zu lange Titel werden verkleinert, bis sie in die Breite passen.
-        let mut size = (rect.height() * 0.8).clamp(24.0, 84.0);
-        // Deckend vorgemischt (30 % Blau über dem Hintergrund): übereinanderliegende Kopien addieren sich so nicht
-        // zu dunkleren Rändern, die wie ein Schatten aussähen.
-        let (a, b) = (crate::theme::ACCENT, visuals.extreme_bg_color);
-        let mix = |x: u8, y: u8| (x as f32 * 0.30 + y as f32 * 0.70).round() as u8;
-        let color = egui::Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()));
-        let mut galley = painter.layout_no_wrap(title.to_string(), egui::FontId::proportional(size), color);
-        let avail = (rect.width() - 24.0).max(40.0);
-        if galley.size().x > avail {
-            size = (size * avail / galley.size().x).max(10.0);
-            galley = painter.layout_no_wrap(title.to_string(), egui::FontId::proportional(size), color);
-        }
-        let pos = rect.center() - galley.size() * 0.5;
-        let bold = (size / 30.0).clamp(0.6, 1.8); // je größer die Schrift, desto stärker der Fettdruck
-        // Gleichmäßig rundherum versetzt (kein Versatz in eine Richtung, sonst wirkt es wie ein Schlagschatten).
-        let d = bold * 0.707;
-        for (dx, dy) in [(-bold, 0.0f32), (bold, 0.0), (0.0, -bold), (0.0, bold), (-d, -d), (d, -d), (-d, d), (d, d), (0.0, 0.0)] {
-            painter.galley(egui::pos2(pos.x + dx, pos.y + dy), galley.clone(), color);
-        }
-    }
     let w = rect.width().max(1.0);
     let mid = rect.center().y;
     let half = rect.height() * 0.5 - 3.0;
@@ -165,6 +224,35 @@ pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, du
         _ => {
             painter.line_segment([egui::pos2(rect.left(), mid), egui::pos2(rect.right(), mid)], egui::Stroke::new(1.0, idle_dim));
             painter.text(rect.center(), egui::Align2::CENTER_CENTER, if duration_s > 0.0 { crate::i18n::t("Wellenform wird berechnet …", "Computing waveform …") } else { "" }, egui::FontId::proportional(13.0), visuals.weak_text_color());
+        }
+    }
+    if let Some(title) = title.filter(|t| !t.is_empty()) {
+        // Groß, fett (mehrfach mit kleinem Versatz gezeichnet, die Schrift hat keinen Fettschnitt), mittig, blass;
+        // zu lange Titel werden verkleinert, bis sie in die Breite passen.
+        let mut size = (rect.height() * 0.8).clamp(24.0, 84.0);
+        // Durchscheinend blau: Die Wellenform bleibt darunter zu sehen. Die fette Schrift kommt als fertiges Bild mit
+        // gleichmäßiger Deckkraft (siehe `bold_text`); mehrfach übereinander gezeichneter Text wirkte unscharf.
+        let t = crate::theme::ACCENT;
+        let tint = egui::Color32::from_rgba_unmultiplied(t.r(), t.g(), t.b(), 90);
+        let ppp = ui.ctx().pixels_per_point();
+        let avail = (rect.width() - 24.0).max(40.0);
+        let size = (rect.height() * 0.8).clamp(24.0, 84.0);
+        match bold_text(ui.ctx(), title, size, avail) {
+            Some(tex) => {
+                let shown = tex.resolution_vec2() / ppp;
+                // Auf ganze Bildschirmpunkte gelegt: ein halber Punkt Versatz verwischt die Kanten
+                let snap = |v: f32| (v * ppp).round() / ppp;
+                let min = egui::pos2(snap(rect.center().x - shown.x * 0.5), snap(rect.center().y - shown.y * 0.5));
+                painter.image(tex.id(), egui::Rect::from_min_size(min, shown), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), tint);
+            }
+            None => {
+                // Schrift mit Zeichen, die unsere Schrift nicht hat: einfach, in der Schrift des Systems
+                let mut galley = painter.layout_no_wrap(title.to_string(), egui::FontId::proportional(size), tint);
+                if galley.size().x > avail {
+                    galley = painter.layout_no_wrap(title.to_string(), egui::FontId::proportional((size * avail / galley.size().x).max(10.0)), tint);
+                }
+                painter.galley(rect.center() - galley.size() * 0.5, galley, tint);
+            }
         }
     }
     if duration_s > 0.0 {
@@ -202,6 +290,18 @@ pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, du
 mod tests {
     use super::*;
     use crate::source::test_wav;
+
+    #[test]
+    fn the_bold_watermark_fits_the_width_and_falls_back_for_unknown_characters() {
+        let ctx = egui::Context::default();
+        let short = bold_text(&ctx, "Kilar - Dracula", 60.0, 800.0).expect("Text mit lateinischen Zeichen");
+        assert!(short.resolution_vec2().x <= 800.0 && short.resolution_vec2().y > 40.0);
+        // Ein sehr langer Titel wird kleiner, nicht breiter
+        let long = bold_text(&ctx, &"Langer Titel ".repeat(5), 60.0, 400.0).unwrap();
+        assert!(long.resolution_vec2().x <= 400.0, "{}", long.resolution_vec2().x);
+        // Zeichen, die die Schrift nicht hat, übernimmt die einfache Schrift des Systems
+        assert!(bold_text(&ctx, "日本語", 60.0, 800.0).is_none());
+    }
 
     #[test]
     fn format_time_works() {

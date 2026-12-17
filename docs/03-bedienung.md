@@ -49,7 +49,6 @@ Alle Eigenheiten echter Geräte, in der Reihenfolge des Signals, jede einzeln ab
 
 | Block | Inhalt |
 |---|---|
-| Rechengenauigkeit | 8-faches Oversampling (Option, doppelter Rechenaufwand) |
 | Bauteilstreuung | Streuung aller Teile, „Würfeln“ für andere Zufallsreihe |
 | Röhrenzustand | Alter, Aufwärmphase, „Neu aufwärmen“ |
 | 1  Quelle und Eingang | Eingangsnetzwerk, Quellwiderstand |
@@ -60,8 +59,8 @@ Alle Eigenheiten echter Geräte, in der Reihenfolge des Signals, jede einzeln ab
 | 6  Gegenkopplung | Schalter, Stärke 0 bis 24 dB, Presence, „Wert der Endstufe“ |
 | 7  Lautsprecher | Lautsprecherkabel (Auswahl) |
 | 8  Störungen | Brummen, Rauschen, Netzfrequenz 50/60 Hz |
-| Anzeige | Messfenster 0,1 bis 1 s, Höhen von Grafiken und Wellenform |
-| Ausgang | Ausgangsreserve −12 bis 0 dB (Grundeinstellung −5 dB), True-Peak-Limiter; wirkt auf beide Strecken und den Bypass ([1.14](01-signalweg.md#114--ausgangsreserve-und-limiter-true-peak)) |
+
+**Optionen (⚙ ganz oben, hinter „Bypass“):** Alles, was für das ganze Programm gilt, steht in diesem Menü und nicht in den Reitern: Rechengenauigkeit (8-faches Oversampling), Anzeige (Messfenster, Hinweis zu den Höhen) und Ausgang (Ausgangsreserve, True-Peak-Limiter).
 
 Hinweis: Streuung und Alter wirken nach dem Loslassen des Reglers, weil die Schaltung dann neu gebaut wird.
 
