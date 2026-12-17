@@ -233,3 +233,17 @@ footer p { margin: 0 0 10px; }
 .bench .hero { width: 100%; height: auto; border: 2px solid var(--text); box-shadow: 10px 10px 0 var(--accent); }
 .ledger th { font: 700 17px var(--cond); white-space: nowrap; padding-right: 24px; }
 .claim .from { text-decoration: none; font-size: clamp(28px, 3.4vw, 46px); }
+
+/* Player: kurze Karten und Bildleiste */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 28px; margin: 0; padding: 0; list-style: none; border-top: 3px solid var(--text); }
+.cards li { padding: 14px 0 16px; border-bottom: 1px solid var(--border); }
+.cards h3 { margin: 0; font: 700 21px/1.2 var(--cond); }
+.cards p { margin: 4px 0 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
+.shotsec { background: var(--tint); padding: 56px 24px; }
+.shots3 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 36px; max-width: 1280px; margin: 0 auto; }
+.shots3 figure { margin: 0; }
+.shots3 figure:first-child { grid-column: 1 / -1; max-width: 1000px; }
+.shots3 img { border: 2px solid var(--text); box-shadow: 8px 8px 0 var(--accent); }
+.shots3 figure:nth-child(2) img { box-shadow: 8px 8px 0 var(--accent2); }
+.shots3 figcaption { margin-top: 16px; font-size: 14px; color: var(--muted); }
+@media (max-width: 900px) { .shots3 { grid-template-columns: minmax(0, 1fr); } }
