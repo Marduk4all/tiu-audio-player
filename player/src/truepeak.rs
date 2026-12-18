@@ -177,6 +177,8 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
 pub const CEILING_DBTP: f64 = -0.5;
 const LOOKAHEAD_MS: f64 = 5.0;
 const RELEASE_MS: f64 = 100.0;
+/// Grundwert der Freigabezeit in ms (für die Einstellung am Streifen).
+pub const RELEASE_MS_DEFAULT: f32 = RELEASE_MS as f32;
 const OVERSAMPLING: usize = 8;
 const TAPS_PER_PHASE: usize = 16;
 /// Interne Sicherheitsmarge unter der Grenze (Detektionsungenauigkeit, Rekonstruktion unter wechselndem Gain).
@@ -187,6 +189,7 @@ pub const WARN_REDUCTION_DB: f32 = 0.1;
 pub struct TruePeakLimiter {
     os: [PeakOversampler; 2],
     ceiling: f32,
+    rate: u32,
     look: usize,
     det_delay: usize,
     delay: [Vec<f32>; 2],
@@ -210,6 +213,7 @@ impl TruePeakLimiter {
         Self {
             os,
             ceiling: 10f64.powf((CEILING_DBTP - SAFETY_DB) / 20.0) as f32,
+            rate: sample_rate,
             look,
             det_delay,
             delay: [vec![0.0; len], vec![0.0; len]],
@@ -222,6 +226,14 @@ impl TruePeakLimiter {
             apos: 0,
             asum: look as f64,
         }
+    }
+
+    /// Grenze (dBTP, −6 bis 0) und Freigabezeit (ms, 10 bis 1000) einstellen; wirkt sofort, ohne Knacken im Signal.
+    pub fn set_params(&mut self, ceiling_dbtp: f64, release_ms: f64) {
+        let ceiling_dbtp = ceiling_dbtp.clamp(-6.0, 0.0);
+        let release_ms = release_ms.clamp(10.0, 1000.0);
+        self.ceiling = 10f64.powf((ceiling_dbtp - SAFETY_DB) / 20.0) as f32;
+        self.rel_coeff = (-1.0 / (release_ms / 1000.0 * self.rate as f64)).exp();
     }
 
     /// Verzögerung in Abtastwerten (Frames).
@@ -305,6 +317,19 @@ mod tests {
 
     fn tone(n: usize, amp: f32, f: f32) -> Vec<f32> {
         (0..n).flat_map(|i| { let x = amp * (i as f32 * 2.0 * std::f32::consts::PI * f / 48000.0).sin(); [x, x] }).collect()
+    }
+
+    #[test]
+    fn a_lower_ceiling_keeps_the_true_peak_below_it() {
+        let mut lim = TruePeakLimiter::new(48000);
+        lim.set_params(-3.0, 50.0);
+        let mut x = tone(48000, 1.0, 1000.0);
+        lim.process(&mut x, true);
+        let limit = 10f64.powf(-3.0 / 20.0);
+        assert!(true_peak(&x) <= limit + 1e-3, "{} > {limit}", true_peak(&x));
+        // Werte außerhalb des Bereichs werden begrenzt, nichts bricht
+        lim.set_params(5.0, 0.0);
+        lim.set_params(-60.0, 1.0e9);
     }
 
     /// Wahre Spitze der Ausgabe mit 16-facher Sinc-Interpolation (unabhängig vom Limiter).

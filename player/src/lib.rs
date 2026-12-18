@@ -5,6 +5,7 @@ pub mod cd_sys;
 pub mod curves;
 pub mod engine;
 pub mod fader;
+pub mod strips;
 pub mod flags;
 pub mod header;
 pub mod i18n;

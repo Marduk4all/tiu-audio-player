@@ -45,3 +45,25 @@ pub fn visuals() -> Visuals {
 pub fn heading(ui: &mut egui::Ui, text: impl Into<String>) {
     ui.label(egui::RichText::new(text.into()).strong().color(ACCENT));
 }
+
+/// Fetter Text. Die eingebaute egui-Schrift gibt es nur als „Ubuntu Light“; der Text wird mit kleinem waagerechtem
+/// Versatz mehrfach gezeichnet (künstliches Fett), wie in der Kopfzeile.
+pub fn bold_sized(ui: &mut egui::Ui, text: &str, size: f32) -> egui::Response {
+    // 20 % weniger Schwärzung: die Textfarbe wird um ein Fünftel zum Weiß hin aufgehellt
+    let color = ui.visuals().strong_text_color().lerp_to_gamma(egui::Color32::WHITE, 0.2);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), color);
+    let extra = size * 0.06;
+    let (rect, resp) = ui.allocate_exact_size(galley.size() + egui::vec2(extra, 0.0), egui::Sense::hover());
+    let steps = 3;
+    for k in 0..=steps {
+        ui.painter().galley(rect.min + egui::vec2(extra * k as f32 / steps as f32, 0.0), galley.clone(), color);
+    }
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
+    resp
+}
+
+/// Fetter Text in der Größe des normalen Fließtexts (Spaltentitel).
+pub fn bold(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let size = egui::TextStyle::Body.resolve(ui.style()).size;
+    bold_sized(ui, text, size)
+}

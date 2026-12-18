@@ -113,6 +113,9 @@ struct Shared {
     out_peak_r: AtomicU32,
     /// Ausgangs-Limiter (True Peak) eingeschaltet.
     out_limiter: AtomicBool,
+    /// Grenze (dBTP) und Freigabezeit (ms) des Limiters, als f32-Bits.
+    limiter_ceiling: AtomicU32,
+    limiter_release: AtomicU32,
     /// Zeitstempel (ms) des letzten hörbaren Eingriffs des Limiters, 0 = noch nie.
     limit_stamp: AtomicU32,
     /// Größte Absenkung des Limiters in dB seit dem letzten Abholen (f32-Bits, nicht negativ).
@@ -392,6 +395,8 @@ impl Dsp {
             out_peak_l: AtomicU32::new(0),
             out_peak_r: AtomicU32::new(0),
             out_limiter: AtomicBool::new(true),
+            limiter_ceiling: AtomicU32::new((crate::truepeak::CEILING_DBTP as f32).to_bits()),
+            limiter_release: AtomicU32::new(crate::truepeak::RELEASE_MS_DEFAULT.to_bits()),
             limit_stamp: AtomicU32::new(0),
             limit_db: AtomicU32::new(0),
             peak_pos: AtomicU32::new(0),
@@ -648,6 +653,7 @@ impl Dsp {
         }
         // Letzte Stufe: True-Peak-Limiter. Er läuft auch bei ausgeschalteten Strecken (Schutz vor Übersteuern).
         let limit_on = self.shared.out_limiter.load(Ordering::Relaxed);
+        self.limiter.set_params(f32::from_bits(self.shared.limiter_ceiling.load(Ordering::Relaxed)) as f64, f32::from_bits(self.shared.limiter_release.load(Ordering::Relaxed)) as f64);
         let reduction = self.limiter.process(&mut self.scratch, limit_on);
         if reduction >= WARN_REDUCTION_DB {
             self.shared.limit_stamp.store(Self::now_ms().max(1), Ordering::Relaxed);
@@ -771,6 +777,8 @@ impl Engine {
             out_peak_l: AtomicU32::new(0),
             out_peak_r: AtomicU32::new(0),
             out_limiter: AtomicBool::new(true),
+            limiter_ceiling: AtomicU32::new((crate::truepeak::CEILING_DBTP as f32).to_bits()),
+            limiter_release: AtomicU32::new(crate::truepeak::RELEASE_MS_DEFAULT.to_bits()),
             limit_stamp: AtomicU32::new(0),
             limit_db: AtomicU32::new(0),
             peak_pos: AtomicU32::new(0),
@@ -908,6 +916,24 @@ impl Engine {
     /// Ausgangs-Limiter (True Peak) ein- oder ausschalten.
     pub fn set_out_limiter(&self, on: bool) {
         self.shared.out_limiter.store(on, Ordering::Relaxed);
+    }
+
+    /// Grenze des Limiters in dBTP (−6 bis 0).
+    pub fn set_limiter_ceiling(&self, db: f32) {
+        self.shared.limiter_ceiling.store(db.clamp(-6.0, 0.0).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn limiter_ceiling(&self) -> f32 {
+        f32::from_bits(self.shared.limiter_ceiling.load(Ordering::Relaxed))
+    }
+
+    /// Freigabezeit des Limiters in ms (10 bis 1000).
+    pub fn set_limiter_release(&self, ms: f32) {
+        self.shared.limiter_release.store(ms.clamp(10.0, 1000.0).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn limiter_release(&self) -> f32 {
+        f32::from_bits(self.shared.limiter_release.load(Ordering::Relaxed))
     }
 
     pub fn out_limiter(&self) -> bool {

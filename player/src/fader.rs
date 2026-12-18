@@ -12,21 +12,21 @@ pub const WIDTH: f32 = 104.0;
 /// Höhe, unter der Skalenzahlen und Beschriftungen wegfallen.
 const COMPACT: f32 = 230.0;
 
-const PANEL: Color32 = Color32::from_rgb(0xFA, 0xFA, 0xFD);
-const EDGE: Color32 = Color32::from_rgb(0xCF, 0xCD, 0xE6);
-const SLOT: Color32 = Color32::from_rgb(0xDA, 0xD9, 0xEA);
-const SLOT_EDGE: Color32 = Color32::from_rgb(0xB7, 0xB5, 0xD3);
-const WELL: Color32 = Color32::from_rgb(0xE3, 0xE2, 0xF0);
-const KEY: Color32 = Color32::from_rgb(0xEF, 0xEE, 0xF8);
-const KNOB_EDGE: Color32 = Color32::from_rgb(0x8E, 0x8B, 0xB0);
-const TICK: Color32 = Color32::from_rgb(0x9A, 0x98, 0xB5);
-const TEXT: Color32 = Color32::from_rgb(0x44, 0x44, 0x44);
-const TEXT_SOFT: Color32 = Color32::from_rgb(0x6B, 0x69, 0x90);
-const PURPLE: Color32 = Color32::from_rgb(0x7F, 0x77, 0xDD);
-const PURPLE_DARK: Color32 = Color32::from_rgb(0x53, 0x4A, 0xB7);
-const PURPLE_DEEP: Color32 = Color32::from_rgb(0x3C, 0x34, 0x89);
-const TEAL_DARK: Color32 = Color32::from_rgb(0x0F, 0x6E, 0x56);
-const RIB: Color32 = Color32::from_rgb(0xC3, 0xC1, 0xDA);
+pub(crate) const PANEL: Color32 = Color32::from_rgb(0xFA, 0xFA, 0xFD);
+pub(crate) const EDGE: Color32 = Color32::from_rgb(0xCF, 0xCD, 0xE6);
+pub(crate) const SLOT: Color32 = Color32::from_rgb(0xDA, 0xD9, 0xEA);
+pub(crate) const SLOT_EDGE: Color32 = Color32::from_rgb(0xB7, 0xB5, 0xD3);
+pub(crate) const WELL: Color32 = Color32::from_rgb(0xE3, 0xE2, 0xF0);
+pub(crate) const KEY: Color32 = Color32::from_rgb(0xEF, 0xEE, 0xF8);
+pub(crate) const KNOB_EDGE: Color32 = Color32::from_rgb(0x8E, 0x8B, 0xB0);
+pub(crate) const TICK: Color32 = Color32::from_rgb(0x9A, 0x98, 0xB5);
+pub(crate) const TEXT: Color32 = Color32::from_rgb(0x44, 0x44, 0x44);
+pub(crate) const TEXT_SOFT: Color32 = Color32::from_rgb(0x6B, 0x69, 0x90);
+pub(crate) const PURPLE: Color32 = Color32::from_rgb(0x7F, 0x77, 0xDD);
+pub(crate) const PURPLE_DARK: Color32 = Color32::from_rgb(0x53, 0x4A, 0xB7);
+pub(crate) const PURPLE_DEEP: Color32 = Color32::from_rgb(0x3C, 0x34, 0x89);
+pub(crate) const TEAL_DARK: Color32 = Color32::from_rgb(0x0F, 0x6E, 0x56);
+pub(crate) const RIB: Color32 = Color32::from_rgb(0xC3, 0xC1, 0xDA);
 
 /// Teilung der Skala: (dB, Anteil der Fahrstrecke von oben). Nicht linear, wie bei einem Mischpult.
 const LAW: [(f32, f32); 7] = [(10.0, 0.0), (0.0, 0.2), (-10.0, 0.4), (-20.0, 0.58), (-30.0, 0.72), (-40.0, 0.84), (VOLUME_MIN_DB, 1.0)];
@@ -110,6 +110,11 @@ impl Meter {
         }
     }
 
+    /// Geglättete Pegel (dBFS, links und rechts).
+    pub fn levels(&self) -> [f32; 2] {
+        self.level
+    }
+
     /// Auf null, etwa bei Pause oder Stopp.
     pub fn reset(&mut self) {
         *self = Self { limiting: self.limiting, ..Self::default() };
@@ -133,7 +138,7 @@ impl Default for State {
     }
 }
 
-fn gradient_at(f: f32) -> Color32 {
+pub(crate) fn gradient_at(f: f32) -> Color32 {
     for w in GRADIENT.windows(2) {
         let ((a, ca), (b, cb)) = (w[0], w[1]);
         if f >= a && f <= b {
@@ -145,7 +150,7 @@ fn gradient_at(f: f32) -> Color32 {
 }
 
 /// Ein Pegelbalken von unten bis `top` (y-Wert) mit durchgehendem Verlauf über die ganze Fahrstrecke.
-fn bar(painter: &egui::Painter, rect: Rect, top: f32) {
+pub(crate) fn bar(painter: &egui::Painter, rect: Rect, top: f32) {
     if top >= rect.bottom() {
         return;
     }
@@ -174,10 +179,13 @@ pub fn show(ui: &mut Ui, state: &mut State, meter: &Meter) -> bool {
     let compact = height < COMPACT;
     let before = *state;
     let id = ui.id().with("fader_strip");
-    let at = |x: f32, y: f32| pos2(rect.left() + x, rect.top() + y);
+    // Oben steht die Überschrift; alles andere rückt um `dy` nach unten
+    let dy = 16.0;
+    let at = |x: f32, y: f32| pos2(rect.left() + x, rect.top() + y + dy);
 
     painter.rect(rect.shrink(0.5), 6.0, PANEL, Stroke::new(1.0, EDGE), StrokeKind::Inside);
-    painter.rect_filled(Rect::from_min_size(at(6.0, 6.0), vec2(WIDTH - 12.0, 3.0)), 1.5, PURPLE);
+    painter.rect_filled(Rect::from_min_size(rect.min + vec2(6.0, 6.0), vec2(WIDTH - 12.0, 3.0)), 1.5, PURPLE);
+    crate::strips::bold_text(&painter, rect.min + vec2(10.0, 22.0), egui::Align2::LEFT_CENTER, t("LAUTSTÄRKE", "VOLUME"), 12.0, PURPLE_DARK);
 
     // Balance: Drehregler oben. Ziehen (waagerecht oder senkrecht) dreht, Doppelklick stellt die Mitte ein.
     let knob = at(52.0, if compact { 30.0 } else { 40.0 });
@@ -214,25 +222,25 @@ pub fn show(ui: &mut Ui, state: &mut State, meter: &Meter) -> bool {
 
     // Mute
     let mute_y = if compact { 56.0 } else { 78.0 };
-    let mute = Rect::from_min_size(at(16.0, mute_y), vec2(72.0, 26.0));
+    let mute = Rect::from_min_size(at(22.0, mute_y + 3.0), vec2(60.0, 20.0));
     let response = ui.interact(mute, id.with("mute"), Sense::click()).on_hover_text(t("Stumm schalten (der Fader bleibt stehen)", "Mute (the fader stays where it is)"));
     if response.clicked() {
         state.muted = !state.muted;
     }
     let on = state.muted;
     painter.rect(mute, 3.0, if on { PURPLE_DARK } else { KEY }, Stroke::new(1.0, if on { PURPLE_DEEP } else { SLOT_EDGE }), StrokeKind::Inside);
-    painter.circle_filled(mute.left_center() + vec2(12.0, 0.0), 3.5, if on { Color32::WHITE } else { RIB });
-    painter.text(mute.center() + vec2(6.0, 0.0), egui::Align2::CENTER_CENTER, "MUTE", egui::FontId::proportional(12.0), if on { Color32::WHITE } else { TEXT });
+    painter.circle_filled(mute.left_center() + vec2(10.0, 0.0), 3.3, if on { Color32::WHITE } else { RIB });
+    painter.text(mute.center() + vec2(5.0, 0.0), egui::Align2::CENTER_CENTER, "MUTE", egui::FontId::proportional(10.5), if on { Color32::WHITE } else { TEXT });
 
     // Anzeige unten
-    let display = Rect::from_min_size(at(16.0, height - 36.0), vec2(72.0, 24.0));
+    let display = Rect::from_min_size(at(16.0, height - 32.0 - dy), vec2(72.0, 24.0));
     painter.rect(display, 3.0, Color32::WHITE, Stroke::new(1.0, EDGE), StrokeKind::Inside);
     let shown = db_text(state.db);
     painter.text(display.center(), egui::Align2::CENTER_CENTER, shown, egui::FontId::monospace(13.0), if on || state.db <= VOLUME_MIN_DB { Color32::from_rgb(0x87, 0x87, 0x87) } else { TEAL_DARK });
 
     // Fahrstrecke
-    let top = rect.top() + mute_y + 40.0;
-    let bottom = rect.bottom() - 48.0;
+    let top = rect.top() + mute_y + 40.0 + dy;
+    let bottom = rect.bottom() - 46.0;
     let travel = (bottom - top).max(20.0);
     let y_of = |f: f32| top + f * travel;
     let to_fraction = |y: f32| ((y - top) / travel).clamp(0.0, 1.0);

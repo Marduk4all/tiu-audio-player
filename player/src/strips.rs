@@ -1,0 +1,703 @@
+//! Die Streifen neben der Warteschlange, im Stil des Lautstärke-Streifens (`fader.rs`):
+//! Transport, Vinyl, Röhre und der True-Peak-Limiter hinter der Lautstärke. Alles ist gemalt; die Streifen
+//! halten keinen Zustand außer der Glättung der Anzeigen. Sie bekommen die Werte und melden Eingaben zurück.
+
+use egui::{pos2, vec2, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui};
+
+use crate::fader::{bar, EDGE, KEY, KNOB_EDGE, PANEL, PURPLE, PURPLE_DARK, PURPLE_DEEP, RIB, SLOT_EDGE, TEXT_SOFT, TICK, WELL};
+use crate::i18n::t;
+
+/// Breite von Transport, Vinyl und Röhre.
+pub const WIDE: f32 = 176.0;
+/// Breite des Limiters (wie der Lautstärke-Streifen).
+pub const NARROW: f32 = crate::fader::WIDTH;
+/// Abstand zwischen den Streifen.
+pub const GAP: f32 = 6.0;
+
+/// Gesamtbreite der Reihe: drei breite, zwei schmale Streifen und die Abstände.
+pub const ROW_WIDTH: f32 = 3.0 * WIDE + 2.0 * NARROW + 4.0 * GAP;
+
+/// Feste Höhe aller Streifen. Ist die Zeile darunter niedriger, scrollt die Reihe.
+pub const HEIGHT: f32 = 336.0;
+
+/// Fenster der Messinstrumente (wie das Zeigerinstrument): Cremeweiß.
+const CREAM: Color32 = Color32::from_rgb(0xF4, 0xF1, 0xE4);
+const CREAM_EDGE: Color32 = Color32::from_rgb(0xC9, 0xC3, 0xA4);
+const LCD: Color32 = Color32::from_rgb(0xE8, 0xF3, 0xEF);
+const LCD_EDGE: Color32 = Color32::from_rgb(0xB9, 0xD8, 0xCE);
+const TEAL: Color32 = Color32::from_rgb(0x0F, 0x6E, 0x56);
+const RED: Color32 = Color32::from_rgb(0xE2, 0x4B, 0x4A);
+const RED_DARK: Color32 = Color32::from_rgb(0xA3, 0x2D, 0x2D);
+const AMBER: Color32 = Color32::from_rgb(0xD9, 0x74, 0x1A);
+
+// ------------------------------------------------------------------ gemeinsame Bausteine
+
+fn frame(painter: &egui::Painter, rect: Rect, on: bool) {
+    painter.rect(rect.shrink(0.5), 6.0, PANEL, Stroke::new(1.0, EDGE), StrokeKind::Inside);
+    painter.rect_filled(Rect::from_min_size(rect.min + vec2(6.0, 6.0), vec2(rect.width() - 12.0, 3.0)), 1.5, if on { PURPLE } else { SLOT_EDGE });
+}
+
+/// Fetter Text: die eingebaute Schrift gibt es nur in einem Schnitt, darum wird der Text wie in der Kopfzeile mit
+/// kleinem waagerechtem Versatz mehrfach gezeichnet.
+pub(crate) fn bold_text(painter: &egui::Painter, pos: Pos2, align: Align2, text: &str, size: f32, color: Color32) {
+    let extra = size * 0.07;
+    let steps = 3;
+    for k in 0..=steps {
+        painter.text(pos + vec2(extra * k as f32 / steps as f32, 0.0), align, text, FontId::proportional(size), color);
+    }
+}
+
+fn title(painter: &egui::Painter, rect: Rect, text: &str) {
+    bold_text(painter, rect.min + vec2(10.0, 22.0), Align2::LEFT_CENTER, text, 12.0, PURPLE_DARK);
+}
+
+/// Größe und Lage des Ein/Aus-Schalters oben rechts; bei allen Streifen gleich.
+const POWER: egui::Vec2 = vec2(40.0, 18.0);
+fn power_rect(rect: Rect) -> Rect {
+    Rect::from_min_size(pos2(rect.right() - POWER.x - 6.0, rect.top() + 13.0), POWER)
+}
+
+fn rib(painter: &egui::Painter, rect: Rect, y: f32) {
+    painter.line_segment([pos2(rect.left() + 10.0, rect.top() + y), pos2(rect.right() - 10.0, rect.top() + y)], Stroke::new(1.0, EDGE));
+}
+
+fn clip(ui: &Ui, painter: &egui::Painter, text: &str, font: &FontId, max_w: f32) -> String {
+    let width = |s: &str| painter.layout_no_wrap(s.to_string(), font.clone(), Color32::BLACK).size().x;
+    let _ = ui;
+    if width(text) <= max_w {
+        return text.to_string();
+    }
+    let mut s: String = text.to_string();
+    while !s.is_empty() && width(&format!("{s}…")) > max_w {
+        s.pop();
+    }
+    format!("{s}…")
+}
+
+/// Taste mit Lampe. `lamp` ist die Farbe bei „an“.
+fn key(ui: &mut Ui, painter: &egui::Painter, rect: Rect, id: egui::Id, label: &str, on: bool, enabled: bool, lamp: (Color32, Color32), tip: &str) -> bool {
+    let response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() }).on_hover_text(tip);
+    let hot = enabled && response.hovered();
+    let (fill, stroke, text) = if on { (lamp.1.gamma_multiply(0.18), lamp.0, lamp.0) } else { (if hot { Color32::WHITE } else { KEY }, if hot { PURPLE_DARK } else { KNOB_EDGE }, TEXT_SOFT) };
+    painter.rect(rect, 4.0, fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
+    let lamp_center = pos2(rect.left() + 9.0, rect.center().y);
+    painter.circle(lamp_center, 3.3, if on { lamp.0 } else { RIB }, Stroke::new(1.0, if on { lamp.0 } else { SLOT_EDGE }));
+    painter.text(pos2(rect.center().x + 4.0, rect.center().y), Align2::CENTER_CENTER, label, FontId::proportional(10.5), if enabled { text } else { TICK });
+    enabled && response.clicked()
+}
+
+fn lcd(painter: &egui::Painter, rect: Rect) {
+    painter.rect(rect, 3.0, LCD, Stroke::new(1.0, LCD_EDGE), StrokeKind::Inside);
+}
+
+fn window(painter: &egui::Painter, rect: Rect) {
+    painter.rect(rect, 4.0, CREAM, Stroke::new(1.0, CREAM_EDGE), StrokeKind::Inside);
+}
+
+/// Drehregler mit Skala. `norm` 0 bis 1; Ziehen dreht, Doppelklick stellt `default_norm` ein. Gibt den neuen Wert zurück.
+#[allow(clippy::too_many_arguments)]
+fn knob(ui: &mut Ui, painter: &egui::Painter, center: Pos2, id: egui::Id, label: &str, value_text: &str, norm: f32, default_norm: f32, enabled: bool, compact: bool, tip: &str) -> Option<f32> {
+    let radius = 14.0;
+    for i in 0..=10 {
+        let a = (-135.0 + i as f32 * 27.0).to_radians();
+        let dir = vec2(a.sin(), -a.cos());
+        painter.line_segment([center + dir * (radius + 4.0), center + dir * (radius + if i % 5 == 0 { 8.0 } else { 6.5 })], Stroke::new(1.1, TICK));
+    }
+    let hit = Rect::from_center_size(center, vec2(radius * 2.0 + 18.0, radius * 2.0 + 18.0));
+    let response = ui.interact(hit, id, if enabled { Sense::click_and_drag() } else { Sense::hover() }).on_hover_text(tip);
+    if enabled && (response.hovered() || response.dragged()) {
+        ui.ctx().set_cursor_icon(CursorIcon::Grab);
+    }
+    let mut out = None;
+    if enabled && response.double_clicked() {
+        out = Some(default_norm);
+    } else if enabled && response.dragged() {
+        let d = response.drag_delta();
+        out = Some((norm + (d.x - d.y) / 160.0).clamp(0.0, 1.0));
+    }
+    let shown = out.unwrap_or(norm);
+    painter.circle(center, radius, KEY, Stroke::new(1.0, KNOB_EDGE));
+    let a = ((shown - 0.5) * 270.0).to_radians();
+    painter.line_segment([center, center + vec2(a.sin(), -a.cos()) * (radius - 2.0)], Stroke::new(2.5, if enabled { PURPLE_DARK } else { TICK }));
+    if compact {
+        // Beschriftung und Wert in einer Zeile (schmaler Streifen)
+        let label_w = painter.text(center + vec2(0.0, radius + 15.0), Align2::RIGHT_CENTER, "", FontId::proportional(10.0), TEXT_SOFT).width();
+        let _ = label_w;
+        painter.text(center + vec2(-2.0, radius + 15.0), Align2::RIGHT_CENTER, label, FontId::proportional(10.0), TEXT_SOFT);
+        painter.text(center + vec2(2.0, radius + 15.0), Align2::LEFT_CENTER, value_text, FontId::monospace(10.0), if enabled { TEAL } else { TICK });
+    } else {
+        painter.text(center + vec2(0.0, radius + 14.0), Align2::CENTER_CENTER, label, FontId::proportional(10.0), TEXT_SOFT);
+        painter.text(center + vec2(0.0, radius + 26.0), Align2::CENTER_CENTER, value_text, FontId::monospace(10.5), if enabled { TEAL } else { TICK });
+    }
+    out
+}
+
+fn arc(center: Pos2, radius: f32, from_deg: f32, to_deg: f32) -> Vec<Pos2> {
+    let steps = 24;
+    (0..=steps)
+        .map(|i| {
+            let a = (from_deg + (to_deg - from_deg) * i as f32 / steps as f32).to_radians();
+            center + vec2(a.sin(), -a.cos()) * radius
+        })
+        .collect()
+}
+
+// ------------------------------------------------------------------ Transport
+
+/// Wiederholung: aus, alle, einer.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Repeat {
+    #[default]
+    Off,
+    All,
+    One,
+}
+
+impl Repeat {
+    pub fn next(self) -> Self {
+        match self {
+            Repeat::Off => Repeat::All,
+            Repeat::All => Repeat::One,
+            Repeat::One => Repeat::Off,
+        }
+    }
+}
+
+pub struct TransportView {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub position: f64,
+    pub duration: f64,
+    pub playing: bool,
+    pub has_tracks: bool,
+    pub repeat: Repeat,
+    pub shuffle: bool,
+    pub all_bypassed: bool,
+    /// Bypass und Blindtest: gesperrt.
+    pub locked: bool,
+    pub cpu: Option<f32>,
+    pub blind: bool,
+    /// Zeit in Sekunden (für den Lauftext).
+    pub time: f64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TransportAct {
+    Prev,
+    PlayPause,
+    Next,
+    Repeat,
+    Shuffle,
+    Bypass,
+}
+
+fn mmss(secs: f64) -> String {
+    let s = secs.max(0.0) as u64;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+/// Eckige Transporttaste mit einem Symbol aus Dreiecken und Balken.
+fn square_button(ui: &mut Ui, painter: &egui::Painter, rect: Rect, id: egui::Id, enabled: bool, primary: bool, tip: &str, icon: impl FnOnce(&egui::Painter, Rect, Color32)) -> bool {
+    let response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() }).on_hover_text(tip);
+    let hot = enabled && response.hovered();
+    let (fill, stroke, ink) = if primary {
+        (if hot { PURPLE_DARK } else { PURPLE }, PURPLE_DEEP, Color32::WHITE)
+    } else {
+        (if hot { Color32::WHITE } else { KEY }, if hot { PURPLE_DARK } else { KNOB_EDGE }, PURPLE_DARK)
+    };
+    painter.rect(rect, 5.0, fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
+    icon(painter, rect, if enabled { ink } else { TICK });
+    enabled && response.clicked()
+}
+
+pub fn transport(ui: &mut Ui, height: f32, v: &TransportView) -> Option<TransportAct> {
+    let (rect, _) = ui.allocate_exact_size(vec2(WIDE, height), Sense::hover());
+    let painter = ui.painter_at(rect);
+    let id = egui::Id::new("strip_transport");
+    let at = |x: f32, y: f32| pos2(rect.left() + x, rect.top() + y);
+    let mut act = None;
+    frame(&painter, rect, true);
+    title(&painter, rect, "TRANSPORT");
+    rib(&painter, rect, 32.0);
+
+    // CPU: Zeigerinstrument
+    let vu = Rect::from_min_size(at(10.0, 38.0), vec2(WIDE - 20.0, 92.0));
+    window(&painter, vu);
+    let pivot = vu.center_bottom() + vec2(0.0, -14.0);
+    let r = 52.0;
+    painter.add(Shape::line(arc(pivot, r, -50.0, 50.0), Stroke::new(1.2, TEXT_SOFT)));
+    // Warnschwellen wie die Zahl oben: ab 50 % gelb, ab 80 % rot
+    painter.add(Shape::line(arc(pivot, r, 0.0, 30.0), Stroke::new(4.0, crate::theme::GOLD)));
+    painter.add(Shape::line(arc(pivot, r, 30.0, 50.0), Stroke::new(4.0, RED)));
+    for i in 0..=10 {
+        let a = (-50.0 + i as f32 * 10.0).to_radians();
+        let dir = vec2(a.sin(), -a.cos());
+        painter.line_segment([pivot + dir * r, pivot + dir * (r + if i % 5 == 0 { 7.0 } else { 4.0 })], Stroke::new(1.2, TEXT_SOFT));
+    }
+    let load = v.cpu.unwrap_or(0.0).clamp(0.0, 100.0);
+    let a = (-50.0 + load).to_radians();
+    painter.line_segment([pivot, pivot + vec2(a.sin(), -a.cos()) * (r - 4.0)], Stroke::new(1.5, PURPLE_DEEP));
+    painter.circle_filled(pivot, 4.0, PURPLE_DARK);
+    painter.text(vu.left_bottom() + vec2(8.0, -7.0), Align2::LEFT_CENTER, "CPU", FontId::proportional(10.5), PURPLE_DARK);
+    painter.text(vu.right_bottom() + vec2(-8.0, -7.0), Align2::RIGHT_CENTER, v.cpu.map_or("– %".to_string(), |p| format!("{p:.0} %")), FontId::monospace(10.5), if load >= 80.0 { RED_DARK } else if load >= 50.0 { crate::theme::WARN } else { TEAL });
+    ui.interact(vu, id.with("cpu"), Sense::hover()).on_hover_text(t(
+        "Rechenlast des Röhrenklangs, bezogen auf einen Prozessorkern. Über 100 % kommt die Berechnung nicht mehr hinterher; bis etwa 80 % ist alles sicher (rot ab 80 %). „– %“: gerade keine Wiedergabe.",
+        "Computing load of the tube sound, relative to one processor core. Above 100 % the computation cannot keep up; up to about 80 % everything is safe (red from 80 %). “– %”: nothing playing right now.",
+    ));
+
+    // Titel und Zeit
+    let display = Rect::from_min_size(at(10.0, 136.0), vec2(WIDE - 20.0, 50.0));
+    lcd(&painter, display);
+    let name = match (&v.title, v.blind) {
+        (_, true) => t("Blindtest läuft", "Blind test running").to_string(),
+        (Some(title), _) => match &v.artist {
+            Some(a) => format!("{title} – {a}"),
+            None => title.clone(),
+        },
+        (None, _) => t("Kein Titel läuft", "Nothing playing").to_string(),
+    };
+    // Passt der Text nicht in die Anzeige, läuft er durch (Lauftext), sonst steht er in der Mitte
+    let font = FontId::proportional(11.5);
+    let galley = painter.layout_no_wrap(name, font, PURPLE_DEEP);
+    let line = Rect::from_min_max(display.left_top() + vec2(6.0, 1.0), display.right_top() + vec2(-6.0, 21.0));
+    let text_painter = painter.with_clip_rect(line);
+    let text_y = line.center().y - galley.size().y / 2.0;
+    if galley.size().x <= line.width() {
+        text_painter.galley(pos2(line.center().x - galley.size().x / 2.0, text_y), galley, PURPLE_DEEP);
+    } else {
+        let cycle = galley.size().x + 36.0;
+        // Kurz stehen bleiben, dann mit etwa 32 Punkt je Sekunde laufen
+        let t = v.time % ((cycle as f64) / 32.0 + 1.5);
+        let offset = ((t - 1.5).max(0.0) * 32.0) as f32;
+        text_painter.galley(pos2(line.left() - offset, text_y), galley.clone(), PURPLE_DEEP);
+        text_painter.galley(pos2(line.left() - offset + cycle, text_y), galley, PURPLE_DEEP);
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+    }
+    let time = format!("{} / {}", mmss(v.position), if v.duration > 0.0 { mmss(v.duration) } else { "--:--".into() });
+    painter.text(display.center_top() + vec2(0.0, 28.0), Align2::CENTER_CENTER, time, FontId::monospace(14.0), TEAL);
+    let track = Rect::from_min_size(display.left_bottom() + vec2(6.0, -9.0), vec2(display.width() - 12.0, 3.0));
+    painter.rect_filled(track, 1.5, Color32::from_rgb(0xC7, 0xE2, 0xD8));
+    if v.duration > 0.0 {
+        let w = track.width() * (v.position / v.duration).clamp(0.0, 1.0) as f32;
+        painter.rect_filled(Rect::from_min_size(track.min, vec2(w, 3.0)), 1.5, Color32::from_rgb(0x1D, 0x9E, 0x75));
+    }
+
+    // Tasten: Zurück, Play/Pause, Weiter (eckig)
+    // Von unten gerechnet: die Bypass-Taste schließt wie die Tasten der anderen Streifen 8 Punkt über dem Rand ab
+    let y = height - 120.0;
+    let ink = |painter: &egui::Painter, rect: Rect, color: Color32, kind: u8| {
+        let c = rect.center();
+        match kind {
+            0 => {
+                painter.rect_filled(Rect::from_center_size(c + vec2(-6.0, 0.0), vec2(2.5, 12.0)), 0.5, color);
+                painter.add(Shape::convex_polygon(vec![c + vec2(7.0, -6.5), c + vec2(-3.0, 0.0), c + vec2(7.0, 6.5)], color, Stroke::NONE));
+            }
+            1 => {
+                painter.rect_filled(Rect::from_center_size(c + vec2(6.0, 0.0), vec2(2.5, 12.0)), 0.5, color);
+                painter.add(Shape::convex_polygon(vec![c + vec2(-7.0, -6.5), c + vec2(3.0, 0.0), c + vec2(-7.0, 6.5)], color, Stroke::NONE));
+            }
+            2 => {
+                painter.rect_filled(Rect::from_center_size(c + vec2(-5.0, 0.0), vec2(5.0, 16.0)), 1.0, color);
+                painter.rect_filled(Rect::from_center_size(c + vec2(5.0, 0.0), vec2(5.0, 16.0)), 1.0, color);
+            }
+            _ => {
+                painter.add(Shape::convex_polygon(vec![c + vec2(-6.0, -9.0), c + vec2(8.0, 0.0), c + vec2(-6.0, 9.0)], color, Stroke::NONE));
+            }
+        }
+    };
+    let prev = Rect::from_min_size(at(12.0, y + 6.0), vec2(36.0, 36.0));
+    let play = Rect::from_min_size(at(58.0, y), vec2(60.0, 48.0));
+    let next = Rect::from_min_size(at(128.0, y + 6.0), vec2(36.0, 36.0));
+    if square_button(ui, &painter, prev, id.with("prev"), v.has_tracks, false, t("Vorheriger Titel", "Previous track"), |p, r, c| ink(p, r, c, 0)) {
+        act = Some(TransportAct::Prev);
+    }
+    let kind = if v.playing { 2 } else { 3 };
+    if square_button(ui, &painter, play, id.with("play"), v.has_tracks, true, t("Wiedergabe / Pause (Leertaste)", "Play / pause (space bar)"), |p, r, c| ink(p, r, c, kind)) {
+        act = Some(TransportAct::PlayPause);
+    }
+    if square_button(ui, &painter, next, id.with("next"), v.has_tracks, false, t("Nächster Titel", "Next track"), |p, r, c| ink(p, r, c, 1)) {
+        act = Some(TransportAct::Next);
+    }
+
+    // Wiederholen und Zufall
+    let ky = height - 62.0;
+    let purple = (PURPLE_DARK, PURPLE);
+    let (rep_label, rep_tip) = match v.repeat {
+        Repeat::Off => (t("REPEAT", "REPEAT").to_string(), t("Wiederholen: aus. Klick: die ganze Warteschlange wiederholen", "Repeat: off. Click: repeat the whole queue")),
+        Repeat::All => (t("REPEAT ALLE", "REPEAT ALL").to_string(), t("Wiederholen: die ganze Warteschlange. Klick: nur diesen Titel", "Repeat: the whole queue. Click: this track only")),
+        Repeat::One => (t("REPEAT 1", "REPEAT 1").to_string(), t("Wiederholen: nur dieser Titel. Klick: aus", "Repeat: this track only. Click: off")),
+    };
+    if key(ui, &painter, Rect::from_min_size(at(10.0, ky), vec2(80.0, 24.0)), id.with("repeat"), &rep_label, v.repeat != Repeat::Off, true, purple, rep_tip) {
+        act = Some(TransportAct::Repeat);
+    }
+    if key(ui, &painter, Rect::from_min_size(at(96.0, ky), vec2(70.0, 24.0)), id.with("shuffle"), "SHUFFLE", v.shuffle, true, purple, t("Zufällige Reihenfolge: der nächste Titel wird aus der Warteschlange gewürfelt", "Random order: the next track is picked at random from the queue")) {
+        act = Some(TransportAct::Shuffle);
+    }
+    // Bypass Simulation
+    let warn = (crate::theme::WARN, crate::theme::WARN);
+    if key(
+        ui,
+        &painter,
+        Rect::from_min_size(at(10.0, ky + 30.0), vec2(WIDE - 20.0, 24.0)),
+        id.with("bypass"),
+        "BYPASS SIMULATION",
+        v.all_bypassed,
+        !v.locked,
+        warn,
+        t("Schaltet Vinyl und Röhre zusammen aus: das Signal bleibt unverändert, zum Vergleichen mit dem Original. Noch einmal drücken stellt den Zustand von vorher wieder her. Während eines Blindtests gesperrt.", "Switches vinyl and tube off together: the signal stays unchanged, for comparing with the original. Press again to restore the previous state. Locked during a blind test."),
+    ) {
+        act = Some(TransportAct::Bypass);
+    }
+    act
+}
+
+// ------------------------------------------------------------------ Vinyl und Röhre
+
+pub struct KnobView {
+    pub label: &'static str,
+    pub value: f32,
+    pub min: f32,
+    pub max: f32,
+    pub default: f32,
+    pub unit: &'static str,
+    pub decimals: usize,
+    pub tip: &'static str,
+}
+
+pub enum Kind {
+    Vinyl {
+        /// Dreht sich die Platte? (Wiedergabe läuft)
+        spinning: bool,
+        /// Position der Nadel: 0 = außen, 1 = innen.
+        position: f32,
+        lines: [String; 2],
+    },
+    Tube {
+        names: [String; 2],
+        /// Glühen 0 bis 1 (folgt dem Pegel).
+        glow: f32,
+        /// Klirrfaktor als Anteil (0,0023 = 0,23 %) und Oberwellen H2 bis H9.
+        thd: Option<f64>,
+        harmonics: [f64; 8],
+    },
+}
+
+pub struct StageView<'a> {
+    pub on: bool,
+    pub enabled: bool,
+    /// Angezeigter Presetname und Liste (Werksnamen, eigene Namen).
+    pub preset: String,
+    pub factory: &'a [String],
+    pub user: &'a [String],
+    pub knobs: [KnobView; 2],
+    pub kind: Kind,
+    pub editing: bool,
+    pub time: f64,
+}
+
+#[derive(Default)]
+pub struct StageOut {
+    pub toggled: bool,
+    pub edit: bool,
+    pub preset: Option<String>,
+    pub knobs: [Option<f32>; 2],
+}
+
+pub fn stage(ui: &mut Ui, height: f32, v: &StageView) -> StageOut {
+    let vinyl = matches!(v.kind, Kind::Vinyl { .. });
+    let key_id = egui::Id::new(if vinyl { "strip_vinyl" } else { "strip_tube" });
+    let (rect, _) = ui.allocate_exact_size(vec2(WIDE, height), Sense::hover());
+    let painter = ui.painter_at(rect);
+    let at = |x: f32, y: f32| pos2(rect.left() + x, rect.top() + y);
+    let mut out = StageOut::default();
+    frame(&painter, rect, v.on);
+    title(&painter, rect, if vinyl { "VINYL" } else { t("RÖHRE", "TUBE") });
+    let green = (Color32::from_rgb(0x1D, 0x9E, 0x75), Color32::from_rgb(0x1D, 0x9E, 0x75));
+    if key(
+        ui,
+        &painter,
+        power_rect(rect),
+        key_id.with("power"),
+        if v.on { t("AN", "ON") } else { t("AUS", "OFF") },
+        v.on,
+        v.enabled,
+        green,
+        if vinyl {
+            t("Ein: Das Signal läuft durch die Phonostrecke (Schallplatte), noch vor dem Röhrenmodell. Aus: unverändert. Während eines Blindtests gesperrt.", "On: the signal runs through the phono chain (vinyl record), ahead of the tube model. Off: unchanged. Locked during a blind test.")
+        } else {
+            t("Ein: Das Signal läuft durch das Röhrenmodell. Aus: unverändert (Bypass), zum Vergleichen. Während eines Blindtests gesperrt.", "On: the signal runs through the tube model. Off: unchanged (bypass), for comparing. Locked during a blind test.")
+        },
+    ) {
+        out.toggled = true;
+    }
+    rib(&painter, rect, 36.0);
+
+    // Fenster
+    let win = Rect::from_min_size(at(10.0, 42.0), vec2(WIDE - 20.0, 84.0));
+    window(&painter, win);
+    let dim: f32 = if v.on { 1.0 } else { 0.35 };
+    match &v.kind {
+        Kind::Vinyl { spinning, position, .. } => {
+            let w = painter.with_clip_rect(win.shrink(1.0));
+            let c = win.center() + vec2(18.0, 0.0);
+            let rad = 38.0;
+            let ink = |a: f32| Color32::from_rgb(0x15, 0x13, 0x1F).gamma_multiply(a);
+            w.circle(c, rad, ink(dim.max(0.5)), Stroke::new(1.0, Color32::from_rgb(0x3A, 0x35, 0x58)));
+            for gr in [31.0, 26.0, 21.0] {
+                w.circle_stroke(c, gr, Stroke::new(1.0, Color32::from_rgb(0x2C, 0x28, 0x40)));
+            }
+            w.circle_filled(c, 12.0, PURPLE);
+            w.circle_stroke(c, 12.0, Stroke::new(1.0, PURPLE_DARK));
+            w.circle_filled(c, 2.0, Color32::from_rgb(0x15, 0x13, 0x1F));
+            // Drehmarke auf dem Etikett und Glanzbogen: zeigen, dass sie sich dreht
+            let turn = if *spinning { (v.time * (100.0 / 3.0) / 60.0 * std::f64::consts::TAU) as f32 } else { 0.0 };
+            let d = vec2(turn.sin(), -turn.cos());
+            w.line_segment([c + d * 4.0, c + d * 11.0], Stroke::new(1.5, Color32::from_white_alpha(170)));
+            w.add(Shape::line(arc(c, 33.0, (turn.to_degrees()) - 30.0, (turn.to_degrees()) + 10.0), Stroke::new(2.0, Color32::from_white_alpha(45))));
+            // Tonarm: Drehpunkt außerhalb oben rechts; die Nadel wandert mit der Position von außen nach innen
+            let dir = vec2(0.94, 0.34);
+            let r_stylus = rad * 0.92 - (rad * 0.92 - 17.0) * position.clamp(0.0, 1.0);
+            let stylus = c + dir * r_stylus;
+            let pivot = pos2(win.right() - 14.0, win.top() + 13.0);
+            let to_pivot = (pivot - stylus).normalized();
+            let head = stylus + to_pivot * 11.0 + vec2(-to_pivot.y, to_pivot.x) * 3.5;
+            let behind = pivot - (stylus - pivot).normalized() * 9.0;
+            w.line_segment([pivot, behind], Stroke::new(5.0, SLOT_EDGE));
+            w.line_segment([pivot, head], Stroke::new(3.0, KNOB_EDGE));
+            w.line_segment([head, stylus], Stroke::new(5.0, PURPLE_DARK));
+            w.circle(pivot, 6.5, Color32::from_rgb(0xDA, 0xD9, 0xEA), Stroke::new(1.0, TEXT_SOFT));
+            w.circle_filled(pivot, 2.0, TEXT_SOFT);
+            w.circle_filled(stylus, 1.6, PURPLE_DEEP);
+            painter.text(win.left_bottom() + vec2(6.0, -7.0), Align2::LEFT_CENTER, "33⅓ U/min", FontId::monospace(9.0), TEXT_SOFT);
+        }
+        Kind::Tube { names, glow, .. } => {
+            let w = painter.with_clip_rect(win.shrink(1.0));
+            let glow = glow.clamp(0.0, 1.0) * if v.on { 1.0 } else { 0.0 };
+            for (i, (cx, scale, name)) in [(win.left() + 50.0, 0.78, &names[0]), (win.left() + 116.0, 1.0, &names[1])].into_iter().enumerate() {
+                let base = win.bottom() - 14.0;
+                let hh = 54.0 * scale;
+                let ww = 12.0 * scale;
+                let top = base - hh;
+                // Glühen hinter der Röhre
+                for k in (1..=4).rev() {
+                    let rr = (ww + 6.0 + k as f32 * 7.0 * scale) * (0.6 + 0.4 * glow);
+                    w.circle_filled(pos2(cx, base - hh * 0.5), rr, Color32::from_rgba_unmultiplied(0xF0, 0x93, 0x3A, (7.0 + 18.0 * glow) as u8 / k as u8 + 2));
+                }
+                let glass = Stroke::new(1.2, TEXT_SOFT);
+                w.circle(pos2(cx, top + ww), ww, Color32::from_white_alpha(140), glass);
+                w.rect(Rect::from_min_max(pos2(cx - ww, top + ww), pos2(cx + ww, base)), 0.0, Color32::from_white_alpha(140), Stroke::NONE, StrokeKind::Inside);
+                w.line_segment([pos2(cx - ww, top + ww), pos2(cx - ww, base)], glass);
+                w.line_segment([pos2(cx + ww, top + ww), pos2(cx + ww, base)], glass);
+                let plate = Rect::from_min_max(pos2(cx - ww * 0.55, top + ww * 0.9), pos2(cx + ww * 0.55, base - hh * 0.25));
+                w.rect_stroke(plate, 2.0, Stroke::new(1.4, AMBER.gamma_multiply(0.45 + 0.55 * glow.max(if v.on { 0.25 } else { 0.0 }))), StrokeKind::Inside);
+                w.line_segment([pos2(cx, plate.top() + 2.0), pos2(cx, plate.bottom() - 2.0)], Stroke::new(1.6, Color32::from_rgb(0xE8, 0x89, 0x2A).gamma_multiply(0.4 + 0.6 * glow)));
+                w.rect_filled(Rect::from_min_max(pos2(cx - ww - 1.0, base), pos2(cx + ww + 1.0, base + 6.0)), 1.0, TEXT_SOFT);
+                w.text(pos2(cx, win.top() + 9.0 + (1.0 - scale) * 4.0), Align2::CENTER_CENTER, name, FontId::monospace(8.5), TEXT_SOFT);
+                let _ = i;
+            }
+        }
+    }
+
+    // Preset
+    let combo_rect = Rect::from_min_size(at(10.0, 132.0), vec2(WIDE - 20.0, 22.0));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(combo_rect), |ui| {
+        ui.add_enabled_ui(v.enabled, |ui| {
+            egui::ComboBox::from_id_salt(key_id.with("preset")).selected_text(egui::RichText::new(&v.preset).size(11.0)).width(combo_rect.width() - 8.0).wrap_mode(egui::TextWrapMode::Truncate).show_ui(ui, |ui| {
+                for name in v.factory.iter().chain(v.user.iter()) {
+                    if ui.selectable_label(*name == v.preset, crate::i18n::name(name)).clicked() {
+                        out.preset = Some(name.clone());
+                    }
+                }
+            });
+        });
+    });
+
+    // Regler
+    let labels: [String; 2] = std::array::from_fn(|i| {
+        let k = &v.knobs[i];
+        format!("{:.*}{}", k.decimals, k.value, k.unit)
+    });
+    for (i, kn) in v.knobs.iter().enumerate() {
+        let norm = ((kn.value - kn.min) / (kn.max - kn.min)).clamp(0.0, 1.0);
+        let default_norm = ((kn.default - kn.min) / (kn.max - kn.min)).clamp(0.0, 1.0);
+        let center = at(if i == 0 { 46.0 } else { 130.0 }, 184.0);
+        if let Some(n) = knob(ui, &painter, center, key_id.with(("knob", i)), kn.label, &labels[i].replace('-', "−"), norm, default_norm, v.enabled && v.on, false, kn.tip) {
+            out.knobs[i] = Some(kn.min + n * (kn.max - kn.min));
+        }
+    }
+
+    // Unten: Daten zur Stufe
+    let info = Rect::from_min_size(at(10.0, height - 94.0), vec2(WIDE - 20.0, 58.0));
+    match &v.kind {
+        Kind::Vinyl { lines, .. } => {
+            lcd(&painter, info.with_max_y(info.top() + 40.0));
+            let font = FontId::proportional(10.5);
+            for (i, l) in lines.iter().enumerate() {
+                let s = clip(ui, &painter, l, &font, info.width() - 12.0);
+                painter.text(info.left_top() + vec2(6.0, 11.0 + i as f32 * 17.0), Align2::LEFT_CENTER, s, font.clone(), TEAL);
+            }
+        }
+        Kind::Tube { thd, harmonics, .. } => {
+            painter.text(info.left_top() + vec2(2.0, 6.0), Align2::LEFT_CENTER, t("Klirr (THD)", "Distortion (THD)"), FontId::proportional(9.5), TEXT_SOFT);
+            painter.text(info.right_top() + vec2(-2.0, 6.0), Align2::RIGHT_CENTER, thd.map_or("– %".to_string(), |x| format!("{:.2} %", x * 100.0)), FontId::monospace(13.0), TEAL);
+            let bars = Rect::from_min_size(info.left_top() + vec2(0.0, 20.0), vec2(info.width(), 22.0));
+            // Oberwellen in dBc: −90 dBc ist der Boden, 0 dBc die Grundwelle
+            let bw = (bars.width() - 4.0 * 3.0) / 5.0;
+            for (i, h) in harmonics.iter().take(5).enumerate() {
+                let height = (bars.height() * ((h + 90.0) / 90.0) as f32).clamp(1.0, bars.height());
+                let x = bars.left() + i as f32 * (bw + 3.0);
+                painter.rect_filled(Rect::from_min_max(pos2(x, bars.bottom() - height), pos2(x + bw, bars.bottom())), 1.0, PURPLE.gamma_multiply(1.0 - i as f32 * 0.14));
+                painter.text(pos2(x + bw / 2.0, bars.bottom() + 6.0), Align2::CENTER_CENTER, format!("H{}", i + 2), FontId::proportional(8.0), TICK);
+            }
+            ui.interact(info, key_id.with("thd"), Sense::hover()).on_hover_text(t(
+                "Klirrfaktor für den Spitzenpegel der Musik (Messfenster wie in den Grafiken) und die ersten Oberwellen H2 bis H6.",
+                "Distortion for the peak level of the music (measuring window as in the graphs) and the first harmonics H2 to H6.",
+            ));
+        }
+    }
+
+    // EDIT: öffnet im Klang-Panel den passenden Reiter
+    let edit = Rect::from_min_size(at(10.0, height - 32.0), vec2(WIDE - 20.0, 24.0));
+    let resp = ui.interact(edit, key_id.with("edit"), Sense::click()).on_hover_text(if vinyl {
+        t("Zeigt im Klang-Panel die Einstellungen der Platte", "Shows the vinyl settings in the sound panel")
+    } else {
+        t("Zeigt im Klang-Panel die Einstellungen der Röhre", "Shows the tube settings in the sound panel")
+    });
+    painter.rect(edit, 4.0, if v.editing { PURPLE_DEEP } else if resp.hovered() { PURPLE_DARK } else { PURPLE }, Stroke::new(1.0, PURPLE_DEEP), StrokeKind::Inside);
+    painter.text(edit.center(), Align2::CENTER_CENTER, if vinyl { t("EDIT ▸ Platte", "EDIT ▸ Vinyl") } else { t("EDIT ▸ Röhre", "EDIT ▸ Tube") }, FontId::proportional(11.0), Color32::WHITE);
+    if resp.clicked() {
+        out.edit = true;
+    }
+    out
+}
+
+// ------------------------------------------------------------------ Limiter
+
+pub struct LimiterView {
+    pub on: bool,
+    /// Aktuelle Absenkung in dB (positiv, 0 = keine), geglättet.
+    pub reduction: f32,
+    /// Spitzenpegel links und rechts in dBFS (geglättet).
+    pub levels: [f32; 2],
+    pub overs: bool,
+    pub ceiling: f32,
+    pub release: f32,
+}
+
+#[derive(Default)]
+pub struct LimiterOut {
+    pub toggled: bool,
+    pub ceiling: Option<f32>,
+    pub release: Option<f32>,
+}
+
+/// Skalenende der Absenkungsanzeige in dB.
+const GR_RANGE: f32 = 12.0;
+
+pub fn limiter(ui: &mut Ui, height: f32, v: &LimiterView) -> LimiterOut {
+    let (rect, _) = ui.allocate_exact_size(vec2(NARROW, height), Sense::hover());
+    let painter = ui.painter_at(rect);
+    let id = egui::Id::new("strip_limiter");
+    let at = |x: f32, y: f32| pos2(rect.left() + x, rect.top() + y);
+    let mut out = LimiterOut::default();
+    frame(&painter, rect, v.on);
+    bold_text(&painter, rect.min + vec2(8.0, 22.0), Align2::LEFT_CENTER, "LIMITER", 10.5, PURPLE_DARK);
+    let green = (Color32::from_rgb(0x1D, 0x9E, 0x75), Color32::from_rgb(0x1D, 0x9E, 0x75));
+    if key(
+        ui,
+        &painter,
+        power_rect(rect),
+        id.with("power"),
+        if v.on { t("AN", "ON") } else { t("AUS", "OFF") },
+        v.on,
+        true,
+        green,
+        t("True-Peak-Limiter am Ausgang, hinter der Lautstärke. Er hält auch hohe Pegel unter der Grenze, damit Wandler und Lautsprecher nicht übersteuern.", "True-peak limiter at the output, after the volume. It keeps even high levels under the ceiling so converters and speakers are not overdriven."),
+    ) {
+        out.toggled = true;
+    }
+    rib(&painter, rect, 36.0);
+
+    // Meter
+    let top = rect.top() + 54.0;
+    let h = 96.0;
+    let gr = Rect::from_min_max(pos2(rect.left() + 9.0, top), pos2(rect.left() + 19.0, top + h));
+    painter.rect(gr, 2.0, WELL, Stroke::new(1.0, EDGE), StrokeKind::Inside);
+    if v.on && v.reduction > 0.05 {
+        let hh = h * (v.reduction / GR_RANGE).clamp(0.0, 1.0);
+        let fill = Rect::from_min_max(pos2(gr.left() + 0.5, top), pos2(gr.right() - 0.5, top + hh));
+        painter.rect_filled(fill, 1.0, Color32::from_rgb(0xED, 0x93, 0xB1));
+        painter.rect_filled(Rect::from_min_size(fill.min, vec2(fill.width(), hh.min(h * 0.5))), 1.0, PURPLE);
+    }
+    for (i, label) in ["0", "-3", "-6", "-9", "-12"].iter().enumerate() {
+        let y = top + h * i as f32 / 4.0;
+        painter.line_segment([pos2(rect.left() + 21.0, y), pos2(rect.left() + 25.0, y)], Stroke::new(1.0, TICK));
+        painter.text(pos2(rect.left() + 27.0, y.clamp(top + 4.0, top + h - 4.0)), Align2::LEFT_CENTER, label, FontId::proportional(9.0), TEXT_SOFT);
+    }
+    painter.text(gr.center_bottom() + vec2(0.0, 9.0), Align2::CENTER_CENTER, "GR", FontId::proportional(8.5), TEXT_SOFT);
+    for c in 0..2 {
+        let x = rect.left() + 55.0 + c as f32 * 12.0;
+        let well = Rect::from_min_max(pos2(x, top), pos2(x + 9.0, top + h));
+        painter.rect(well, 2.0, WELL, Stroke::new(1.0, EDGE), StrokeKind::Inside);
+        let db = v.levels[c];
+        if v.on || db > crate::engine::VOLUME_MIN_DB {
+            let frac = ((db + 60.0) / 60.0).clamp(0.0, 1.0);
+            if frac > 0.0 {
+                bar(&painter, well.shrink2(vec2(0.5, 0.0)), top + h * (1.0 - frac));
+            }
+        }
+    }
+    painter.text(pos2(rect.left() + 71.0, top + h + 9.0), Align2::CENTER_CENTER, "TRUE PEAK", FontId::proportional(8.0), TEXT_SOFT);
+    // Lampe: Übersteuerung vermieden
+    let lamp = Rect::from_min_size(pos2(rect.left() + 55.0, top - 9.0), vec2(21.0, 5.0));
+    painter.rect(lamp, 2.0, if v.overs { RED } else { WELL }, Stroke::new(1.0, if v.overs { RED_DARK } else { EDGE }), StrokeKind::Inside);
+
+    // Regler übereinander
+    let c1 = at(NARROW / 2.0, 190.0);
+    let c2 = at(NARROW / 2.0, 248.0);
+    let n1 = ((v.ceiling + 6.0) / 6.0).clamp(0.0, 1.0);
+    if let Some(n) = knob(ui, &painter, c1, id.with("ceiling"), "Ceiling", &format!("{:.1}", v.ceiling).replace('-', "−"), n1, 5.5 / 6.0, v.on, true, t("Ceiling: Obergrenze der wahren Spitze in dBTP. Doppelklick: −0,5", "Ceiling: upper limit of the true peak in dBTP. Double-click: −0.5")) {
+        out.ceiling = Some(-6.0 + n * 6.0);
+    }
+    // Freigabe 10 bis 1000 ms, logarithmisch
+    let n2 = ((v.release / 10.0).ln() / 100f32.ln()).clamp(0.0, 1.0);
+    if let Some(n) = knob(ui, &painter, c2, id.with("release"), "Release", &format!("{:.0}", v.release), n2, ((100.0f32 / 10.0).ln() / 100f32.ln()).clamp(0.0, 1.0), v.on, true, t("Release: Freigabezeit in ms, wie schnell der Limiter nach einer Spitze wieder loslässt. Doppelklick: 100 ms", "Release: time in ms, how fast the limiter lets go after a peak. Double-click: 100 ms")) {
+        out.release = Some(10.0 * 100f32.powf(n));
+    }
+
+    // Anzeige unten: gleiche Höhe wie die unteren Tasten der anderen Streifen (24 Punkt, 8 Punkt über dem Rand)
+    let display = Rect::from_min_size(at(8.0, height - 32.0), vec2(NARROW - 16.0, 24.0));
+    lcd(&painter, display);
+    let tp = v.levels[0].max(v.levels[1]);
+    let gr_text = if v.reduction > 0.05 { format!("−{:.1}", v.reduction) } else { "0.0".into() };
+    let tp_text = if tp <= crate::engine::VOLUME_MIN_DB + 1.0 { "–".to_string() } else { format!("{tp:.1}").replace('-', "−") };
+    painter.text(display.left_center() + vec2(5.0, -5.0), Align2::LEFT_CENTER, "GR", FontId::proportional(8.0), TEXT_SOFT);
+    painter.text(display.left_center() + vec2(5.0, 5.0), Align2::LEFT_CENTER, "TP", FontId::proportional(8.0), TEXT_SOFT);
+    painter.text(display.right_center() + vec2(-5.0, -5.0), Align2::RIGHT_CENTER, gr_text, FontId::monospace(9.5), TEAL);
+    painter.text(display.right_center() + vec2(-5.0, 5.0), Align2::RIGHT_CENTER, tp_text, FontId::monospace(9.5), TEAL);
+    ui.interact(display, id.with("display"), Sense::hover()).on_hover_text(t("GR: aktuelle Absenkung in dB. TP: Spitzenpegel am Ausgang in dBFS.", "GR: current gain reduction in dB. TP: output peak level in dBFS."));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeat_cycles_through_all_modes() {
+        assert!(Repeat::Off.next() == Repeat::All && Repeat::All.next() == Repeat::One && Repeat::One.next() == Repeat::Off);
+    }
+
+    #[test]
+    fn time_is_shown_as_minutes_and_seconds() {
+        assert_eq!(mmss(0.0), "0:00");
+        assert_eq!(mmss(186.4), "3:06");
+        assert_eq!(mmss(-3.0), "0:00");
+    }
+
+    #[test]
+    fn arcs_start_and_end_at_the_given_angles() {
+        let p = arc(pos2(0.0, 0.0), 10.0, -90.0, 90.0);
+        assert!((p[0].x + 10.0).abs() < 1e-4 && (p[p.len() - 1].x - 10.0).abs() < 1e-4);
+    }
+}

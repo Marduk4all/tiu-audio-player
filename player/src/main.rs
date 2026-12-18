@@ -22,6 +22,11 @@ use player::waveform::{self, Waveform};
 
 /// Breite der Schalterreihe in der Titelzeile (Platte, Röhre, Bypass, Hilfe, CPU, Limiter).
 const STAGE_BUTTONS_WIDTH: f32 = 740.0;
+/// Ab dieser Fensterbreite stehen Transport, Vinyl, Röhre und Limiter als Streifen neben der Warteschlange;
+/// schmaler bleiben die Knöpfe oben.
+const STRIPS_MIN_WIDTH: f32 = 1320.0;
+/// Breite der Mitte der Kopfzeile, wenn die Streifen die Schalter ersetzen (Gesamt-Preset, Optionen, Hilfe).
+const HEADER_SLIM_WIDTH: f32 = 700.0;
 
 /// Ab dieser Fensterbreite stehen die Wiedergabeknöpfe in der Zeile des Gesamt-Presets.
 const TRANSPORT_IN_PRESET_ROW: f32 = 800.0;
@@ -115,6 +120,17 @@ struct App {
     /// Lautstärke-Streifen: Werte (zum Engine-Stand abgeglichen) und geglätteter Ausgangspegel.
     fader: player::fader::State,
     out_meter: player::fader::Meter,
+    /// Streifen neben der Warteschlange: Wiederholen, Zufall und geglättete Anzeigen des Limiters.
+    repeat: player::strips::Repeat,
+    shuffle: bool,
+    limiter_gr: f32,
+    /// Oberwellen für die Klirranzeige der Röhre: (Schlüssel, Oberwellen, Klirrfaktor).
+    strip_harmonics: Option<(String, [f64; 8], f64)>,
+    limiter_over_at: Option<std::time::Instant>,
+    rng: u64,
+    /// Oberkante der Warteschlangen-Zeile (letztes Bild) und gewünschte Höhe nach Doppelklick auf den Trenner.
+    queue_top: f32,
+    queue_reset: Option<f32>,
     /// Breitenanteile der Spalten (drei bzw. vier Spalten), per Ziehen einstellbar und gemerkt.
     col_weights3: [f32; 3],
     col_weights4: [f32; 4],
@@ -318,6 +334,14 @@ impl App {
             genre_column: false,
             fader: Default::default(),
             out_meter: Default::default(),
+            repeat: Default::default(),
+            shuffle: false,
+            limiter_gr: 0.0,
+            strip_harmonics: None,
+            limiter_over_at: None,
+            rng: abx_seed() | 1,
+            queue_top: f32::NAN,
+            queue_reset: None,
             col_weights3: browse_ui::equal_weights(),
             col_weights4: browse_ui::equal_weights(),
             show_help: true,
@@ -385,9 +409,11 @@ impl App {
         self.scroll_to_last = self.last_track.is_some();
     }
 
-    /// Nächster abspielbarer Titel nach `from` (defekte werden übersprungen).
-    fn next_playable(&self, from: usize) -> Option<usize> {
-        (from + 1..self.tracks.len()).find(|i| !self.failed.contains(i))
+    /// Nächster abspielbarer Titel nach `from` (defekte werden übersprungen). Mit Zufall ein beliebiger anderer
+    /// Titel; mit „Alle wiederholen“ geht es am Ende der Liste von vorn los.
+    fn next_playable(&mut self, from: usize) -> Option<usize> {
+        let playable: Vec<usize> = (0..self.tracks.len()).filter(|i| !self.failed.contains(i)).collect();
+        pick_next(&playable, from, self.shuffle, self.repeat == player::strips::Repeat::All, &mut self.rng)
     }
 
     fn prev_playable(&self, from: usize) -> Option<usize> {
@@ -440,7 +466,8 @@ impl App {
         if self.engine.is_err() {
             return;
         }
-        match self.next_playable(finished) {
+        let next = if self.repeat == player::strips::Repeat::One && !self.failed.contains(&finished) { Some(finished) } else { self.next_playable(finished) };
+        match next {
             Some(i) => {
                 self.generation += 1;
                 self.current = Some(i);
@@ -1070,11 +1097,15 @@ impl App {
 
     /// Oben: links Öffnen, in der Mitte der Röhrenschalter mit Hilfe-Knopf, rechts der Schalter für das Klang-Panel.
     fn top_bar(&mut self, ui: &mut egui::Ui) {
+        if self.use_strips(ui.ctx()) {
+            return;
+        }
         egui::Panel::top("top").show(ui, |ui| {
             ui.add_space(2.0);
+            let strips = self.use_strips(ui.ctx());
             let narrow = ui.ctx().content_rect().width() < TRANSPORT_IN_PRESET_ROW;
-            self.total_row(ui, !narrow);
-            if narrow {
+            self.total_row(ui, !narrow && !strips);
+            if narrow && !strips {
                 ui.horizontal(|ui| {
                     self.transport_buttons(ui);
                     self.now_playing(ui);
@@ -1087,7 +1118,8 @@ impl App {
     /// In der Titelzeile: Platte, Röhre, Bypass, Hilfe, Rechenlast und Limiter-Lampe.
     fn stage_buttons(&mut self, ui: &mut egui::Ui) {
         let mut toggle_bypass = false;
-        if let Ok(engine) = &self.engine {
+        let strips = self.use_strips(ui.ctx());
+        if let Some(engine) = self.engine.as_ref().ok().filter(|_| !strips) {
             let blind = self.abx.is_some();
             // Schallplatte steht links von der Röhre, wie im Signalweg.
             let phono_on = !engine.phono_bypass();
@@ -1128,6 +1160,9 @@ impl App {
                 }
             });
         }
+        if strips {
+            self.total_inline(ui);
+        }
         ui.menu_button(egui::RichText::new(t("⚙ Optionen", "⚙ Options")).strong(), |ui| self.global_options(ui))
             .response
             .on_hover_text(t("Einstellungen für das ganze Programm: Rechengenauigkeit, Anzeige, Ausgang", "Settings for the whole program: calculation accuracy, display, output"));
@@ -1135,7 +1170,7 @@ impl App {
         if help.on_hover_text(t("Hilfe- und Beschreibungstexte ein- oder ausblenden", "Show or hide help and description texts")).clicked() {
             self.show_help = !self.show_help;
         }
-        if let Ok(engine) = &self.engine {
+        if let Some(engine) = self.engine.as_ref().ok().filter(|_| !strips) {
             let (text, load) = match engine.cpu_load_percent() {
                 Some(p) => (format!("CPU {:.0} %", p), p),
                 None => ("CPU – %".to_string(), 0.0),
@@ -1185,6 +1220,83 @@ impl App {
         }
     }
 
+    /// Menü „Speichern …“ des Gesamt-Presets.
+    fn total_save_menu(&mut self, ui: &mut egui::Ui, current: &Option<String>, save: &mut bool, delete: &mut Option<String>) {
+        ui.menu_button(t("Speichern …", "Save …"), |ui| {
+            ui.set_min_width(240.0);
+            ui.label(t("Aktuelle Platte und Röhre als Gesamt-Preset speichern", "Save the current record and tube as an overall preset"));
+            ui.add(egui::TextEdit::singleline(&mut self.banks[2].name).desired_width(230.0).hint_text(t("Name, z. B. Abendklang", "Name, e.g. Evening sound")));
+            ui.add(egui::TextEdit::singleline(&mut self.banks[2].desc).desired_width(230.0).hint_text(t("Beschreibung (freiwillig)", "Description (optional)")));
+            if ui.button(t("Speichern", "Save")).clicked() {
+                *save = true;
+                ui.close();
+            }
+            let own = current.as_ref().is_some_and(|c| self.banks[2].user.iter().any(|p| &p.name == c));
+            ui.add_enabled_ui(own, |ui| {
+                if ui.button(t("Gewähltes eigenes Preset löschen", "Delete selected own preset")).clicked() {
+                    *delete = current.clone();
+                    ui.close();
+                }
+            });
+        });
+    }
+
+    /// Auswahlfeld des Gesamt-Presets.
+    fn total_combo(&mut self, ui: &mut egui::Ui, width: f32, selected: String, current: &Option<String>, load: &mut Option<String>) {
+        egui::ComboBox::from_id_salt("total_preset").selected_text(selected).width(width).show_ui(ui, |ui| {
+            for p in &self.banks[2].factory {
+                let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), i18n::name(&p.name));
+                if r.clicked() {
+                    *load = Some(p.name.clone());
+                }
+                r.on_hover_text(i18n::text(&p.name, &p.description));
+            }
+            if !self.banks[2].user.is_empty() {
+                ui.separator();
+                ui.weak(t("Eigene", "Own"));
+                for p in &self.banks[2].user {
+                    let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), &p.name);
+                    if r.clicked() {
+                        *load = Some(p.name.clone());
+                    }
+                    if !p.description.is_empty() {
+                        r.on_hover_text(&p.description);
+                    }
+                }
+            }
+        });
+    }
+
+    /// Gesamt-Preset für die Titelzeile: Name, Auswahl und Speichern von links nach rechts, mittig vor den Optionen.
+    fn total_inline(&mut self, ui: &mut egui::Ui) {
+        if self.engine.is_err() {
+            return;
+        }
+        let kind = PresetKind::Total;
+        let mut load: Option<String> = None;
+        let mut delete: Option<String> = None;
+        let mut save = false;
+        let current = self.banks[2].current.clone();
+        let changed = current.as_ref().is_some_and(|c| self.preset_changed(kind, c));
+        let selected = match &current {
+            Some(c) if changed => tf!("{} (geändert)", "{} (changed)", i18n::name(c)),
+            Some(c) => i18n::name(c),
+            None => t("(eigene Einstellung)", "(own setting)").to_string(),
+        };
+        total_label(ui);
+        self.total_combo(ui, 300.0, selected, &current, &mut load);
+        self.total_save_menu(ui, &current, &mut save, &mut delete);
+        if let Some(n) = load {
+            self.load_preset(kind, &n);
+        }
+        if let Some(n) = delete {
+            self.delete_preset(kind, &n);
+        }
+        if save {
+            self.save_preset(kind);
+        }
+    }
+
     /// Zweite Zeile oben: Gesamt-Preset (Platte und Röhre zusammen) und Bypass für beide Strecken.
     fn total_row(&mut self, ui: &mut egui::Ui, with_transport: bool) {
         if self.engine.is_err() {
@@ -1213,47 +1325,10 @@ impl App {
             }
             // Rechts davon, von rechts nach links: Speichern, Auswahl, Name
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.menu_button(t("Speichern …", "Save …"), |ui| {
-                    ui.set_min_width(240.0);
-                    ui.label(t("Aktuelle Platte und Röhre als Gesamt-Preset speichern", "Save the current record and tube as an overall preset"));
-                    ui.add(egui::TextEdit::singleline(&mut self.banks[2].name).desired_width(230.0).hint_text(t("Name, z. B. Abendklang", "Name, e.g. Evening sound")));
-                    ui.add(egui::TextEdit::singleline(&mut self.banks[2].desc).desired_width(230.0).hint_text(t("Beschreibung (freiwillig)", "Description (optional)")));
-                    if ui.button(t("Speichern", "Save")).clicked() {
-                        save = true;
-                        ui.close();
-                    }
-                    let own = current.as_ref().is_some_and(|c| self.banks[2].user.iter().any(|p| &p.name == c));
-                    ui.add_enabled_ui(own, |ui| {
-                        if ui.button(t("Gewähltes eigenes Preset löschen", "Delete selected own preset")).clicked() {
-                            delete = current.clone();
-                            ui.close();
-                        }
-                    });
-                });
+                self.total_save_menu(ui, &current, &mut save, &mut delete);
                 let width = (ui.available_width() - 150.0).clamp(160.0, 380.0);
-                egui::ComboBox::from_id_salt("total_preset").selected_text(selected).width(width).show_ui(ui, |ui| {
-                    for p in &self.banks[2].factory {
-                        let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), i18n::name(&p.name));
-                        if r.clicked() {
-                            load = Some(p.name.clone());
-                        }
-                        r.on_hover_text(i18n::text(&p.name, &p.description));
-                    }
-                    if !self.banks[2].user.is_empty() {
-                        ui.separator();
-                        ui.weak(t("Eigene", "Own"));
-                        for p in &self.banks[2].user {
-                            let r = ui.selectable_label(current.as_deref() == Some(p.name.as_str()), &p.name);
-                            if r.clicked() {
-                                load = Some(p.name.clone());
-                            }
-                            if !p.description.is_empty() {
-                                r.on_hover_text(&p.description);
-                            }
-                        }
-                    }
-                });
-                ui.label(t("Gesamt-Preset", "Overall preset")).on_hover_text(t("Eine Kombination aus Platte und Röhre. Die Einzelpresets stehen im Reiter Klang der jeweiligen Strecke.", "A combination of record and tube. The individual presets are in the Sound tab of each chain."));
+                self.total_combo(ui, width, selected, &current, &mut load);
+                total_label(ui);
                 if with_transport {
                     ui.separator();
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -1497,11 +1572,41 @@ impl App {
             }
             let mut action = None;
             let height = ui.available_height();
-            egui::Panel::bottom("queue").resizable(true).default_size(height * 0.4).size_range(80.0..=(height * 0.75).max(100.0)).show(ui, |ui| {
+            let strips_on = self.use_strips(ui.ctx());
+            // Doppelklick auf den Trenner über der Zeile: Höhe so, dass die Streifen ganz sichtbar sind
+            if strips_on {
+                let (double, pos) = ui.input(|i| (i.pointer.button_double_clicked(egui::PointerButton::Primary), i.pointer.latest_pos()));
+                if double && pos.is_some_and(|p| (p.y - self.queue_top).abs() <= 6.0) {
+                    self.queue_reset = Some(player::strips::HEIGHT + 12.0);
+                }
+            }
+            let panel = egui::Panel::bottom("queue").resizable(true).default_size(if strips_on { (height * 0.4).max(player::strips::HEIGHT + 12.0) } else { height * 0.4 }).size_range(80.0..=(height * 0.75).max(100.0));
+            // Mit Streifen schmale Ränder rechts und unten, damit sie den Platz bis zum Rand nutzen
+            let panel = if strips_on {
+                panel.frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin { left: 8, right: 2, top: 4, bottom: 2 }))
+            } else {
+                panel
+            };
+            let panel = match self.queue_reset.take() {
+                Some(h) => panel.exact_size(h),
+                None => panel,
+            };
+            let shown = panel.show(ui, |ui| {
                 // Rechts am Rand der Warteschlange: der Lautstärke-Streifen in voller Höhe
-                egui::Panel::right("volume_strip").resizable(false).exact_size(player::fader::WIDTH + 8.0).show_separator_line(false).show(ui, |ui| {
-                    ui.add_space(2.0);
-                    self.volume_strip(ui);
+                let strips = self.use_strips(ui.ctx());
+                let width = if strips { self.strips_width() } else { player::fader::WIDTH + 8.0 };
+                let strip_panel = egui::Panel::right("volume_strip").resizable(false).exact_size(width).show_separator_line(false);
+                // Mit Streifen ohne eigenen Rand: so nutzen sie die Breite bis zum Fensterrand
+                let strip_panel = if strips { strip_panel.frame(egui::Frame::NONE) } else { strip_panel };
+                strip_panel.show(ui, |ui| {
+                    if !strips {
+                        ui.add_space(2.0);
+                    }
+                    if strips {
+                        self.strip_row(ui);
+                    } else {
+                        self.volume_strip(ui);
+                    }
                 });
                 if self.source == browse_ui::SourceKind::Files && self.browser.is_some() {
                     // Die Spalten oben zeigen nur Ordner: die Titel des gewählten Ordners stehen links neben der Warteschlange
@@ -1513,6 +1618,7 @@ impl App {
                     action = self.queue_list(ui);
                 }
             });
+            self.queue_top = shown.response.rect.top();
             egui::CentralPanel::default().show(ui, |ui| {
                 if let Some(a) = self.browser_columns(ui) {
                     action = Some(a);
@@ -1522,6 +1628,205 @@ impl App {
                 self.run_action(a);
             }
         });
+    }
+
+    /// Streifen statt der Knöpfe oben, wenn das Fenster breit genug ist.
+    fn use_strips(&self, ctx: &egui::Context) -> bool {
+        self.engine.is_ok() && ctx.content_rect().width() >= STRIPS_MIN_WIDTH
+    }
+
+    /// Breite der Streifenreihe: drei breite, zwei schmale und die Abstände.
+    fn strips_width(&self) -> f32 {
+        player::strips::ROW_WIDTH + 2.0
+    }
+
+    /// Transport, Vinyl, Röhre, Lautstärke und Limiter nebeneinander, in der Höhe der Warteschlange.
+    fn strip_row(&mut self, ui: &mut egui::Ui) {
+        use player::strips::{self as strips, Kind, KnobView, StageView, TransportAct, TransportView};
+        let height = strips::HEIGHT;
+        let blind = self.abx.is_some();
+        let time = ui.input(|i| i.time);
+        let playing = self.current.is_some() && self.engine.as_ref().is_ok_and(|e| !e.is_paused());
+        let mut transport_act = None;
+        let mut edit = None;
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            let (row, _) = ui.allocate_exact_size(egui::vec2(player::strips::ROW_WIDTH, height), egui::Sense::hover());
+            // Jeder Streifen bekommt seinen festen Platz in der Reihe
+            let mut x = row.left();
+            let mut slot = |ui: &mut egui::Ui, width: f32| {
+                let r = egui::Rect::from_min_size(egui::pos2(x, row.top()), egui::vec2(width, height));
+                x += width + player::strips::GAP;
+                ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::top_down(egui::Align::Min)))
+            };
+            {
+                // Transport
+                {
+                    let Ok(engine) = &self.engine else { return };
+                    let track = self.current.and_then(|i| self.tracks.get(i));
+                    let view = TransportView {
+                        title: track.map(|t| t.display_title().to_string()),
+                        artist: track.and_then(|t| t.artist.clone()),
+                        position: self.drag.unwrap_or_else(|| self.position()),
+                        duration: self.duration(),
+                        playing,
+                        has_tracks: !self.tracks.is_empty() || !self.shown_tracks().is_empty(),
+                        repeat: self.repeat,
+                        shuffle: self.shuffle,
+                        all_bypassed: engine.phono_bypass() && engine.tube_bypass(),
+                        locked: blind,
+                        cpu: engine.cpu_load_percent(),
+                        blind,
+                        time,
+                    };
+                    transport_act = strips::transport(&mut slot(ui, player::strips::WIDE), height, &view);
+                }
+                // Vinyl
+                if let Ok(engine) = &self.engine {
+                    let (lim_db, pos) = (engine.phono_limiter(), engine.phono_position());
+                    let bank = &self.banks[PresetKind::Phono.index()];
+                    let factory: Vec<String> = bank.factory.iter().map(|p| p.name.clone()).collect();
+                    let user: Vec<String> = bank.user.iter().map(|p| p.name.clone()).collect();
+                    let changed = bank.current.as_ref().is_some_and(|c| self.preset_changed(PresetKind::Phono, c));
+                    let current = match &bank.current {
+                        Some(c) if changed => tf!("{} (geändert)", "{} (changed)", i18n::name(c)),
+                        Some(c) => i18n::name(c),
+                        None => t("(eigene Einstellung)", "(own setting)").to_string(),
+                    };
+                    let (cart, stylus) = (engine.phono_cartridge().name.clone(), engine.phono_stylus().name.clone());
+                    let view = StageView {
+                        on: !engine.phono_bypass(),
+                        enabled: !blind,
+                        preset: current,
+                        factory: &factory,
+                        user: &user,
+                        knobs: [
+                            KnobView { label: t("Position", "Position"), value: pos, min: 0.0, max: 1.0, default: 0.5, unit: "", decimals: 2, tip: t("Plattenposition: 0 = äußerste Rille, 1 = innerste. Der Tonarm folgt.", "Record position: 0 = outermost groove, 1 = innermost. The tonearm follows.") },
+                            KnobView { label: t("Mastering", "Mastering"), value: lim_db, min: -12.0, max: 0.0, default: -3.0, unit: " dB", decimals: 1, tip: t("Schwelle des Mastering-Limiters der Platte (dBFS)", "Threshold of the record's mastering limiter (dBFS)") },
+                        ],
+                        kind: Kind::Vinyl { spinning: playing && !engine.phono_bypass(), position: pos, lines: [cart, stylus] },
+                        editing: self.show_side && self.route == Route::Phono,
+                        time,
+                    };
+                    let out = strips::stage(&mut slot(ui, player::strips::WIDE), height, &view);
+                    if out.toggled && !blind {
+                        engine.set_phono_bypass(!engine.phono_bypass());
+                    }
+                    if let Some(v) = out.knobs[0] {
+                        engine.set_phono_position(v);
+                    }
+                    if let Some(v) = out.knobs[1] {
+                        engine.set_phono_limiter(v);
+                    }
+                    if out.edit {
+                        edit = Some(Route::Phono);
+                    }
+                    if let Some(name) = out.preset {
+                        self.load_preset(PresetKind::Phono, &name);
+                    }
+                }
+                // Röhre
+                if let Ok(engine) = &self.engine {
+                    let default = engine.catalog().section(Slot::Preamp, &self.preamp).map_or(0.0, |p| p.default_drive_db) as f32;
+                    let (drive, stage) = (engine.tube_drive_db() - default, engine.tube_stage_db());
+                    let bank = &self.banks[PresetKind::Tube.index()];
+                    let factory: Vec<String> = bank.factory.iter().map(|p| p.name.clone()).collect();
+                    let user: Vec<String> = bank.user.iter().map(|p| p.name.clone()).collect();
+                    let changed = bank.current.as_ref().is_some_and(|c| self.preset_changed(PresetKind::Tube, c));
+                    let current = match &bank.current {
+                        Some(c) if changed => tf!("{} (geändert)", "{} (changed)", i18n::name(c)),
+                        Some(c) => i18n::name(c),
+                        None => t("(eigene Einstellung)", "(own setting)").to_string(),
+                    };
+                    // Klirrfaktor wie in den Grafiken: für den Spitzenpegel des Messfensters, sonst Testton mit −12 dBFS
+                    let level = match self.meter.level_db() {
+                        Some(avg) => avg.clamp(-60.0, 0.0).round(),
+                        None => -12.0,
+                    };
+                    let key = format!("strip|{level}|{}|{}|{}|{}", engine.tube_drive_db(), engine.tube_stage_db(), self.preamp, self.output);
+                    if self.strip_harmonics.as_ref().is_none_or(|(k, _, _)| *k != key) {
+                        let (h, thd) = engine.harmonics(level);
+                        self.strip_harmonics = Some((key, h, thd));
+                    }
+                    let (harm, thd) = self.strip_harmonics.as_ref().map_or(([0.0; 8], None), |(_, h, d)| (*h, Some(*d)));
+                    let short = |s: &str| s.split([' ', ',']).next().unwrap_or("").to_string();
+                    let glow = ((self.out_meter.levels()[0].max(self.out_meter.levels()[1]) + 50.0) / 50.0).clamp(0.15, 1.0);
+                    let view = StageView {
+                        on: !engine.tube_bypass(),
+                        enabled: !blind,
+                        preset: current,
+                        factory: &factory,
+                        user: &user,
+                        knobs: [
+                            KnobView { label: t("Vorstufe", "Preamp"), value: drive, min: -30.0, max: 30.0, default: 0.0, unit: " dB", decimals: 1, tip: t("Eingangspegel der Vorstufe relativ zum Standard. Mehr Pegel, mehr Sättigung. Doppelklick: 0 dB", "Input level of the preamp relative to the default. More level, more saturation. Double-click: 0 dB") },
+                            KnobView { label: t("Endstufe", "Amp"), value: stage, min: -30.0, max: 30.0, default: 0.0, unit: " dB", decimals: 1, tip: t("Ansteuerung der Endstufe: mehr Pegel, mehr Sättigung. Doppelklick: 0 dB", "Drive of the output stage: more level, more saturation. Double-click: 0 dB") },
+                        ],
+                        kind: Kind::Tube { names: [short(&self.preamp), short(&self.output)], glow, thd: thd.map(|d| d), harmonics: harm },
+                        editing: self.show_side && self.route == Route::Tube,
+                        time,
+                    };
+                    let out = strips::stage(&mut slot(ui, player::strips::WIDE), height, &view);
+                    if out.toggled && !blind {
+                        engine.set_tube_bypass(!engine.tube_bypass());
+                    }
+                    if let Some(v) = out.knobs[0] {
+                        engine.set_tube_drive_db(v + default);
+                    }
+                    if let Some(v) = out.knobs[1] {
+                        engine.set_tube_stage_db(v);
+                    }
+                    if out.edit {
+                        edit = Some(Route::Tube);
+                    }
+                    if let Some(name) = out.preset {
+                        self.load_preset(PresetKind::Tube, &name);
+                    }
+                }
+                // Lautstärke (wie bisher)
+                self.volume_strip(&mut slot(ui, player::strips::NARROW));
+                // Limiter hinter der Lautstärke
+                if let Ok(engine) = &self.engine {
+                    let on = engine.out_limiter();
+                    let levels = self.out_meter.levels();
+                    let view = strips::LimiterView {
+                        on,
+                        reduction: self.limiter_gr,
+                        levels,
+                        overs: self.limiter_over_at.is_some_and(|t| t.elapsed().as_secs_f32() < 1.5),
+                        ceiling: engine.limiter_ceiling(),
+                        release: engine.limiter_release(),
+                    };
+                    let out = strips::limiter(&mut slot(ui, player::strips::NARROW), height, &view);
+                    if out.toggled {
+                        engine.set_out_limiter(!on);
+                    }
+                    if let Some(c) = out.ceiling {
+                        engine.set_limiter_ceiling((c * 10.0).round() / 10.0);
+                    }
+                    if let Some(r) = out.release {
+                        engine.set_limiter_release(r.round());
+                    }
+                }
+            }
+        });
+        if let Some(route) = edit {
+            // Gleicher Reiter schon offen: noch einmal klappt das Klang-Panel ein
+            if self.show_side && self.route == route && self.tab == Tab::Sound {
+                self.show_side = false;
+            } else {
+                self.show_side = true;
+                self.route = route;
+                self.tab = Tab::Sound;
+            }
+        }
+        match transport_act {
+            Some(TransportAct::Prev) => self.prev(),
+            Some(TransportAct::PlayPause) => self.play_pause(),
+            Some(TransportAct::Next) => self.next(),
+            Some(TransportAct::Repeat) => self.repeat = self.repeat.next(),
+            Some(TransportAct::Shuffle) => self.shuffle = !self.shuffle,
+            Some(TransportAct::Bypass) => self.toggle_all_bypass(),
+            None => {}
+        }
     }
 
     /// Lautstärke, Mute und Balance mit Stereo-Pegel.
@@ -1541,7 +1846,7 @@ impl App {
             use browse_ui::Action;
             let mut action = None;
             ui.horizontal(|ui| {
-                ui.strong(t("Warteschlange", "Queue"));
+                player::theme::bold(ui, t("Warteschlange", "Queue"));
                 if ui.small_button(t("Playlist öffnen …", "Open playlist …")).clicked() {
                     action = Some(Action::Open);
                 }
@@ -1559,15 +1864,15 @@ impl App {
             let mut start = None;
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 egui::Grid::new("tracks").striped(true).min_col_width(24.0).show(ui, |ui| {
-                    ui.strong(t("Nr.", "No."));
-                    ui.strong(t("Titel", "Title"));
+                    player::theme::bold(ui, t("Nr.", "No."));
+                    player::theme::bold(ui, t("Titel", "Title"));
                     if mid {
-                        ui.strong(t("Interpret", "Artist"));
+                        player::theme::bold(ui, t("Interpret", "Artist"));
                     }
                     if wide {
-                        ui.strong("Album");
+                        player::theme::bold(ui, "Album");
                     }
-                    ui.strong(t("Dauer", "Length"));
+                    player::theme::bold(ui, t("Dauer", "Length"));
                     ui.end_row();
                     for (i, track) in self.tracks.iter().enumerate() {
                         let broken = self.failed.contains(&i);
@@ -2655,6 +2960,11 @@ impl eframe::App for App {
             let playing = self.current.is_some() && !engine.is_paused();
             let out = engine.take_out_peaks();
             self.out_meter.limiting = if playing && engine.out_limiter() { engine.limiter_peek(1000) } else { None };
+            let gr = if playing && engine.out_limiter() { engine.limiter_peek(120).unwrap_or(0.0) } else { 0.0 };
+            self.limiter_gr = if gr > self.limiter_gr { gr } else { (self.limiter_gr - 12.0 * dt as f32).max(gr) };
+            if gr > 0.0 {
+                self.limiter_over_at = Some(std::time::Instant::now());
+            }
             self.out_meter.update(if playing { out } else { (0.0, 0.0) }, dt as f32);
         }
         // Meldungen des Decoder-Threads wecken die Oberfläche nicht von selbst; Positionsanzeige und
@@ -2680,7 +2990,7 @@ impl eframe::App for App {
         let delay = if self.show_help { 0.5 } else { 1.0e9 };
         ui.ctx().global_style_mut(|st| st.interaction.tooltip_delay = delay);
         let mut images = std::mem::take(&mut self.header_images);
-        if let Some(lang) = player::header::header(ui, &mut images, STAGE_BUTTONS_WIDTH, |ui| self.stage_buttons(ui)) {
+        if let Some(lang) = player::header::header(ui, &mut images, if self.use_strips(ui.ctx()) { HEADER_SLIM_WIDTH } else { STAGE_BUTTONS_WIDTH }, |ui| self.stage_buttons(ui)) {
             i18n::set(lang);
         }
         self.header_images = images;
@@ -2713,6 +3023,30 @@ fn abx_apply(engine: &Engine, scope: AbxScope, off: bool) {
     if scope != AbxScope::Phono {
         engine.set_tube_bypass(off);
     }
+}
+
+/// Beschriftung vor dem Gesamt-Preset.
+fn total_label(ui: &mut egui::Ui) {
+    ui.label(t("Gesamt-Preset", "Overall preset")).on_hover_text(t("Eine Kombination aus Platte und Röhre. Die Einzelpresets stehen im Reiter Klang der jeweiligen Strecke.", "A combination of record and tube. The individual presets are in the Sound tab of each chain."));
+}
+
+/// Wählt den nächsten Titel aus den abspielbaren Indizes `playable` (aufsteigend): mit `shuffle` zufällig (nicht der
+/// gleiche, wenn es noch einen anderen gibt), sonst der folgende; am Ende `wrap` = von vorn.
+fn pick_next(playable: &[usize], from: usize, shuffle: bool, wrap: bool, rng: &mut u64) -> Option<usize> {
+    if playable.is_empty() {
+        return None;
+    }
+    if shuffle {
+        let others: Vec<usize> = playable.iter().copied().filter(|i| *i != from).collect();
+        if others.is_empty() {
+            return wrap.then_some(from).filter(|i| playable.contains(i));
+        }
+        *rng ^= *rng << 13;
+        *rng ^= *rng >> 7;
+        *rng ^= *rng << 17;
+        return Some(others[(*rng % others.len() as u64) as usize]);
+    }
+    playable.iter().copied().find(|i| *i > from).or_else(|| wrap.then(|| playable[0]))
 }
 
 fn abx_seed() -> u64 {
@@ -2831,6 +3165,29 @@ mod tests {
     }
 
     /// Die Schalter stehen bei breitem Fenster in der Titelzeile, sonst darunter; die Kopfzeile wächst nicht.
+    #[test]
+    fn next_track_follows_the_queue_and_wraps_only_when_asked() {
+        let mut rng = 12345u64;
+        let playable = [0usize, 1, 3, 4];
+        assert_eq!(pick_next(&playable, 1, false, false, &mut rng), Some(3), "defekte Titel werden übersprungen");
+        assert_eq!(pick_next(&playable, 4, false, false, &mut rng), None, "Ende der Liste");
+        assert_eq!(pick_next(&playable, 4, false, true, &mut rng), Some(0), "Alle wiederholen: von vorn");
+        assert_eq!(pick_next(&[], 0, false, true, &mut rng), None);
+    }
+
+    #[test]
+    fn shuffle_never_repeats_the_same_track_while_others_exist() {
+        let mut rng = 987654321u64;
+        let playable = [0usize, 1, 2, 3];
+        for _ in 0..200 {
+            let n = pick_next(&playable, 2, true, false, &mut rng).unwrap();
+            assert!(n != 2 && playable.contains(&n));
+        }
+        // Ein einziger Titel: nur mit Wiederholen noch einmal
+        assert_eq!(pick_next(&[5], 5, true, false, &mut rng), None);
+        assert_eq!(pick_next(&[5], 5, true, true, &mut rng), Some(5));
+    }
+
     #[test]
     fn stage_buttons_share_the_title_row_when_there_is_room() {
         let height = |width: f32| {

@@ -498,7 +498,7 @@ fn heading(ui: &mut egui::Ui, title: &str, extra: impl FnOnce(&mut egui::Ui)) ->
     let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
     ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.set_min_size(size);
-        ui.strong(title);
+        player::theme::bold(ui, title);
         extra(ui);
     });
     ui.separator();
@@ -762,6 +762,15 @@ impl App {
     /// Umschalter zwischen den Quellen, bei der Bibliothek mit ihrer Verwaltung.
     fn source_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
+            // Die ganze Zeile in etwas größerer Schrift, davor „Quelle“ fett
+            let size = 15.5;
+            for style in [egui::TextStyle::Body, egui::TextStyle::Button, egui::TextStyle::Small] {
+                if let Some(f) = ui.style_mut().text_styles.get_mut(&style) {
+                    f.size = size;
+                }
+            }
+            player::theme::bold_sized(ui, t("Quelle", "Source"), size + 1.0);
+            ui.add_space(4.0);
             ui.selectable_value(&mut self.source, SourceKind::Files, t("Dateien", "Files"));
             ui.selectable_value(&mut self.source, SourceKind::Cd, "CD");
             ui.selectable_value(&mut self.source, SourceKind::Library, t("Bibliothek", "Library"));
