@@ -176,6 +176,8 @@ pub struct TransportView {
     /// Bypass und Blindtest: gesperrt.
     pub locked: bool,
     pub cpu: Option<f32>,
+    /// Kurzangabe zu Quelle und Qualität („Library · FLAC · 912 kbps“) und ausführlich für den Tooltip.
+    pub info: Option<(String, String, Option<u8>)>,
     pub blind: bool,
     /// Zeit in Sekunden (für den Lauftext).
     pub time: f64,
@@ -246,12 +248,12 @@ pub fn transport(ui: &mut Ui, height: f32, v: &TransportView) -> Option<Transpor
     ));
 
     // Titel und Zeit
-    let display = Rect::from_min_size(at(10.0, 136.0), vec2(WIDE - 20.0, 50.0));
+    let display = Rect::from_min_size(at(10.0, 136.0), vec2(WIDE - 20.0, 62.0));
     lcd(&painter, display);
     let name = match (&v.title, v.blind) {
         (_, true) => t("Blindtest läuft", "Blind test running").to_string(),
         (Some(title), _) => match &v.artist {
-            Some(a) => format!("{title} – {a}"),
+            Some(a) => format!("{a} – {title}"),
             None => title.clone(),
         },
         (None, _) => t("Kein Titel läuft", "Nothing playing").to_string(),
@@ -274,8 +276,27 @@ pub fn transport(ui: &mut Ui, height: f32, v: &TransportView) -> Option<Transpor
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
     }
     let time = format!("{} / {}", mmss(v.position), if v.duration > 0.0 { mmss(v.duration) } else { "--:--".into() });
-    painter.text(display.center_top() + vec2(0.0, 28.0), Align2::CENTER_CENTER, time, FontId::monospace(14.0), TEAL);
-    let track = Rect::from_min_size(display.left_bottom() + vec2(6.0, -9.0), vec2(display.width() - 12.0, 3.0));
+    painter.text(display.center_top() + vec2(0.0, 43.0), Align2::CENTER_CENTER, time, FontId::monospace(14.0), TEAL);
+    if let Some((short, long, channels)) = v.info.as_ref().filter(|_| !v.blind) {
+        // Kurzangabe, am Ende das Kanalsymbol (gemalt, kein Text): ein Kreis = Mono, zwei überlappende = Stereo
+        let galley = painter.layout_no_wrap(short.clone(), FontId::proportional(9.5), TEXT_SOFT);
+        let sym_w = match channels { Some(1) => 6.3, Some(_) => 10.5, None => 0.0 };
+        let total = galley.size().x + if sym_w > 0.0 { 5.0 + sym_w } else { 0.0 };
+        let left = display.center().x - total / 2.0;
+        let cy = display.top() + 27.0;
+        let clip = painter.with_clip_rect(display.shrink2(vec2(2.0, 0.0)));
+        clip.galley(pos2(left, cy - galley.size().y / 2.0), galley.clone(), TEXT_SOFT);
+        if let Some(n) = channels {
+            let x = left + galley.size().x + 5.0;
+            let stroke = Stroke::new(1.0, TEXT_SOFT);
+            clip.circle_stroke(pos2(x + 2.8, cy), 2.8, stroke);
+            if *n != 1 {
+                clip.circle_stroke(pos2(x + 7.7, cy), 2.8, stroke);
+            }
+        }
+        ui.interact(display, id.with("info"), Sense::hover()).on_hover_text(long);
+    }
+    let track = Rect::from_min_size(display.left_bottom() + vec2(6.0, -8.0), vec2(display.width() - 12.0, 3.0));
     painter.rect_filled(track, 1.5, Color32::from_rgb(0xC7, 0xE2, 0xD8));
     if v.duration > 0.0 {
         let w = track.width() * (v.position / v.duration).clamp(0.0, 1.0) as f32;

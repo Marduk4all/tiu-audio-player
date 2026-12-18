@@ -10,7 +10,7 @@ Es sind **Annäherungen an Bauarten**, keine Nachbildungen bestimmter Geräte. D
 
 | Preset | Vorstufe, Endstufe, Lautsprecher | Besonderheiten (Streuung / Alter / Brummen) |
 |---|---|---|
-| Start-Preset (Willkommen!) | ECC83 zwei Stufen, EL34 Gegentakt, Regalbox 8 Ω | Mix 80 %, Vorstufe +4 dB über Standard |
+| Start-Preset (Willkommen!) | ECC83 zwei Stufen, EL34 Gegentakt, Regalbox 8 Ω | Mix 80 %, Vorstufe auf Standard (0 dB) |
 | Eintakt-Hi-Fi (Klasse A) | ECC82, EL34 Eintakt, Breitbänder 8 Ω | 40 % / 20 % / −76 dBFS |
 | Gegentakt-Hi-Fi (Williamson-Art) | ECC83 zwei Stufen, EL34 Gegentakt (Übertrager), Zweiwege-Standbox 4 Ω | 30 % / 10 % / −84 dBFS |
 | Gegentakt Klasse AB (Hi-Fi der 1960er) | ECC83 zwei Stufen, EL34 Klasse AB, Zweiwege-Standbox 4 Ω | 10 dB Gegenkopplung, Röhrengleichrichter (Einbruch bei Lautstärke) |

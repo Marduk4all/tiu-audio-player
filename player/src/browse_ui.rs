@@ -1356,7 +1356,7 @@ mod tests {
             return;
         }
         let mut t = track("subsonic/1.mp3");
-        t.remote = Some(player::library::Remote { id: "1".into(), suffix: "mp3".into() });
+        t.remote = Some(player::library::Remote { id: "1".into(), suffix: "mp3".into(), bitrate: None, channels: None });
         app.tracks = vec![t];
         app.start_track(0);
         assert!(app.failed.contains(&0) && !app.status.is_empty());
@@ -1374,7 +1374,7 @@ mod tests {
         app.server.use_login(login, Some(dir.clone()));
         let remote = |id: &str| {
             let mut t = track(&format!("subsonic/{id}.mp3"));
-            t.remote = Some(player::library::Remote { id: id.into(), suffix: "mp3".into() });
+            t.remote = Some(player::library::Remote { id: id.into(), suffix: "mp3".into(), bitrate: None, channels: None });
             t
         };
         app.tracks = vec![remote("1"), remote("2")];

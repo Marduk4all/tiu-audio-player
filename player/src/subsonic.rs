@@ -275,7 +275,7 @@ fn song_to_track(song: &Value) -> Option<Track> {
         track: number(song, "track"),
         genre: text(song, "genre"),
         duration_s: song.get("duration").and_then(Value::as_f64),
-        remote: Some(Remote { id, suffix }),
+        remote: Some(Remote { id, suffix, bitrate: song.get("bitRate").and_then(Value::as_u64).map(|b| b as u32).filter(|b| *b > 0), channels: song.get("channelCount").and_then(Value::as_u64).map(|c| c as u8).filter(|c| *c > 0) }),
     })
 }
 
@@ -620,7 +620,7 @@ mod tests {
         let tracks = source.tracks(Some("Miles Davis"), Some("Kind of Blue"), &go);
         let titles: Vec<_> = tracks.iter().map(|t| t.display_title().to_string()).collect();
         assert_eq!(titles, ["So What", "Freddie Freeloader"]);
-        assert_eq!(tracks[1].remote, Some(Remote { id: "702".into(), suffix: "flac".into() }));
+        assert_eq!(tracks[1].remote, Some(Remote { id: "702".into(), suffix: "flac".into(), bitrate: None, channels: None }));
         assert_eq!((tracks[1].track, tracks[1].disc, tracks[1].duration_s), (Some(2), Some(1), Some(589.0)));
         assert!(tracks[0].path.starts_with("subsonic"));
         // Zweiter Aufruf kommt aus dem Speicher: keine weitere Anfrage nach Künstlern und Alben
@@ -669,14 +669,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("tiu-sub-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let cache = Cache::new(dir.clone(), c.login());
-        let remote = Remote { id: "701".into(), suffix: "flac".into() };
+        let remote = Remote { id: "701".into(), suffix: "flac".into(), bitrate: None, channels: None };
         assert!(cache.ready(&remote).is_none());
         let path = cache.fetch(c.clone(), remote.clone()).recv().unwrap().unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"fLaC-daten");
         assert_eq!(cache.ready(&remote), Some(path));
         assert!(seen.lock().unwrap().iter().any(|r| r.contains("/rest/download") && r.contains("id=701")));
         // Ein Titel, den der Server nicht liefert: Fehler, keine Datei, kein Rest
-        let bad = Remote { id: "999".into(), suffix: "mp3".into() };
+        let bad = Remote { id: "999".into(), suffix: "mp3".into(), bitrate: None, channels: None };
         assert!(cache.fetch(c, bad.clone()).recv().unwrap().is_err());
         assert!(cache.ready(&bad).is_none());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);

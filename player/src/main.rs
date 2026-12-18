@@ -131,6 +131,10 @@ struct App {
     /// Oberkante der Warteschlangen-Zeile (letztes Bild) und gewünschte Höhe nach Doppelklick auf den Trenner.
     queue_top: f32,
     queue_reset: Option<f32>,
+    /// Letzte Messung der Prozess-CPU (Zeitpunkt, Rechenzeit) und der geglättete Wert in Prozent eines Kerns.
+    /// Quelle und Qualität des laufenden Titels, gemerkt je Titel: (Pfad, Kurzangabe, ausführlich).
+    track_info: Option<(std::path::PathBuf, Option<(String, String, Option<u8>)>)>,
+    proc_cpu: (std::time::Instant, f64, Option<f32>),
     /// Breitenanteile der Spalten (drei bzw. vier Spalten), per Ziehen einstellbar und gemerkt.
     col_weights3: [f32; 3],
     col_weights4: [f32; 4],
@@ -342,6 +346,8 @@ impl App {
             rng: abx_seed() | 1,
             queue_top: f32::NAN,
             queue_reset: None,
+            track_info: None,
+            proc_cpu: (std::time::Instant::now(), process_cpu_seconds().unwrap_or(0.0), None),
             col_weights3: browse_ui::equal_weights(),
             col_weights4: browse_ui::equal_weights(),
             show_help: true,
@@ -354,9 +360,9 @@ impl App {
             Ok(engine) => {
                 // Startwerte der Feinheiten übernehmen: Bauteilstreuung 50 %, Brummen und Rauschen -80 dBFS.
                 engine.set_interference(app.hum_db, app.noise_db, app.mains_hz);
-                // Vorstufe 4 dB über ihrem Standardpegel, Lautsprecher-Mix 80 %, Dynamik an (Modellstandard).
+                // Vorstufe auf ihrem Standardpegel, Lautsprecher-Mix 80 %, Dynamik an (Modellstandard).
                 let default = engine.catalog().section(Slot::Preamp, &app.preamp).map_or(0.0, |p| p.default_drive_db);
-                engine.set_tube_drive_db(default as f32 + 4.0);
+                engine.set_tube_drive_db(default as f32);
                 engine.set_speaker_mix(0.8);
                 app.pending_circuit = true;
                 // Beim ersten Start sind Vinyl Stage und Tube Stage an, und alle drei Presets stehen auf „Willkommen!“
@@ -1171,23 +1177,21 @@ impl App {
             self.show_help = !self.show_help;
         }
         if let Some(engine) = self.engine.as_ref().ok().filter(|_| !strips) {
-            let (text, load) = match engine.cpu_load_percent() {
+            let (text, load) = match self.proc_cpu.2.or_else(|| engine.cpu_load_percent()) {
                 Some(p) => (format!("CPU {:.0} %", p), p),
                 None => ("CPU – %".to_string(), 0.0),
             };
             let color = if load >= 80.0 { player::theme::ERROR } else if load >= 50.0 { player::theme::WARN } else { ui.visuals().weak_text_color() };
             ui.add_sized([70.0, 24.0], egui::Label::new(egui::RichText::new(text).color(color).monospace()))
                 .on_hover_text(
-                    t("Rechenlast des Röhrenklangs\n\
-                     Gemessen wird, wie viel Zeit das Röhrenmodell braucht, um die Musik zu berechnen, im Verhältnis zur Dauer der Musik. Bezogen auf einen einzelnen Prozessorkern: 33 % heißt, ein Drittel der verfügbaren Zeit ist belegt.\n\
-                     Wichtig ist nur: Über 100 % kommt die Berechnung nicht mehr hinterher, dann knackt oder stockt der Ton. Bis etwa 80 % ist alles sicher (grau, ab 50 % orange, ab 80 % rot).\n\
-                     Die Aktivitätsanzeige des Computers nennt andere Zahlen: Sie zeigt den ganzen Player samt Oberfläche, und die Gesamtauslastung ist ein Mittel über alle Kerne.\n\
-                     Mehr Last verursachen: Gegentakt-Endstufe, starke Gegenkopplung, zwei Vorstufen und das 8-fache Oversampling (Optionen, Rechengenauigkeit). „CPU – %“: gerade keine Wiedergabe.",
-                     "Computing load of the tube sound\n\
-                     This measures how much time the tube model needs to compute the music, relative to the length of the music. Relative to a single processor core: 33 % means a third of the available time is used.\n\
-                     All that matters: above 100 % the computation can no longer keep up and the sound crackles or stutters. Up to about 80 % everything is safe (grey, orange from 50 %, red from 80 %).\n\
-                     The computer's activity monitor shows other numbers: it shows the whole player including its window, and the total load is an average over all cores.\n\
-                     More load comes from: push-pull output stage, strong feedback, two preamp stages and 8× oversampling (Options, Calculation accuracy). “CPU – %”: nothing playing right now.")
+                    t("Rechenlast des Players\n\
+                     Gemessen wird die Rechenzeit des ganzen Programms (Klang, Dekodieren und Oberfläche), wie in der Aktivitätsanzeige: 100 % ist ein voller Prozessorkern.\n\
+                     Für den Klang gilt: Kommt die Berechnung nicht mehr hinterher, knackt oder stockt der Ton. Bis etwa 80 % ist alles sicher (grau, ab 50 % orange, ab 80 % rot).\n\
+                     Mehr Last verursachen: Gegentakt-Endstufe, starke Gegenkopplung, zwei Vorstufen und das 8-fache Oversampling (Optionen, Rechengenauigkeit). „CPU – %“: noch keine Messung.",
+                    "Load of the player\n\
+                     This is the processing time of the whole program (sound, decoding and window), as in the activity monitor: 100 % is one full processor core.\n\
+                     For the sound: if the computation cannot keep up, it crackles or stutters. Up to about 80 % everything is safe (grey, orange from 50 %, red from 80 %).\n\
+                     More load comes from: push-pull output stage, strong feedback, two preamp stages and 8× oversampling (Options, Calculation accuracy). “CPU – %”: no measurement yet.")
                 );
             // Warnlampe des Ausgangs-Limiters: leuchtet rot, solange er eingreift (und 1,5 s danach).
             // Unsichtbar, solange er nicht arbeitet (der Platz bleibt frei, damit nichts springt).
@@ -1663,7 +1667,15 @@ impl App {
                 {
                     let Ok(engine) = &self.engine else { return };
                     let track = self.current.and_then(|i| self.tracks.get(i));
+                    let info = track.and_then(|t| {
+                        if self.track_info.as_ref().is_none_or(|(p, _)| *p != t.path) {
+                            let roots = &self.library.index.roots;
+                            self.track_info = Some((t.path.clone(), track_quality(t, roots)));
+                        }
+                        self.track_info.as_ref().and_then(|(_, i)| i.clone())
+                    });
                     let view = TransportView {
+                        info,
                         title: track.map(|t| t.display_title().to_string()),
                         artist: track.and_then(|t| t.artist.clone()),
                         position: self.drag.unwrap_or_else(|| self.position()),
@@ -1674,7 +1686,7 @@ impl App {
                         shuffle: self.shuffle,
                         all_bypassed: engine.phono_bypass() && engine.tube_bypass(),
                         locked: blind,
-                        cpu: engine.cpu_load_percent(),
+                        cpu: self.proc_cpu.2.or_else(|| engine.cpu_load_percent()),
                         blind,
                         time,
                     };
@@ -2972,10 +2984,18 @@ impl eframe::App for App {
         // Spielt etwas, genügt mit sichtbaren Grafiken etwa 30 Bilder pro Sekunde, ohne sie 20; in der Pause oder ohne
         // Titel reichen 5 (Eingaben wecken die Oberfläche ohnehin sofort). Das spart Rechenzeit der Oberfläche.
         let playing = self.current.is_some() && self.engine.as_ref().is_ok_and(|e| !e.is_paused());
+        // Prozess-CPU alle halbe Sekunde messen (wie die Aktivitätsanzeige: 100 % = ein Kern), leicht geglättet
+        if self.proc_cpu.0.elapsed().as_secs_f64() >= 0.5 {
+            if let Some(cpu) = process_cpu_seconds() {
+                let dt = self.proc_cpu.0.elapsed().as_secs_f64();
+                let now = ((cpu - self.proc_cpu.1) / dt * 100.0) as f32;
+                self.proc_cpu = (std::time::Instant::now(), cpu, Some(self.proc_cpu.2.map_or(now, |o| o + (now - o) * 0.5)));
+            }
+        }
         let wait = match (playing, self.show_graphs) {
-            (true, true) => 33,
-            (true, false) => 50,
-            (false, _) => 200,
+            (true, true) => 40,
+            (true, false) => 60,
+            (false, _) => 500,
         };
         ctx.request_repaint_after(Duration::from_millis(wait));
     }
@@ -3032,6 +3052,80 @@ fn total_label(ui: &mut egui::Ui) {
 
 /// Wählt den nächsten Titel aus den abspielbaren Indizes `playable` (aufsteigend): mit `shuffle` zufällig (nicht der
 /// gleiche, wenn es noch einen anderen gibt), sonst der folgende; am Ende `wrap` = von vorn.
+/// Quelle und Qualität eines Titels: Kurzangabe („Library · FLAC · 912 kbps“) und eine ausführliche für den Tooltip.
+fn track_quality(track: &player::library::Track, roots: &[std::path::PathBuf]) -> Option<(String, String, Option<u8>)> {
+    use lofty::prelude::*;
+    let source = if track.remote.as_ref().is_some_and(|r| r.id.starts_with("cd:")) || player::cd_sys::on_cd(&track.path) {
+        "CD"
+    } else if track.remote.is_some() {
+        "Server"
+    } else if roots.iter().any(|r| track.path.starts_with(r)) {
+        t("Bibliothek", "Library")
+    } else {
+        t("Datei", "File")
+    };
+    let ext = |p: &std::path::Path| p.extension().map(|e| e.to_string_lossy().to_uppercase());
+    let mut format = track.remote.as_ref().map(|r| r.suffix.to_uppercase()).or_else(|| ext(&track.path)).unwrap_or_default();
+    let mut channels = if source == "CD" { Some(2u8) } else { track.remote.as_ref().and_then(|r| r.channels) };
+    let (mut bitrate, mut detail) = (track.remote.as_ref().and_then(|r| r.bitrate), Vec::new());
+    if track.remote.is_none() {
+        if let Ok(tagged) = lofty::read_from_path(&track.path) {
+            let p = tagged.properties();
+            bitrate = p.audio_bitrate().filter(|b| *b > 0).or_else(|| {
+                // Ohne Angabe im Dateikopf: Dateigröße durch Laufzeit
+                let size = std::fs::metadata(&track.path).ok()?.len() as f64;
+                let secs = track.duration_s.filter(|d| *d > 0.0)?;
+                Some((size * 8.0 / secs / 1000.0).round() as u32)
+            });
+            if let Some(r) = p.sample_rate() {
+                detail.push(format!("{:.1} kHz", r as f64 / 1000.0));
+            }
+            if let Some(b) = p.bit_depth() {
+                detail.push(format!("{b} bit"));
+            }
+            if let Some(c) = p.channels() {
+                channels = Some(c);
+                detail.push(if c == 2 { "Stereo".to_string() } else { format!("{c} ch") });
+            }
+        }
+    }
+    if format == "AIFF" || format == "AIF" {
+        format = "AIFF".into();
+    }
+    let mut short = vec![source.to_string()];
+    if !format.is_empty() {
+        short.push(format.clone());
+    }
+    if let Some(b) = bitrate {
+        short.push(format!("{b} kbps"));
+    }
+    let mut long = vec![tf!("Quelle: {}", "Source: {}", source), tf!("Format: {}", "Format: {}", if format.is_empty() { "?".into() } else { format })];
+    if let Some(b) = bitrate {
+        long.push(tf!("Datenrate: {} kbps", "Bit rate: {} kbps", b));
+    }
+    if !detail.is_empty() {
+        long.push(detail.join(", "));
+    }
+    Some((short.join(" · "), long.join("\n"), channels))
+}
+
+/// Rechenzeit des ganzen Prozesses (Benutzer + System) in Sekunden; `None`, wo sie nicht gelesen werden kann.
+#[cfg(unix)]
+fn process_cpu_seconds() -> Option<f64> {
+    let mut u = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: getrusage füllt die übergebene Struktur vollständig, wenn es 0 liefert.
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, u.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    let u = unsafe { u.assume_init() };
+    let tv = |t: libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 * 1e-6;
+    Some(tv(u.ru_utime) + tv(u.ru_stime))
+}
+#[cfg(not(unix))]
+fn process_cpu_seconds() -> Option<f64> {
+    None
+}
+
 fn pick_next(playable: &[usize], from: usize, shuffle: bool, wrap: bool, rng: &mut u64) -> Option<usize> {
     if playable.is_empty() {
         return None;

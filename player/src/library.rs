@@ -10,6 +10,10 @@ use lofty::prelude::*;
 pub struct Remote {
     pub id: String,
     pub suffix: String,
+    /// Datenrate in kbit/s, wenn der Server sie nennt.
+    pub bitrate: Option<u32>,
+    /// Anzahl der Kanäle, wenn der Server sie nennt.
+    pub channels: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

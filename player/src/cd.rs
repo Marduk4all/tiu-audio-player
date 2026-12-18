@@ -49,7 +49,7 @@ pub fn remote_for_file(file: &Path) -> Option<Remote> {
     let number: u32 = name.chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok()?;
     let start = *toc.starts.get(number.checked_sub(1)? as usize)?;
     let end = toc.starts.get(number as usize).copied().unwrap_or(toc.leadout);
-    Some(Remote { id: remote_id(&device, start, end.saturating_sub(start), toc.leadout, number), suffix: "wav".into() })
+    Some(Remote { id: remote_id(&device, start, end.saturating_sub(start), toc.leadout, number), suffix: "wav".into(), bitrate: None, channels: None })
 }
 
 /// Baut aus den Rohdaten des Systems eine CD mit Titeln.
@@ -66,7 +66,7 @@ pub fn build_disc(raw: &cd_sys::RawDisc) -> Option<Disc> {
             // Der Titel wird erst in den Zwischenordner gelesen: direkt von der CD zu spielen ruckelt, weil das
             // Laufwerk beim Abspielen nicht gleichmäßig genug liefert.
             let path = raw.files.get(i).cloned().unwrap_or_else(|| PathBuf::from(format!("cd://{}/{number}", raw.device)));
-            let remote = Some(Remote { id: remote_id(&raw.device, start, frames, toc.leadout, number), suffix: "wav".into() });
+            let remote = Some(Remote { id: remote_id(&raw.device, start, frames, toc.leadout, number), suffix: "wav".into(), bitrate: None, channels: None });
             Track {
                 file_name: format!("{number:02} {title}"),
                 path,

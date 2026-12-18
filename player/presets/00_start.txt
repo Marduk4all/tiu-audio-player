@@ -1,5 +1,5 @@
 name = Start-Preset (Willkommen!)
-description = Die Einstellung beim ersten Start des Players: ECC83 mit zwei Stufen, EL34 im Gegentakt mit Übertrager (6 dB Gegenkopplung), kleine Regalbox. Vorstufenpegel +4 dB über dem Standard, Lautsprecher-Mix 80 %, Bauteilstreuung 50 %, Brummen und Rauschen bei −80 dBFS, alle Feinheiten an (außer der Aufwärmphase). Der Ausgangspunkt, an dem sich alles bisher Gebaute prüfen ließ; die +4 dB sind ein Schätzwert.
+description = Die Einstellung beim ersten Start des Players: ECC83 mit zwei Stufen, EL34 im Gegentakt mit Übertrager (6 dB Gegenkopplung), kleine Regalbox. Vorstufenpegel auf dem Standard, Lautsprecher-Mix 80 %, Bauteilstreuung 50 %, Brummen und Rauschen bei −80 dBFS, alle Feinheiten an (außer der Aufwärmphase). Der Ausgangspunkt, an dem sich alles bisher Gebaute prüfen ließ; die Werte sind Schätzwerte.
 preamp = ECC83, zwei Stufen
 output = EL34 Gegentakt, Übertrager
 speaker = Regalbox 8 Ω
@@ -7,7 +7,7 @@ cable = Ideal (kein Kabel)
 tolerance = 0.5
 age = 0
 seed = 1
-drive_rel_db = 4
+drive_rel_db = 0
 stage_db = 0
 speaker_mix = 0.8
 source_ohm = 10000
