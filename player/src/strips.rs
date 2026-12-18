@@ -4,8 +4,9 @@
 
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui};
 
-use crate::fader::{bar, EDGE, KEY, KNOB_EDGE, PANEL, PURPLE, PURPLE_DARK, PURPLE_DEEP, RIB, SLOT_EDGE, TEXT_SOFT, TICK, WELL};
+use crate::fader::bar;
 use crate::i18n::t;
+use crate::theme::{on_fill, pal};
 
 /// Breite von Transport, Vinyl und Röhre.
 pub const WIDE: f32 = 176.0;
@@ -21,20 +22,12 @@ pub const ROW_WIDTH: f32 = 3.0 * WIDE + 2.0 * NARROW + 4.0 * GAP;
 pub const HEIGHT: f32 = 336.0;
 
 /// Fenster der Messinstrumente (wie das Zeigerinstrument): Cremeweiß.
-const CREAM: Color32 = Color32::from_rgb(0xF4, 0xF1, 0xE4);
-const CREAM_EDGE: Color32 = Color32::from_rgb(0xC9, 0xC3, 0xA4);
-const LCD: Color32 = Color32::from_rgb(0xE8, 0xF3, 0xEF);
-const LCD_EDGE: Color32 = Color32::from_rgb(0xB9, 0xD8, 0xCE);
-const TEAL: Color32 = Color32::from_rgb(0x0F, 0x6E, 0x56);
-const RED: Color32 = Color32::from_rgb(0xE2, 0x4B, 0x4A);
-const RED_DARK: Color32 = Color32::from_rgb(0xA3, 0x2D, 0x2D);
-const AMBER: Color32 = Color32::from_rgb(0xD9, 0x74, 0x1A);
 
 // ------------------------------------------------------------------ gemeinsame Bausteine
 
-fn frame(painter: &egui::Painter, rect: Rect, on: bool) {
-    painter.rect(rect.shrink(0.5), 6.0, PANEL, Stroke::new(1.0, EDGE), StrokeKind::Inside);
-    painter.rect_filled(Rect::from_min_size(rect.min + vec2(6.0, 6.0), vec2(rect.width() - 12.0, 3.0)), 1.5, if on { PURPLE } else { SLOT_EDGE });
+pub(crate) fn frame(painter: &egui::Painter, rect: Rect, on: bool) {
+    painter.rect(rect.shrink(0.5), 6.0, pal().panel, Stroke::new(1.0, pal().edge), StrokeKind::Inside);
+    painter.rect_filled(Rect::from_min_size(rect.min + vec2(6.0, 6.0), vec2(rect.width() - 12.0, 3.0)), 1.5, if on { pal().purple } else { pal().slot_edge });
 }
 
 /// Fetter Text: die eingebaute Schrift gibt es nur in einem Schnitt, darum wird der Text wie in der Kopfzeile mit
@@ -47,8 +40,8 @@ pub(crate) fn bold_text(painter: &egui::Painter, pos: Pos2, align: Align2, text:
     }
 }
 
-fn title(painter: &egui::Painter, rect: Rect, text: &str) {
-    bold_text(painter, rect.min + vec2(10.0, 22.0), Align2::LEFT_CENTER, text, 12.0, PURPLE_DARK);
+pub(crate) fn title(painter: &egui::Painter, rect: Rect, text: &str) {
+    bold_text(painter, rect.min + vec2(10.0, 22.0), Align2::LEFT_CENTER, text, 12.0, pal().purple_dark);
 }
 
 /// Größe und Lage des Ein/Aus-Schalters oben rechts; bei allen Streifen gleich.
@@ -57,11 +50,11 @@ fn power_rect(rect: Rect) -> Rect {
     Rect::from_min_size(pos2(rect.right() - POWER.x - 6.0, rect.top() + 13.0), POWER)
 }
 
-fn rib(painter: &egui::Painter, rect: Rect, y: f32) {
-    painter.line_segment([pos2(rect.left() + 10.0, rect.top() + y), pos2(rect.right() - 10.0, rect.top() + y)], Stroke::new(1.0, EDGE));
+pub(crate) fn rib(painter: &egui::Painter, rect: Rect, y: f32) {
+    painter.line_segment([pos2(rect.left() + 10.0, rect.top() + y), pos2(rect.right() - 10.0, rect.top() + y)], Stroke::new(1.0, pal().edge));
 }
 
-fn clip(ui: &Ui, painter: &egui::Painter, text: &str, font: &FontId, max_w: f32) -> String {
+pub(crate) fn clip(ui: &Ui, painter: &egui::Painter, text: &str, font: &FontId, max_w: f32) -> String {
     let width = |s: &str| painter.layout_no_wrap(s.to_string(), font.clone(), Color32::BLACK).size().x;
     let _ = ui;
     if width(text) <= max_w {
@@ -78,20 +71,20 @@ fn clip(ui: &Ui, painter: &egui::Painter, text: &str, font: &FontId, max_w: f32)
 fn key(ui: &mut Ui, painter: &egui::Painter, rect: Rect, id: egui::Id, label: &str, on: bool, enabled: bool, lamp: (Color32, Color32), tip: &str) -> bool {
     let response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() }).on_hover_text(tip);
     let hot = enabled && response.hovered();
-    let (fill, stroke, text) = if on { (lamp.1.gamma_multiply(0.18), lamp.0, lamp.0) } else { (if hot { Color32::WHITE } else { KEY }, if hot { PURPLE_DARK } else { KNOB_EDGE }, TEXT_SOFT) };
+    let (fill, stroke, text) = if on { (lamp.1.gamma_multiply(0.18), lamp.0, lamp.0) } else { (if hot { pal().hot } else { pal().key }, if hot { pal().purple_dark } else { pal().knob_edge }, pal().text_soft) };
     painter.rect(rect, 4.0, fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
     let lamp_center = pos2(rect.left() + 9.0, rect.center().y);
-    painter.circle(lamp_center, 3.3, if on { lamp.0 } else { RIB }, Stroke::new(1.0, if on { lamp.0 } else { SLOT_EDGE }));
-    painter.text(pos2(rect.center().x + 4.0, rect.center().y), Align2::CENTER_CENTER, label, FontId::proportional(10.5), if enabled { text } else { TICK });
+    painter.circle(lamp_center, 3.3, if on { lamp.0 } else { pal().rib }, Stroke::new(1.0, if on { lamp.0 } else { pal().slot_edge }));
+    painter.text(pos2(rect.center().x + 4.0, rect.center().y), Align2::CENTER_CENTER, label, FontId::proportional(10.5), if enabled { text } else { pal().tick });
     enabled && response.clicked()
 }
 
-fn lcd(painter: &egui::Painter, rect: Rect) {
-    painter.rect(rect, 3.0, LCD, Stroke::new(1.0, LCD_EDGE), StrokeKind::Inside);
+pub(crate) fn lcd(painter: &egui::Painter, rect: Rect) {
+    painter.rect(rect, 3.0, pal().lcd, Stroke::new(1.0, pal().lcd_edge), StrokeKind::Inside);
 }
 
 fn window(painter: &egui::Painter, rect: Rect) {
-    painter.rect(rect, 4.0, CREAM, Stroke::new(1.0, CREAM_EDGE), StrokeKind::Inside);
+    painter.rect(rect, 4.0, pal().cream, Stroke::new(1.0, pal().cream_edge), StrokeKind::Inside);
 }
 
 /// Drehregler mit Skala. `norm` 0 bis 1; Ziehen dreht, Doppelklick stellt `default_norm` ein. Gibt den neuen Wert zurück.
@@ -101,7 +94,7 @@ fn knob(ui: &mut Ui, painter: &egui::Painter, center: Pos2, id: egui::Id, label:
     for i in 0..=10 {
         let a = (-135.0 + i as f32 * 27.0).to_radians();
         let dir = vec2(a.sin(), -a.cos());
-        painter.line_segment([center + dir * (radius + 4.0), center + dir * (radius + if i % 5 == 0 { 8.0 } else { 6.5 })], Stroke::new(1.1, TICK));
+        painter.line_segment([center + dir * (radius + 4.0), center + dir * (radius + if i % 5 == 0 { 8.0 } else { 6.5 })], Stroke::new(1.1, pal().tick));
     }
     let hit = Rect::from_center_size(center, vec2(radius * 2.0 + 18.0, radius * 2.0 + 18.0));
     let response = ui.interact(hit, id, if enabled { Sense::click_and_drag() } else { Sense::hover() }).on_hover_text(tip);
@@ -116,18 +109,18 @@ fn knob(ui: &mut Ui, painter: &egui::Painter, center: Pos2, id: egui::Id, label:
         out = Some((norm + (d.x - d.y) / 160.0).clamp(0.0, 1.0));
     }
     let shown = out.unwrap_or(norm);
-    painter.circle(center, radius, KEY, Stroke::new(1.0, KNOB_EDGE));
+    painter.circle(center, radius, pal().key, Stroke::new(1.0, pal().knob_edge));
     let a = ((shown - 0.5) * 270.0).to_radians();
-    painter.line_segment([center, center + vec2(a.sin(), -a.cos()) * (radius - 2.0)], Stroke::new(2.5, if enabled { PURPLE_DARK } else { TICK }));
+    painter.line_segment([center, center + vec2(a.sin(), -a.cos()) * (radius - 2.0)], Stroke::new(2.5, if enabled { pal().purple_dark } else { pal().tick }));
     if compact {
         // Beschriftung und Wert in einer Zeile (schmaler Streifen)
-        let label_w = painter.text(center + vec2(0.0, radius + 15.0), Align2::RIGHT_CENTER, "", FontId::proportional(10.0), TEXT_SOFT).width();
+        let label_w = painter.text(center + vec2(0.0, radius + 15.0), Align2::RIGHT_CENTER, "", FontId::proportional(10.0), pal().text_soft).width();
         let _ = label_w;
-        painter.text(center + vec2(-2.0, radius + 15.0), Align2::RIGHT_CENTER, label, FontId::proportional(10.0), TEXT_SOFT);
-        painter.text(center + vec2(2.0, radius + 15.0), Align2::LEFT_CENTER, value_text, FontId::monospace(10.0), if enabled { TEAL } else { TICK });
+        painter.text(center + vec2(-2.0, radius + 15.0), Align2::RIGHT_CENTER, label, FontId::proportional(10.0), pal().text_soft);
+        painter.text(center + vec2(2.0, radius + 15.0), Align2::LEFT_CENTER, value_text, FontId::monospace(10.0), if enabled { pal().teal_dark } else { pal().tick });
     } else {
-        painter.text(center + vec2(0.0, radius + 14.0), Align2::CENTER_CENTER, label, FontId::proportional(10.0), TEXT_SOFT);
-        painter.text(center + vec2(0.0, radius + 26.0), Align2::CENTER_CENTER, value_text, FontId::monospace(10.5), if enabled { TEAL } else { TICK });
+        painter.text(center + vec2(0.0, radius + 14.0), Align2::CENTER_CENTER, label, FontId::proportional(10.0), pal().text_soft);
+        painter.text(center + vec2(0.0, radius + 26.0), Align2::CENTER_CENTER, value_text, FontId::monospace(10.5), if enabled { pal().teal_dark } else { pal().tick });
     }
     out
 }
@@ -176,6 +169,10 @@ pub struct TransportView {
     /// Bypass und Blindtest: gesperrt.
     pub locked: bool,
     pub cpu: Option<f32>,
+    /// Mittlerer Takt des Programms in GHz (macOS).
+    pub ghz: Option<f32>,
+    /// Sparmodus: 0 aus, 1 Eco, 2 Eco+ (Marke neben der CPU-Anzeige).
+    pub eco: u32,
     /// Kurzangabe zu Quelle und Qualität („Library · FLAC · 912 kbps“) und ausführlich für den Tooltip.
     pub info: Option<(String, String, Option<u8>)>,
     pub blind: bool,
@@ -203,12 +200,12 @@ fn square_button(ui: &mut Ui, painter: &egui::Painter, rect: Rect, id: egui::Id,
     let response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() }).on_hover_text(tip);
     let hot = enabled && response.hovered();
     let (fill, stroke, ink) = if primary {
-        (if hot { PURPLE_DARK } else { PURPLE }, PURPLE_DEEP, Color32::WHITE)
+        (if hot { pal().purple_dark } else { pal().purple }, pal().purple_deep, on_fill())
     } else {
-        (if hot { Color32::WHITE } else { KEY }, if hot { PURPLE_DARK } else { KNOB_EDGE }, PURPLE_DARK)
+        (if hot { pal().hot } else { pal().key }, if hot { pal().purple_dark } else { pal().knob_edge }, pal().purple_dark)
     };
     painter.rect(rect, 5.0, fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
-    icon(painter, rect, if enabled { ink } else { TICK });
+    icon(painter, rect, if enabled { ink } else { pal().tick });
     enabled && response.clicked()
 }
 
@@ -225,26 +222,36 @@ pub fn transport(ui: &mut Ui, height: f32, v: &TransportView) -> Option<Transpor
     // CPU: Zeigerinstrument
     let vu = Rect::from_min_size(at(10.0, 38.0), vec2(WIDE - 20.0, 92.0));
     window(&painter, vu);
-    let pivot = vu.center_bottom() + vec2(0.0, -14.0);
-    let r = 52.0;
-    painter.add(Shape::line(arc(pivot, r, -50.0, 50.0), Stroke::new(1.2, TEXT_SOFT)));
+    let pivot = vu.center_bottom() + vec2(0.0, -25.0);
+    let r = 46.0;
+    painter.add(Shape::line(arc(pivot, r, -50.0, 50.0), Stroke::new(1.2, pal().text_soft)));
     // Warnschwellen wie die Zahl oben: ab 50 % gelb, ab 80 % rot
     painter.add(Shape::line(arc(pivot, r, 0.0, 30.0), Stroke::new(4.0, crate::theme::GOLD)));
-    painter.add(Shape::line(arc(pivot, r, 30.0, 50.0), Stroke::new(4.0, RED)));
+    painter.add(Shape::line(arc(pivot, r, 30.0, 50.0), Stroke::new(4.0, pal().red)));
     for i in 0..=10 {
         let a = (-50.0 + i as f32 * 10.0).to_radians();
         let dir = vec2(a.sin(), -a.cos());
-        painter.line_segment([pivot + dir * r, pivot + dir * (r + if i % 5 == 0 { 7.0 } else { 4.0 })], Stroke::new(1.2, TEXT_SOFT));
+        painter.line_segment([pivot + dir * r, pivot + dir * (r + if i % 5 == 0 { 7.0 } else { 4.0 })], Stroke::new(1.2, pal().text_soft));
     }
     let load = v.cpu.unwrap_or(0.0).clamp(0.0, 100.0);
     let a = (-50.0 + load).to_radians();
-    painter.line_segment([pivot, pivot + vec2(a.sin(), -a.cos()) * (r - 4.0)], Stroke::new(1.5, PURPLE_DEEP));
-    painter.circle_filled(pivot, 4.0, PURPLE_DARK);
-    painter.text(vu.left_bottom() + vec2(8.0, -7.0), Align2::LEFT_CENTER, "CPU", FontId::proportional(10.5), PURPLE_DARK);
-    painter.text(vu.right_bottom() + vec2(-8.0, -7.0), Align2::RIGHT_CENTER, v.cpu.map_or("– %".to_string(), |p| format!("{p:.0} %")), FontId::monospace(10.5), if load >= 80.0 { RED_DARK } else if load >= 50.0 { crate::theme::WARN } else { TEAL });
+    painter.line_segment([pivot, pivot + vec2(a.sin(), -a.cos()) * (r - 4.0)], Stroke::new(1.5, pal().purple_deep));
+    painter.circle_filled(pivot, 4.0, pal().purple_dark);
+    painter.text(vu.left_top() + vec2(8.0, 10.0), Align2::LEFT_CENTER, "CPU", FontId::proportional(10.5), pal().purple_dark);
+    if v.eco > 0 {
+        // Kleine Marke hinter „CPU“: der Sparmodus ist an
+        let label = if v.eco > 1 { "ECO+" } else { "ECO" };
+        let pill = Rect::from_min_size(vu.left_top() + vec2(33.0, 3.0), vec2(if v.eco > 1 { 30.0 } else { 26.0 }, 14.0));
+        painter.rect(pill, 7.0, pal().purple, Stroke::new(1.0, pal().purple_deep), StrokeKind::Inside);
+        painter.text(pill.center(), Align2::CENTER_CENTER, label, FontId::proportional(8.5), on_fill());
+    }
+    painter.text(vu.center_bottom() + vec2(0.0, -9.0), Align2::CENTER_CENTER, v.cpu.map_or("– %".to_string(), |p| format!("{p:.0} %")), FontId::monospace(13.0), if load >= 80.0 { pal().red_dark } else if load >= 50.0 { crate::theme::warn() } else { pal().teal_dark });
+    if let Some(g) = v.ghz {
+        painter.text(vu.right_top() + vec2(-8.0, 10.0), Align2::RIGHT_CENTER, format!("{g:.1} GHz"), FontId::monospace(10.0), pal().text_soft);
+    }
     ui.interact(vu, id.with("cpu"), Sense::hover()).on_hover_text(t(
-        "Rechenlast des Röhrenklangs, bezogen auf einen Prozessorkern. Über 100 % kommt die Berechnung nicht mehr hinterher; bis etwa 80 % ist alles sicher (rot ab 80 %). „– %“: gerade keine Wiedergabe.",
-        "Computing load of the tube sound, relative to one processor core. Above 100 % the computation cannot keep up; up to about 80 % everything is safe (red from 80 %). “– %”: nothing playing right now.",
+        "Rechenlast des Röhrenklangs, bezogen auf einen Prozessorkern. Über 100 % kommt die Berechnung nicht mehr hinterher; bis etwa 80 % ist alles sicher (rot ab 80 %). „– %“: gerade keine Wiedergabe. „ECO“: Sparmodus an (Optionen); die Prozentzahl sinkt dann kaum, weil der Prozessor langsamer taktet, der Stromverbrauch aber schon. „GHz“: mittlerer Takt, mit dem der Player gerade rechnet (verbrauchte Zyklen je Rechenzeit); er fällt im Sparmodus.",
+        "Computing load of the tube sound, relative to one processor core. Above 100 % the computation cannot keep up; up to about 80 % everything is safe (red from 80 %). “– %”: nothing playing right now. “ECO”: eco mode on (Options); the percentage then barely drops because the processor clocks lower, but the power use does. “GHz”: average clock the player is computing at (cycles used per processing time); it falls in eco mode.",
     ));
 
     // Titel und Zeit
@@ -260,35 +267,35 @@ pub fn transport(ui: &mut Ui, height: f32, v: &TransportView) -> Option<Transpor
     };
     // Passt der Text nicht in die Anzeige, läuft er durch (Lauftext), sonst steht er in der Mitte
     let font = FontId::proportional(11.5);
-    let galley = painter.layout_no_wrap(name, font, PURPLE_DEEP);
+    let galley = painter.layout_no_wrap(name, font, pal().title);
     let line = Rect::from_min_max(display.left_top() + vec2(6.0, 1.0), display.right_top() + vec2(-6.0, 21.0));
     let text_painter = painter.with_clip_rect(line);
     let text_y = line.center().y - galley.size().y / 2.0;
     if galley.size().x <= line.width() {
-        text_painter.galley(pos2(line.center().x - galley.size().x / 2.0, text_y), galley, PURPLE_DEEP);
+        text_painter.galley(pos2(line.center().x - galley.size().x / 2.0, text_y), galley, pal().title);
     } else {
         let cycle = galley.size().x + 36.0;
         // Kurz stehen bleiben, dann mit etwa 32 Punkt je Sekunde laufen
         let t = v.time % ((cycle as f64) / 32.0 + 1.5);
         let offset = ((t - 1.5).max(0.0) * 32.0) as f32;
-        text_painter.galley(pos2(line.left() - offset, text_y), galley.clone(), PURPLE_DEEP);
-        text_painter.galley(pos2(line.left() - offset + cycle, text_y), galley, PURPLE_DEEP);
+        text_painter.galley(pos2(line.left() - offset, text_y), galley.clone(), pal().title);
+        text_painter.galley(pos2(line.left() - offset + cycle, text_y), galley, pal().title);
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
     }
     let time = format!("{} / {}", mmss(v.position), if v.duration > 0.0 { mmss(v.duration) } else { "--:--".into() });
-    painter.text(display.center_top() + vec2(0.0, 43.0), Align2::CENTER_CENTER, time, FontId::monospace(14.0), TEAL);
+    painter.text(display.center_top() + vec2(0.0, 43.0), Align2::CENTER_CENTER, time, FontId::monospace(14.0), pal().teal_dark);
     if let Some((short, long, channels)) = v.info.as_ref().filter(|_| !v.blind) {
         // Kurzangabe, am Ende das Kanalsymbol (gemalt, kein Text): ein Kreis = Mono, zwei überlappende = Stereo
-        let galley = painter.layout_no_wrap(short.clone(), FontId::proportional(9.5), TEXT_SOFT);
+        let galley = painter.layout_no_wrap(short.clone(), FontId::proportional(9.5), pal().text_soft);
         let sym_w = match channels { Some(1) => 6.3, Some(_) => 10.5, None => 0.0 };
         let total = galley.size().x + if sym_w > 0.0 { 5.0 + sym_w } else { 0.0 };
         let left = display.center().x - total / 2.0;
         let cy = display.top() + 27.0;
         let clip = painter.with_clip_rect(display.shrink2(vec2(2.0, 0.0)));
-        clip.galley(pos2(left, cy - galley.size().y / 2.0), galley.clone(), TEXT_SOFT);
+        clip.galley(pos2(left, cy - galley.size().y / 2.0), galley.clone(), pal().text_soft);
         if let Some(n) = channels {
             let x = left + galley.size().x + 5.0;
-            let stroke = Stroke::new(1.0, TEXT_SOFT);
+            let stroke = Stroke::new(1.0, pal().text_soft);
             clip.circle_stroke(pos2(x + 2.8, cy), 2.8, stroke);
             if *n != 1 {
                 clip.circle_stroke(pos2(x + 7.7, cy), 2.8, stroke);
@@ -297,10 +304,10 @@ pub fn transport(ui: &mut Ui, height: f32, v: &TransportView) -> Option<Transpor
         ui.interact(display, id.with("info"), Sense::hover()).on_hover_text(long);
     }
     let track = Rect::from_min_size(display.left_bottom() + vec2(6.0, -8.0), vec2(display.width() - 12.0, 3.0));
-    painter.rect_filled(track, 1.5, Color32::from_rgb(0xC7, 0xE2, 0xD8));
+    painter.rect_filled(track, 1.5, pal().green_track);
     if v.duration > 0.0 {
         let w = track.width() * (v.position / v.duration).clamp(0.0, 1.0) as f32;
-        painter.rect_filled(Rect::from_min_size(track.min, vec2(w, 3.0)), 1.5, Color32::from_rgb(0x1D, 0x9E, 0x75));
+        painter.rect_filled(Rect::from_min_size(track.min, vec2(w, 3.0)), 1.5, pal().green);
     }
 
     // Tasten: Zurück, Play/Pause, Weiter (eckig)
@@ -342,7 +349,7 @@ pub fn transport(ui: &mut Ui, height: f32, v: &TransportView) -> Option<Transpor
 
     // Wiederholen und Zufall
     let ky = height - 62.0;
-    let purple = (PURPLE_DARK, PURPLE);
+    let purple = (pal().purple_dark, pal().purple);
     let (rep_label, rep_tip) = match v.repeat {
         Repeat::Off => (t("REPEAT", "REPEAT").to_string(), t("Wiederholen: aus. Klick: die ganze Warteschlange wiederholen", "Repeat: off. Click: repeat the whole queue")),
         Repeat::All => (t("REPEAT ALLE", "REPEAT ALL").to_string(), t("Wiederholen: die ganze Warteschlange. Klick: nur diesen Titel", "Repeat: the whole queue. Click: this track only")),
@@ -355,7 +362,7 @@ pub fn transport(ui: &mut Ui, height: f32, v: &TransportView) -> Option<Transpor
         act = Some(TransportAct::Shuffle);
     }
     // Bypass Simulation
-    let warn = (crate::theme::WARN, crate::theme::WARN);
+    let warn = (crate::theme::warn(), crate::theme::warn());
     if key(
         ui,
         &painter,
@@ -433,7 +440,7 @@ pub fn stage(ui: &mut Ui, height: f32, v: &StageView) -> StageOut {
     let mut out = StageOut::default();
     frame(&painter, rect, v.on);
     title(&painter, rect, if vinyl { "VINYL" } else { t("RÖHRE", "TUBE") });
-    let green = (Color32::from_rgb(0x1D, 0x9E, 0x75), Color32::from_rgb(0x1D, 0x9E, 0x75));
+    let green = (pal().green, pal().green);
     if key(
         ui,
         &painter,
@@ -467,8 +474,8 @@ pub fn stage(ui: &mut Ui, height: f32, v: &StageView) -> StageOut {
             for gr in [31.0, 26.0, 21.0] {
                 w.circle_stroke(c, gr, Stroke::new(1.0, Color32::from_rgb(0x2C, 0x28, 0x40)));
             }
-            w.circle_filled(c, 12.0, PURPLE);
-            w.circle_stroke(c, 12.0, Stroke::new(1.0, PURPLE_DARK));
+            w.circle_filled(c, 12.0, pal().purple);
+            w.circle_stroke(c, 12.0, Stroke::new(1.0, pal().purple_dark));
             w.circle_filled(c, 2.0, Color32::from_rgb(0x15, 0x13, 0x1F));
             // Drehmarke auf dem Etikett und Glanzbogen: zeigen, dass sie sich dreht
             let turn = if *spinning { (v.time * (100.0 / 3.0) / 60.0 * std::f64::consts::TAU) as f32 } else { 0.0 };
@@ -483,13 +490,13 @@ pub fn stage(ui: &mut Ui, height: f32, v: &StageView) -> StageOut {
             let to_pivot = (pivot - stylus).normalized();
             let head = stylus + to_pivot * 11.0 + vec2(-to_pivot.y, to_pivot.x) * 3.5;
             let behind = pivot - (stylus - pivot).normalized() * 9.0;
-            w.line_segment([pivot, behind], Stroke::new(5.0, SLOT_EDGE));
-            w.line_segment([pivot, head], Stroke::new(3.0, KNOB_EDGE));
-            w.line_segment([head, stylus], Stroke::new(5.0, PURPLE_DARK));
-            w.circle(pivot, 6.5, Color32::from_rgb(0xDA, 0xD9, 0xEA), Stroke::new(1.0, TEXT_SOFT));
-            w.circle_filled(pivot, 2.0, TEXT_SOFT);
-            w.circle_filled(stylus, 1.6, PURPLE_DEEP);
-            painter.text(win.left_bottom() + vec2(6.0, -7.0), Align2::LEFT_CENTER, "33⅓ U/min", FontId::monospace(9.0), TEXT_SOFT);
+            w.line_segment([pivot, behind], Stroke::new(5.0, pal().slot_edge));
+            w.line_segment([pivot, head], Stroke::new(3.0, pal().knob_edge));
+            w.line_segment([head, stylus], Stroke::new(5.0, pal().purple_dark));
+            w.circle(pivot, 6.5, pal().cap, Stroke::new(1.0, pal().text_soft));
+            w.circle_filled(pivot, 2.0, pal().text_soft);
+            w.circle_filled(stylus, 1.6, pal().purple_deep);
+            painter.text(win.left_bottom() + vec2(6.0, -7.0), Align2::LEFT_CENTER, "33⅓ U/min", FontId::monospace(9.0), pal().text_soft);
         }
         Kind::Tube { names, glow, .. } => {
             let w = painter.with_clip_rect(win.shrink(1.0));
@@ -504,16 +511,16 @@ pub fn stage(ui: &mut Ui, height: f32, v: &StageView) -> StageOut {
                     let rr = (ww + 6.0 + k as f32 * 7.0 * scale) * (0.6 + 0.4 * glow);
                     w.circle_filled(pos2(cx, base - hh * 0.5), rr, Color32::from_rgba_unmultiplied(0xF0, 0x93, 0x3A, (7.0 + 18.0 * glow) as u8 / k as u8 + 2));
                 }
-                let glass = Stroke::new(1.2, TEXT_SOFT);
+                let glass = Stroke::new(1.2, pal().text_soft);
                 w.circle(pos2(cx, top + ww), ww, Color32::from_white_alpha(140), glass);
                 w.rect(Rect::from_min_max(pos2(cx - ww, top + ww), pos2(cx + ww, base)), 0.0, Color32::from_white_alpha(140), Stroke::NONE, StrokeKind::Inside);
                 w.line_segment([pos2(cx - ww, top + ww), pos2(cx - ww, base)], glass);
                 w.line_segment([pos2(cx + ww, top + ww), pos2(cx + ww, base)], glass);
                 let plate = Rect::from_min_max(pos2(cx - ww * 0.55, top + ww * 0.9), pos2(cx + ww * 0.55, base - hh * 0.25));
-                w.rect_stroke(plate, 2.0, Stroke::new(1.4, AMBER.gamma_multiply(0.45 + 0.55 * glow.max(if v.on { 0.25 } else { 0.0 }))), StrokeKind::Inside);
+                w.rect_stroke(plate, 2.0, Stroke::new(1.4, pal().amber.gamma_multiply(0.45 + 0.55 * glow.max(if v.on { 0.25 } else { 0.0 }))), StrokeKind::Inside);
                 w.line_segment([pos2(cx, plate.top() + 2.0), pos2(cx, plate.bottom() - 2.0)], Stroke::new(1.6, Color32::from_rgb(0xE8, 0x89, 0x2A).gamma_multiply(0.4 + 0.6 * glow)));
-                w.rect_filled(Rect::from_min_max(pos2(cx - ww - 1.0, base), pos2(cx + ww + 1.0, base + 6.0)), 1.0, TEXT_SOFT);
-                w.text(pos2(cx, win.top() + 9.0 + (1.0 - scale) * 4.0), Align2::CENTER_CENTER, name, FontId::monospace(8.5), TEXT_SOFT);
+                w.rect_filled(Rect::from_min_max(pos2(cx - ww - 1.0, base), pos2(cx + ww + 1.0, base + 6.0)), 1.0, pal().text_soft);
+                w.text(pos2(cx, win.top() + 9.0 + (1.0 - scale) * 4.0), Align2::CENTER_CENTER, name, FontId::monospace(8.5), pal().text_soft);
                 let _ = i;
             }
         }
@@ -555,20 +562,20 @@ pub fn stage(ui: &mut Ui, height: f32, v: &StageView) -> StageOut {
             let font = FontId::proportional(10.5);
             for (i, l) in lines.iter().enumerate() {
                 let s = clip(ui, &painter, l, &font, info.width() - 12.0);
-                painter.text(info.left_top() + vec2(6.0, 11.0 + i as f32 * 17.0), Align2::LEFT_CENTER, s, font.clone(), TEAL);
+                painter.text(info.left_top() + vec2(6.0, 11.0 + i as f32 * 17.0), Align2::LEFT_CENTER, s, font.clone(), pal().teal_dark);
             }
         }
         Kind::Tube { thd, harmonics, .. } => {
-            painter.text(info.left_top() + vec2(2.0, 6.0), Align2::LEFT_CENTER, t("Klirr (THD)", "Distortion (THD)"), FontId::proportional(9.5), TEXT_SOFT);
-            painter.text(info.right_top() + vec2(-2.0, 6.0), Align2::RIGHT_CENTER, thd.map_or("– %".to_string(), |x| format!("{:.2} %", x * 100.0)), FontId::monospace(13.0), TEAL);
+            painter.text(info.left_top() + vec2(2.0, 6.0), Align2::LEFT_CENTER, t("Klirr (THD)", "Distortion (THD)"), FontId::proportional(9.5), pal().text_soft);
+            painter.text(info.right_top() + vec2(-2.0, 6.0), Align2::RIGHT_CENTER, thd.map_or("– %".to_string(), |x| format!("{:.2} %", x * 100.0)), FontId::monospace(13.0), pal().teal_dark);
             let bars = Rect::from_min_size(info.left_top() + vec2(0.0, 20.0), vec2(info.width(), 22.0));
             // Oberwellen in dBc: −90 dBc ist der Boden, 0 dBc die Grundwelle
             let bw = (bars.width() - 4.0 * 3.0) / 5.0;
             for (i, h) in harmonics.iter().take(5).enumerate() {
                 let height = (bars.height() * ((h + 90.0) / 90.0) as f32).clamp(1.0, bars.height());
                 let x = bars.left() + i as f32 * (bw + 3.0);
-                painter.rect_filled(Rect::from_min_max(pos2(x, bars.bottom() - height), pos2(x + bw, bars.bottom())), 1.0, PURPLE.gamma_multiply(1.0 - i as f32 * 0.14));
-                painter.text(pos2(x + bw / 2.0, bars.bottom() + 6.0), Align2::CENTER_CENTER, format!("H{}", i + 2), FontId::proportional(8.0), TICK);
+                painter.rect_filled(Rect::from_min_max(pos2(x, bars.bottom() - height), pos2(x + bw, bars.bottom())), 1.0, pal().purple.gamma_multiply(1.0 - i as f32 * 0.14));
+                painter.text(pos2(x + bw / 2.0, bars.bottom() + 6.0), Align2::CENTER_CENTER, format!("H{}", i + 2), FontId::proportional(8.0), pal().tick);
             }
             ui.interact(info, key_id.with("thd"), Sense::hover()).on_hover_text(t(
                 "Klirrfaktor für den Spitzenpegel der Musik (Messfenster wie in den Grafiken) und die ersten Oberwellen H2 bis H6.",
@@ -584,8 +591,8 @@ pub fn stage(ui: &mut Ui, height: f32, v: &StageView) -> StageOut {
     } else {
         t("Zeigt im Klang-Panel die Einstellungen der Röhre", "Shows the tube settings in the sound panel")
     });
-    painter.rect(edit, 4.0, if v.editing { PURPLE_DEEP } else if resp.hovered() { PURPLE_DARK } else { PURPLE }, Stroke::new(1.0, PURPLE_DEEP), StrokeKind::Inside);
-    painter.text(edit.center(), Align2::CENTER_CENTER, if vinyl { t("EDIT ▸ Platte", "EDIT ▸ Vinyl") } else { t("EDIT ▸ Röhre", "EDIT ▸ Tube") }, FontId::proportional(11.0), Color32::WHITE);
+    painter.rect(edit, 4.0, if v.editing { pal().purple_deep } else if resp.hovered() { pal().purple_dark } else { pal().purple }, Stroke::new(1.0, pal().purple_deep), StrokeKind::Inside);
+    painter.text(edit.center(), Align2::CENTER_CENTER, if vinyl { t("EDIT ▸ Platte", "EDIT ▸ Vinyl") } else { t("EDIT ▸ Röhre", "EDIT ▸ Tube") }, FontId::proportional(11.0), if crate::theme::is_dark() && !v.editing && resp.hovered() { Color32::BLACK } else { Color32::WHITE });
     if resp.clicked() {
         out.edit = true;
     }
@@ -622,8 +629,8 @@ pub fn limiter(ui: &mut Ui, height: f32, v: &LimiterView) -> LimiterOut {
     let at = |x: f32, y: f32| pos2(rect.left() + x, rect.top() + y);
     let mut out = LimiterOut::default();
     frame(&painter, rect, v.on);
-    bold_text(&painter, rect.min + vec2(8.0, 22.0), Align2::LEFT_CENTER, "LIMITER", 10.5, PURPLE_DARK);
-    let green = (Color32::from_rgb(0x1D, 0x9E, 0x75), Color32::from_rgb(0x1D, 0x9E, 0x75));
+    bold_text(&painter, rect.min + vec2(8.0, 22.0), Align2::LEFT_CENTER, "LIMITER", 10.5, pal().purple_dark);
+    let green = (pal().green, pal().green);
     if key(
         ui,
         &painter,
@@ -643,23 +650,23 @@ pub fn limiter(ui: &mut Ui, height: f32, v: &LimiterView) -> LimiterOut {
     let top = rect.top() + 54.0;
     let h = 96.0;
     let gr = Rect::from_min_max(pos2(rect.left() + 9.0, top), pos2(rect.left() + 19.0, top + h));
-    painter.rect(gr, 2.0, WELL, Stroke::new(1.0, EDGE), StrokeKind::Inside);
+    painter.rect(gr, 2.0, pal().well, Stroke::new(1.0, pal().edge), StrokeKind::Inside);
     if v.on && v.reduction > 0.05 {
         let hh = h * (v.reduction / GR_RANGE).clamp(0.0, 1.0);
         let fill = Rect::from_min_max(pos2(gr.left() + 0.5, top), pos2(gr.right() - 0.5, top + hh));
-        painter.rect_filled(fill, 1.0, Color32::from_rgb(0xED, 0x93, 0xB1));
-        painter.rect_filled(Rect::from_min_size(fill.min, vec2(fill.width(), hh.min(h * 0.5))), 1.0, PURPLE);
+        painter.rect_filled(fill, 1.0, pal().pink);
+        painter.rect_filled(Rect::from_min_size(fill.min, vec2(fill.width(), hh.min(h * 0.5))), 1.0, pal().purple);
     }
     for (i, label) in ["0", "-3", "-6", "-9", "-12"].iter().enumerate() {
         let y = top + h * i as f32 / 4.0;
-        painter.line_segment([pos2(rect.left() + 21.0, y), pos2(rect.left() + 25.0, y)], Stroke::new(1.0, TICK));
-        painter.text(pos2(rect.left() + 27.0, y.clamp(top + 4.0, top + h - 4.0)), Align2::LEFT_CENTER, label, FontId::proportional(9.0), TEXT_SOFT);
+        painter.line_segment([pos2(rect.left() + 21.0, y), pos2(rect.left() + 25.0, y)], Stroke::new(1.0, pal().tick));
+        painter.text(pos2(rect.left() + 27.0, y.clamp(top + 4.0, top + h - 4.0)), Align2::LEFT_CENTER, label, FontId::proportional(9.0), pal().text_soft);
     }
-    painter.text(gr.center_bottom() + vec2(0.0, 9.0), Align2::CENTER_CENTER, "GR", FontId::proportional(8.5), TEXT_SOFT);
+    painter.text(gr.center_bottom() + vec2(0.0, 9.0), Align2::CENTER_CENTER, "GR", FontId::proportional(8.5), pal().text_soft);
     for c in 0..2 {
         let x = rect.left() + 55.0 + c as f32 * 12.0;
         let well = Rect::from_min_max(pos2(x, top), pos2(x + 9.0, top + h));
-        painter.rect(well, 2.0, WELL, Stroke::new(1.0, EDGE), StrokeKind::Inside);
+        painter.rect(well, 2.0, pal().well, Stroke::new(1.0, pal().edge), StrokeKind::Inside);
         let db = v.levels[c];
         if v.on || db > crate::engine::VOLUME_MIN_DB {
             let frac = ((db + 60.0) / 60.0).clamp(0.0, 1.0);
@@ -668,10 +675,10 @@ pub fn limiter(ui: &mut Ui, height: f32, v: &LimiterView) -> LimiterOut {
             }
         }
     }
-    painter.text(pos2(rect.left() + 71.0, top + h + 9.0), Align2::CENTER_CENTER, "TRUE PEAK", FontId::proportional(8.0), TEXT_SOFT);
+    painter.text(pos2(rect.left() + 71.0, top + h + 9.0), Align2::CENTER_CENTER, "TRUE PEAK", FontId::proportional(8.0), pal().text_soft);
     // Lampe: Übersteuerung vermieden
     let lamp = Rect::from_min_size(pos2(rect.left() + 55.0, top - 9.0), vec2(21.0, 5.0));
-    painter.rect(lamp, 2.0, if v.overs { RED } else { WELL }, Stroke::new(1.0, if v.overs { RED_DARK } else { EDGE }), StrokeKind::Inside);
+    painter.rect(lamp, 2.0, if v.overs { pal().red } else { pal().well }, Stroke::new(1.0, if v.overs { pal().red_dark } else { pal().edge }), StrokeKind::Inside);
 
     // Regler übereinander
     let c1 = at(NARROW / 2.0, 190.0);
@@ -692,10 +699,10 @@ pub fn limiter(ui: &mut Ui, height: f32, v: &LimiterView) -> LimiterOut {
     let tp = v.levels[0].max(v.levels[1]);
     let gr_text = if v.reduction > 0.05 { format!("−{:.1}", v.reduction) } else { "0.0".into() };
     let tp_text = if tp <= crate::engine::VOLUME_MIN_DB + 1.0 { "–".to_string() } else { format!("{tp:.1}").replace('-', "−") };
-    painter.text(display.left_center() + vec2(5.0, -5.0), Align2::LEFT_CENTER, "GR", FontId::proportional(8.0), TEXT_SOFT);
-    painter.text(display.left_center() + vec2(5.0, 5.0), Align2::LEFT_CENTER, "TP", FontId::proportional(8.0), TEXT_SOFT);
-    painter.text(display.right_center() + vec2(-5.0, -5.0), Align2::RIGHT_CENTER, gr_text, FontId::monospace(9.5), TEAL);
-    painter.text(display.right_center() + vec2(-5.0, 5.0), Align2::RIGHT_CENTER, tp_text, FontId::monospace(9.5), TEAL);
+    painter.text(display.left_center() + vec2(5.0, -5.0), Align2::LEFT_CENTER, "GR", FontId::proportional(8.0), pal().text_soft);
+    painter.text(display.left_center() + vec2(5.0, 5.0), Align2::LEFT_CENTER, "TP", FontId::proportional(8.0), pal().text_soft);
+    painter.text(display.right_center() + vec2(-5.0, -5.0), Align2::RIGHT_CENTER, gr_text, FontId::monospace(9.5), pal().teal_dark);
+    painter.text(display.right_center() + vec2(-5.0, 5.0), Align2::RIGHT_CENTER, tp_text, FontId::monospace(9.5), pal().teal_dark);
     ui.interact(display, id.with("display"), Sense::hover()).on_hover_text(t("GR: aktuelle Absenkung in dB. TP: Spitzenpegel am Ausgang in dBFS.", "GR: current gain reduction in dB. TP: output peak level in dBFS."));
     out
 }

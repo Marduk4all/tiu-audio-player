@@ -43,12 +43,12 @@ pub fn header(ui: &mut egui::Ui, images: &mut Images, width: f32, middle: impl F
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.horizontal(|ui| {
-                    bold_text(ui, APP_NAME, 22.0, theme::ACCENT);
+                    bold_text(ui, APP_NAME, 22.0, theme::accent());
                     ui.label(RichText::new(format!("v{VERSION}")).small().weak())
                         .on_hover_text(t("Programmversion", "Program version"));
                 });
                 // Der Untertitel bleibt in beiden Sprachen englisch, wie bei den anderen TIU-Programmen.
-                ui.label(RichText::new("Modular analog hi-fi chain simulation").size(13.0).strong().color(theme::TEAL))
+                ui.label(RichText::new("Modular analog hi-fi chain simulation").size(13.0).strong().color(theme::teal()))
                     .on_hover_text(t(
                         "Simulation einer analogen Hi-Fi-Kette: Röhrenvorstufe und -endstufe, Ausgangsübertrager, Gegenkopplung, Netzteil, Kabel und Lautsprecher (später auch Phono). Jeder Teil lässt sich einzeln abschalten.",
                         "A simulation of an analog hi-fi chain: tube preamp and output stage, output transformer, feedback, power supply, cable and speaker (phono to follow). Every part can be switched off individually.",
@@ -78,7 +78,7 @@ pub fn header(ui: &mut egui::Ui, images: &mut Images, width: f32, middle: impl F
                 }
                 ui.separator();
                 let url = if lang == Lang::De { format!("{WEBSITE}de/") } else { WEBSITE.to_string() };
-                ui.hyperlink_to(RichText::new("Website").color(theme::ACCENT), &url).on_hover_text(&url);
+                ui.hyperlink_to(RichText::new("Website").color(theme::accent()), &url).on_hover_text(&url);
             });
         });
         if let Some(middle) = middle.take() {

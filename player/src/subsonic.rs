@@ -274,6 +274,7 @@ fn song_to_track(song: &Value) -> Option<Track> {
         disc: number(song, "discNumber"),
         track: number(song, "track"),
         genre: text(song, "genre"),
+        year: number(song, "year").filter(|y| *y > 0),
         duration_s: song.get("duration").and_then(Value::as_f64),
         remote: Some(Remote { id, suffix, bitrate: song.get("bitRate").and_then(Value::as_u64).map(|b| b as u32).filter(|b| *b > 0), channels: song.get("channelCount").and_then(Value::as_u64).map(|c| c as u8).filter(|c| *c > 0) }),
     })

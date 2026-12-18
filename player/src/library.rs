@@ -27,6 +27,8 @@ pub struct Track {
     pub track: Option<u32>,
     /// Genre laut Tag, falls bekannt.
     pub genre: Option<String>,
+    /// Erscheinungsjahr laut Tag, falls bekannt.
+    pub year: Option<u32>,
     /// Laufzeit laut Dateikopf (Sekunden), falls bekannt.
     pub duration_s: Option<f64>,
     /// Gesetzt bei Titeln vom Server; `path` ist dann nur eine Kennung, keine Datei.
@@ -117,6 +119,7 @@ pub fn read_track(path: &Path) -> Track {
         track: None,
         duration_s: None,
         genre: None,
+        year: None,
         remote: None,
     };
     if let Ok(tagged) = lofty::read_from_path(path) {
@@ -129,6 +132,7 @@ pub fn read_track(path: &Path) -> Track {
             track.disc = tag.disk();
             track.track = tag.track();
             track.genre = clean(tag.genre());
+            track.year = tag.date().map(|d| u32::from(d.year)).filter(|y| *y > 0);
         }
     }
     track
@@ -183,6 +187,7 @@ mod tests {
             track,
             duration_s: None,
             genre: None,
+            year: None,
         remote: None,
         }
     }

@@ -75,6 +75,8 @@ struct Shared {
     /// Kathodenkondensatoren aktiv (wandernder Arbeitspunkt).
     /// Bitmaske der eingeschalteten Eigenschaften (`tube_dsp::Feature::index`), Standard alle an.
     features: AtomicU32,
+    /// Sparmodus: 0 aus, 1 Eco, 2 Eco+ (siehe `eco_tube_mask`).
+    eco: AtomicU32,
     shared_supply: AtomicBool,
     source_ohm: AtomicU32,
     /// Gegenkopplung in dB; negativ = Wert der Endstufen-Voreinstellung.
@@ -136,6 +138,8 @@ struct Shared {
 struct Dsp {
     /// Phonostrecke: sitzt im Signalweg vor dem Röhrenmodell.
     phono: PhonoModel,
+    /// Oversampling der Platte (8, im Sparmodus 4); ein Wechsel baut das Modell neu.
+    phono_factor: usize,
     phono_bypass: bool,
     phono_cfg: PhonoCfg,
     /// Eingang nach der Phonostrecke (Quelle für `model` und das einblendende Modell).
@@ -205,7 +209,7 @@ impl PhonoCfg {
             limiter: shared.phono_limiter.load(Ordering::Relaxed),
             bass: shared.phono_bass.load(Ordering::Relaxed),
             levels: std::array::from_fn(|i| shared.phono_levels[i].load(Ordering::Relaxed)),
-            features: shared.phono_features.load(Ordering::Relaxed),
+            features: shared.phono_features.load(Ordering::Relaxed) & !eco_phono_mask(shared.eco.load(Ordering::Relaxed)),
             tol: shared.phono_tol.load(Ordering::Relaxed),
             seed: shared.phono_seed.load(Ordering::Relaxed),
         }
@@ -251,6 +255,31 @@ fn apply_cable(m: &mut TubeModel, index: u32) {
     m.set_cable(list[(index as usize).min(list.len() - 1)].1);
 }
 
+/// Röhren-Eigenschaften, die der Sparmodus abschaltet: Eco die Brumm- und Mikrofonie-Anteile, Eco+ dazu die Gegenkopplung.
+fn eco_tube_mask(eco: u32) -> u32 {
+    let small = (1 << Feature::HeaterHum.index()) | (1 << Feature::Microphonics.index()) | (1 << Feature::SupplyRipple.index());
+    match eco {
+        0 => 0,
+        1 => small,
+        _ => small | (1 << Feature::Feedback.index()),
+    }
+}
+
+/// Platten-Eigenschaften, die der Sparmodus abschaltet: die Störungen (Knistern, Rumpeln, Gleichlauf, Rauschen, Plattenschlag).
+fn eco_phono_mask(eco: u32) -> u32 {
+    if eco == 0 { 0 } else { PhonoFeature::DISTURBANCE_MASK }
+}
+
+/// Oversampling der Platte: 8× normal, 4× im Sparmodus.
+fn phono_factor(eco: u32) -> usize {
+    if eco == 0 { 8 } else { 4 }
+}
+
+/// Eigenschaften der Röhre, wie sie wirken: Wahl des Nutzers ohne das, was der Sparmodus abschaltet.
+fn effective_features(shared: &Shared) -> u32 {
+    shared.features.load(Ordering::Relaxed) & !eco_tube_mask(shared.eco.load(Ordering::Relaxed))
+}
+
 fn apply_features(m: &mut TubeModel, mask: u32) {
     for f in Feature::ALL {
         m.set_feature(f, mask & (1 << f.index()) != 0);
@@ -277,7 +306,7 @@ impl Dsp {
         let drive_db = f32::from_bits(shared.tube_drive_db.load(Ordering::Relaxed));
         let stage_db = f32::from_bits(shared.tube_stage_db.load(Ordering::Relaxed));
         let speaker_mix = f32::from_bits(shared.speaker_mix.load(Ordering::Relaxed));
-        let features = shared.features.load(Ordering::Relaxed);
+        let features = effective_features(&shared);
         let shared_supply = shared.shared_supply.load(Ordering::Relaxed);
         let source_ohm = f32::from_bits(shared.source_ohm.load(Ordering::Relaxed));
         let feedback_db = f32::from_bits(shared.feedback_db.load(Ordering::Relaxed));
@@ -301,12 +330,14 @@ impl Dsp {
         model.set_speaker_mix(speaker_mix as f64);
         model.reset();
         let phono_bypass = shared.phono_bypass.load(Ordering::Relaxed);
-        let mut phono = PhonoModel::new(sample_rate as f32);
+        let phono_factor = phono_factor(shared.eco.load(Ordering::Relaxed));
+        let mut phono = PhonoModel::with_factor(sample_rate as f32, phono_factor);
         let phono_cfg = PhonoCfg::read(&shared);
         phono_cfg.apply(&mut phono);
         phono.set_bypass(phono_bypass);
         Self {
             phono,
+            phono_factor,
             phono_bypass,
             phono_cfg,
             staged: Vec::new(),
@@ -373,6 +404,7 @@ impl Dsp {
             phono_tol: AtomicU32::new(0.0f32.to_bits()),
             phono_seed: AtomicU64::new(1),
             features: AtomicU32::new(DEFAULT_FEATURES),
+            eco: AtomicU32::new(0),
             shared_supply: AtomicBool::new(true),
             source_ohm: AtomicU32::new((tube_dsp::model::DEFAULT_SOURCE_OHM as f32).to_bits()),
             feedback_db: AtomicU32::new((-1.0f32).to_bits()),
@@ -482,7 +514,7 @@ impl Dsp {
                 }
             }
         }
-        let features = self.shared.features.load(Ordering::Relaxed);
+        let features = effective_features(&self.shared);
         if features != self.features {
             self.features = features;
             apply_features(&mut self.model, features);
@@ -599,7 +631,15 @@ impl Dsp {
             self.phono_bypass = phono_bypass;
             self.phono.set_bypass(phono_bypass);
         }
+        let factor = phono_factor(self.shared.eco.load(Ordering::Relaxed));
         let phono_cfg = PhonoCfg::read(&self.shared);
+        if factor != self.phono_factor {
+            self.phono_factor = factor;
+            self.phono = PhonoModel::with_factor(self.rate as f32, factor);
+            self.phono.set_bypass(phono_bypass);
+            phono_cfg.apply(&mut self.phono);
+            self.phono_cfg = phono_cfg;
+        }
         if phono_cfg != self.phono_cfg {
             self.phono_cfg = phono_cfg;
             phono_cfg.apply(&mut self.phono);
@@ -755,6 +795,7 @@ impl Engine {
             phono_tol: AtomicU32::new(0.0f32.to_bits()),
             phono_seed: AtomicU64::new(1),
             features: AtomicU32::new(DEFAULT_FEATURES),
+            eco: AtomicU32::new(0),
             shared_supply: AtomicBool::new(true),
             source_ohm: AtomicU32::new((tube_dsp::model::DEFAULT_SOURCE_OHM as f32).to_bits()),
             feedback_db: AtomicU32::new((-1.0f32).to_bits()),
@@ -857,7 +898,7 @@ impl Engine {
     pub fn set_circuit(&self, preamp: &str, output: &str, speaker: &str, tolerance: Tolerance) -> Result<(), String> {
         let mut cache = self.cache.borrow_mut();
         let build = |cache: &mut TableCache| {
-            TubeModel::build_oversampled(self.out_rate as f32, &self.catalog, preamp, output, Some(speaker), tolerance, self.oversampling.get(), cache)
+            TubeModel::build_oversampled(self.out_rate as f32, &self.catalog, preamp, output, Some(speaker), tolerance, self.effective_oversampling(), cache)
         };
         let model = build(&mut cache)?;
         let mut curve = build(&mut cache)?;
@@ -866,7 +907,7 @@ impl Engine {
         curve.set_speaker_mix(self.speaker_mix() as f64);
         curve.set_source_ohm(self.source_ohm() as f64);
         apply_feedback(&mut curve, f32::from_bits(self.shared.feedback_db.load(Ordering::Relaxed)));
-        apply_features(&mut curve, self.shared.features.load(Ordering::Relaxed));
+        apply_features(&mut curve, effective_features(&self.shared));
         apply_cable(&mut curve, self.shared.cable.load(Ordering::Relaxed));
         curve.set_presence(f32::from_bits(self.shared.presence.load(Ordering::Relaxed)) as f64);
         *self.response.borrow_mut() = measure_response(&mut curve);
@@ -1264,6 +1305,20 @@ impl Engine {
     /// Oversampling-Faktor 4 oder 8; gilt ab dem nächsten Aufbau der Schaltung (`set_circuit`).
     pub fn set_oversampling(&self, factor: usize) {
         self.oversampling.set(if factor >= 8 { 8 } else { 4 });
+    }
+
+    /// Oversampling der Röhre, wie es gebaut wird: im Sparmodus immer 4×.
+    fn effective_oversampling(&self) -> usize {
+        if self.shared.eco.load(Ordering::Relaxed) > 0 { 4 } else { self.oversampling.get() }
+    }
+
+    /// Sparmodus: 0 aus, 1 Eco, 2 Eco+. Die Röhre braucht danach einen Neuaufbau (`set_circuit`), wenn sich ihr Oversampling ändert.
+    pub fn set_eco(&self, level: u32) {
+        self.shared.eco.store(level.min(2), Ordering::Relaxed);
+    }
+
+    pub fn eco(&self) -> u32 {
+        self.shared.eco.load(Ordering::Relaxed)
     }
 
     pub fn oversampling(&self) -> usize {

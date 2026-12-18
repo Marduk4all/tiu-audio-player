@@ -195,7 +195,7 @@ pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, du
     let half = rect.height() * 0.5 - 3.0;
     let shown = drag.unwrap_or(position_s).clamp(0.0, duration_s.max(0.001));
     let play_x = rect.left() + (shown / duration_s.max(0.001)) as f32 * w;
-    let accent = crate::theme::ACCENT;
+    let accent = crate::theme::accent();
     let idle = visuals.widgets.noninteractive.fg_stroke.color.gamma_multiply(0.45);
     let idle_dim = idle.gamma_multiply(0.45);
 
@@ -232,7 +232,7 @@ pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, du
         let mut size = (rect.height() * 0.8).clamp(24.0, 84.0);
         // Durchscheinend blau: Die Wellenform bleibt darunter zu sehen. Die fette Schrift kommt als fertiges Bild mit
         // gleichmäßiger Deckkraft (siehe `bold_text`); mehrfach übereinander gezeichneter Text wirkte unscharf.
-        let t = crate::theme::ACCENT;
+        let t = crate::theme::accent();
         let tint = egui::Color32::from_rgba_unmultiplied(t.r(), t.g(), t.b(), 90);
         let ppp = ui.ctx().pixels_per_point();
         let avail = (rect.width() - 24.0).max(40.0);

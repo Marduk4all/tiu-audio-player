@@ -115,9 +115,9 @@ fn colors(ui: &Ui, active: bool) -> Colors {
         frame: v.widgets.noninteractive.fg_stroke.color.gamma_multiply(0.6),
         grid: v.widgets.noninteractive.bg_stroke.color,
         text: v.weak_text_color(),
-        curve: if active { crate::theme::ACCENT } else { v.weak_text_color() },
+        curve: if active { crate::theme::accent() } else { v.weak_text_color() },
         reference: v.widgets.noninteractive.fg_stroke.color.gamma_multiply(0.45),
-        marker: crate::theme::GOLD,
+        marker: crate::theme::gold(),
     }
 }
 
@@ -169,7 +169,7 @@ pub fn transfer_plot(ui: &mut Ui, size: Vec2, curve: &[[f64; 2]], right: &[[f64;
     }
 
     // rechter Kanal (Bauteilabweichungen) dünn dahinter, linker Kanal darüber
-    let violet = crate::theme::TEAL;
+    let violet = crate::theme::teal();
     let right_points: Vec<Pos2> = right.iter().map(|p| plot.point(p[0], p[1])).collect();
     painter.add(Shape::line(right_points, Stroke::new(1.5, if active { violet } else { c.reference })));
     let points: Vec<Pos2> = curve.iter().map(|p| plot.point(p[0], p[1])).collect();
@@ -224,8 +224,8 @@ pub fn phono_response_plot(ui: &mut Ui, size: Vec2, left: &[[f64; 2]], right: &[
         painter.text(plot.point(20.0, d) + Vec2::new(3.0, -1.0), Align2::LEFT_BOTTOM, format!("{d:+}"), font.clone(), c.text);
     }
     let line = |curve: &[[f64; 2]]| -> Vec<Pos2> { curve.iter().map(|p| plot.point(p[0], p[1].clamp(LO, HI))).collect() };
-    painter.add(Shape::line(line(right), Stroke::new(1.5, if active { crate::theme::TEAL } else { c.reference })));
-    painter.add(Shape::line(line(left), Stroke::new(2.0, if active { crate::theme::ACCENT } else { c.curve })));
+    painter.add(Shape::line(line(right), Stroke::new(1.5, if active { crate::theme::teal() } else { c.reference })));
+    painter.add(Shape::line(line(left), Stroke::new(2.0, if active { crate::theme::accent() } else { c.curve })));
     if !active {
         painter.text(rect.center_top() + Vec2::new(0.0, 6.0), Align2::CENTER_TOP, crate::i18n::t("Platte aus", "Vinyl off"), font, c.text);
     }
@@ -247,7 +247,7 @@ pub fn tracing_plot(ui: &mut Ui, size: Vec2, series: &[(String, Vec<[f64; 2]>)],
     painter.text(plot.point(1.0, LO) + Vec2::new(-3.0, -2.0), Align2::RIGHT_BOTTOM, crate::i18n::t("innen", "inner"), font.clone(), c.text);
     painter.text(plot.point(0.5, LO) + Vec2::new(0.0, -2.0), Align2::CENTER_BOTTOM, crate::i18n::t("außen", "outer"), font.clone(), c.text);
     painter.line_segment([plot.point(position, LO), plot.point(position, HI)], Stroke::new(1.0, c.marker));
-    let palette = [crate::theme::ACCENT, crate::theme::TEAL, crate::theme::GOLD];
+    let palette = [crate::theme::accent(), crate::theme::teal(), crate::theme::gold()];
     for (i, (label, curve)) in series.iter().enumerate() {
         let color = if active { palette[i % palette.len()] } else { c.reference };
         let points: Vec<Pos2> = curve.iter().map(|p| plot.point(p[0], p[1].clamp(LO, HI))).collect();
@@ -277,8 +277,8 @@ pub fn separation_plot(ui: &mut Ui, size: Vec2, left: &[[f64; 2]], right: &[[f64
         painter.text(plot.point(20.0, d) + Vec2::new(3.0, -1.0), Align2::LEFT_BOTTOM, format!("{d:.0}"), font.clone(), c.text);
     }
     let line = |curve: &[[f64; 2]]| -> Vec<Pos2> { curve.iter().map(|p| plot.point(p[0], p[1].clamp(LO, HI))).collect() };
-    painter.add(Shape::line(line(right), Stroke::new(1.5, if active { crate::theme::TEAL } else { c.reference })));
-    painter.add(Shape::line(line(left), Stroke::new(2.0, if active { crate::theme::ACCENT } else { c.curve })));
+    painter.add(Shape::line(line(right), Stroke::new(1.5, if active { crate::theme::teal() } else { c.reference })));
+    painter.add(Shape::line(line(left), Stroke::new(2.0, if active { crate::theme::accent() } else { c.curve })));
     if !active {
         painter.text(rect.center_top() + Vec2::new(0.0, 6.0), Align2::CENTER_TOP, crate::i18n::t("Platte aus", "Vinyl off"), font, c.text);
     }

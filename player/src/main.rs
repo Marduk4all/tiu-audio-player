@@ -73,6 +73,7 @@ struct App {
     tracks: Vec<Track>,
     current: Option<usize>,
     failed: HashSet<usize>,
+    queue_state: player::queue_monitor::QueueState,
     /// Zählt jeden Titelstart, damit verspätete Meldungen des Decoders ignoriert werden.
     generation: u64,
     status: String,
@@ -117,6 +118,8 @@ struct App {
     show_graphs: bool,
     /// Bibliothek und Server zeigen vorn eine Spalte „Genre“ (vier statt drei Spalten).
     genre_column: bool,
+    /// Erscheinungsbild: hell, dunkel oder nach dem System.
+    appearance: player::theme::Appearance,
     /// Lautstärke-Streifen: Werte (zum Engine-Stand abgeglichen) und geglätteter Ausgangspegel.
     fader: player::fader::State,
     out_meter: player::fader::Meter,
@@ -135,6 +138,8 @@ struct App {
     /// Quelle und Qualität des laufenden Titels, gemerkt je Titel: (Pfad, Kurzangabe, ausführlich).
     track_info: Option<(std::path::PathBuf, Option<(String, String, Option<u8>)>)>,
     proc_cpu: (std::time::Instant, f64, Option<f32>),
+    /// Mittlerer Takt des Programms in GHz: (Zyklen bei der letzten Messung, Rechenzeit dort, geglätteter Wert).
+    proc_clock: (f64, f64, Option<f32>),
     /// Breitenanteile der Spalten (drei bzw. vier Spalten), per Ziehen einstellbar und gemerkt.
     col_weights3: [f32; 3],
     col_weights4: [f32; 4],
@@ -306,6 +311,7 @@ impl App {
             last_track: None,
             scroll_to_last: false,
             failed: HashSet::new(),
+            queue_state: Default::default(),
             generation: 0,
             status,
             preamp,
@@ -336,6 +342,7 @@ impl App {
             graph_h: 150.0,
             show_graphs: true,
             genre_column: false,
+            appearance: player::theme::Appearance::Light,
             fader: Default::default(),
             out_meter: Default::default(),
             repeat: Default::default(),
@@ -348,6 +355,7 @@ impl App {
             queue_reset: None,
             track_info: None,
             proc_cpu: (std::time::Instant::now(), process_cpu_seconds().unwrap_or(0.0), None),
+            proc_clock: (process_cycles().unwrap_or(0.0), process_cpu_seconds().unwrap_or(0.0), None),
             col_weights3: browse_ui::equal_weights(),
             col_weights4: browse_ui::equal_weights(),
             show_help: true,
@@ -699,7 +707,9 @@ impl App {
 
     /// Übernimmt gespeicherte Einstellungen über die Startwerte; fehlende oder ungültige Werte bleiben beim Startwert.
     fn apply_settings(&mut self, v: &Values) {
+        if let Some(a) = v.text("theme").and_then(player::theme::Appearance::from_key) { self.appearance = a; }
         let Ok(engine) = &self.engine else { return };
+        if let Some(x) = v.num("eco") { engine.set_eco(x as u32); }
         if let Some(x) = v.num("oversampling") { engine.set_oversampling(x as usize); }
         if let Some(x) = v.flag("out_limiter") { engine.set_out_limiter(x); }
         if let Some(x) = v.num("out_trim_db") { engine.set_out_trim_db(x as f32); }
@@ -1008,6 +1018,7 @@ impl App {
         pairs.push(("source", self.source.key().to_string()));
         pairs.push(("lang", i18n::key(i18n::get()).to_string()));
         pairs.extend([
+            ("eco", engine.eco().to_string()),
             ("oversampling", engine.oversampling().to_string()),
             ("out_limiter", engine.out_limiter().to_string()),
             ("out_trim_db", engine.out_trim_db().to_string()),
@@ -1021,6 +1032,7 @@ impl App {
             ("show_side", self.show_side.to_string()),
             ("show_graphs", self.show_graphs.to_string()),
             ("genre_column", self.genre_column.to_string()),
+            ("theme", self.appearance.key().to_string()),
             ("volume_db", engine.volume_db().to_string()),
             ("balance", engine.balance().to_string()),
             ("muted", engine.muted().to_string()),
@@ -1133,7 +1145,7 @@ impl App {
                 let label = if phono_on { t("Vinyl Stage: an", "Vinyl Stage: on") } else { t("Vinyl Stage: aus", "Vinyl Stage: off") };
                 let text = egui::RichText::new(label).strong().size(15.0);
                 let button = if phono_on {
-                    egui::Button::new(text.color(egui::Color32::WHITE)).fill(player::theme::TEAL)
+                    egui::Button::new(text.color(player::theme::on_fill())).fill(player::theme::teal())
                 } else {
                     egui::Button::new(text)
                 };
@@ -1148,7 +1160,7 @@ impl App {
                 let tip = t("Ein (gedrückt): Das Signal läuft durch das Röhrenmodell. Aus: unverändert (Bypass), zum Vergleichen. Während eines Blindtests gesperrt.", "On (pressed): the signal runs through the tube model. Off: unchanged (bypass), for comparing. Locked during a blind test.");
                 // Gleiche Farbe wie der Punkt des Röhre-Reiters
                 let button = if on {
-                    egui::Button::new(text.color(egui::Color32::WHITE)).fill(player::theme::ACCENT)
+                    egui::Button::new(text.color(player::theme::on_fill())).fill(player::theme::accent())
                 } else {
                     egui::Button::new(text)
                 };
@@ -1159,7 +1171,7 @@ impl App {
             ui.add_enabled_ui(!blind, |ui| {
                 let all_off = !phono_on && !on;
                 let text = egui::RichText::new(t("Bypass", "Bypass")).strong().size(15.0);
-                let button = if all_off { egui::Button::new(text.color(egui::Color32::WHITE)).fill(player::theme::WARN) } else { egui::Button::new(text) };
+                let button = if all_off { egui::Button::new(text.color(player::theme::on_fill())).fill(player::theme::warn()) } else { egui::Button::new(text) };
                 let tip = t("Schaltet Platte und Röhre zusammen aus: das Signal bleibt unverändert, zum Vergleichen mit dem Original. Noch einmal drücken stellt den Zustand von vorher wieder her. Während eines Blindtests gesperrt.", "Switches record and tube off together: the signal stays unchanged, for comparing with the original. Press again to restore the previous state. Locked during a blind test.");
                 if ui.add_sized([80.0, 26.0], button).on_hover_text(tip).clicked() {
                     toggle_bypass = true;
@@ -1181,8 +1193,13 @@ impl App {
                 Some(p) => (format!("CPU {:.0} %", p), p),
                 None => ("CPU – %".to_string(), 0.0),
             };
-            let color = if load >= 80.0 { player::theme::ERROR } else if load >= 50.0 { player::theme::WARN } else { ui.visuals().weak_text_color() };
-            ui.add_sized([70.0, 24.0], egui::Label::new(egui::RichText::new(text).color(color).monospace()))
+            let text = match engine.eco() {
+                0 => text,
+                1 => format!("{text} ECO"),
+                _ => format!("{text} ECO+"),
+            };
+            let color = if load >= 80.0 { player::theme::error() } else if load >= 50.0 { player::theme::warn() } else { ui.visuals().weak_text_color() };
+            ui.add_sized([if engine.eco() > 0 { 110.0 } else { 70.0 }, 24.0], egui::Label::new(egui::RichText::new(text).color(color).monospace()))
                 .on_hover_text(
                     t("Rechenlast des Players\n\
                      Gemessen wird die Rechenzeit des ganzen Programms (Klang, Dekodieren und Oberfläche), wie in der Aktivitätsanzeige: 100 % ist ein voller Prozessorkern.\n\
@@ -1198,7 +1215,7 @@ impl App {
             match engine.limiter_active(1500).filter(|_| engine.out_limiter()) {
                 Some(db) => {
                     let tip = tf!("Warnung: Der Ausgangs-Limiter greift ein (bis zu {db:.1} dB Absenkung). Ohne ihn ginge das Signal über die digitale Vollaussteuerung hinaus und würde verzerren. Pegel senken (Aussteuerung, Pegelsteller, Ausgangsreserve) oder die Lautstärke der Quelle prüfen.", "Warning: the output limiter is working (up to {db:.1} dB of reduction). Without it the signal would go past digital full scale and distort. Lower the level (drive, level control, output headroom) or check the source level.");
-                    ui.add_sized([110.0, 24.0], egui::Button::new(egui::RichText::new(format!("LIMIT {:.1} dB", db)).color(egui::Color32::WHITE).monospace().size(12.0)).fill(player::theme::ERROR).sense(egui::Sense::hover()))
+                    ui.add_sized([110.0, 24.0], egui::Button::new(egui::RichText::new(format!("LIMIT {:.1} dB", db)).color(player::theme::on_fill()).monospace().size(12.0)).fill(player::theme::error()).sense(egui::Sense::hover()))
                         .on_hover_text(tip);
                 }
                 None => { ui.add_space(110.0 + ui.spacing().item_spacing.x); }
@@ -1581,10 +1598,10 @@ impl App {
             if strips_on {
                 let (double, pos) = ui.input(|i| (i.pointer.button_double_clicked(egui::PointerButton::Primary), i.pointer.latest_pos()));
                 if double && pos.is_some_and(|p| (p.y - self.queue_top).abs() <= 6.0) {
-                    self.queue_reset = Some(player::strips::HEIGHT + 12.0);
+                    self.queue_reset = Some(player::strips::HEIGHT + 9.0);
                 }
             }
-            let panel = egui::Panel::bottom("queue").resizable(true).default_size(if strips_on { (height * 0.4).max(player::strips::HEIGHT + 12.0) } else { height * 0.4 }).size_range(80.0..=(height * 0.75).max(100.0));
+            let panel = egui::Panel::bottom("queue").resizable(true).default_size(if strips_on { player::strips::HEIGHT + 9.0 } else { height * 0.4 }).size_range(80.0..=(height * 0.75).max(100.0));
             // Mit Streifen schmale Ränder rechts und unten, damit sie den Platz bis zum Rand nutzen
             let panel = if strips_on {
                 panel.frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin { left: 8, right: 2, top: 4, bottom: 2 }))
@@ -1687,6 +1704,8 @@ impl App {
                         all_bypassed: engine.phono_bypass() && engine.tube_bypass(),
                         locked: blind,
                         cpu: self.proc_cpu.2.or_else(|| engine.cpu_load_percent()),
+                        ghz: self.proc_clock.2,
+                        eco: engine.eco(),
                         blind,
                         time,
                     };
@@ -1855,70 +1874,32 @@ impl App {
 
     /// Unten: die Warteschlange, also die Titel, die nacheinander gespielt werden.
     fn queue_list(&mut self, ui: &mut egui::Ui) -> Option<browse_ui::Action> {
-            use browse_ui::Action;
-            let mut action = None;
-            ui.horizontal(|ui| {
-                player::theme::bold(ui, t("Warteschlange", "Queue"));
-                if ui.small_button(t("Playlist öffnen …", "Open playlist …")).clicked() {
-                    action = Some(Action::Open);
-                }
-                ui.add_enabled_ui(!self.tracks.is_empty(), |ui| {
-                    if ui.small_button(t("Speichern …", "Save …")).on_hover_text(t("Als M3U-Playlist speichern", "Save as an M3U playlist")).clicked() {
-                        action = Some(Action::Save);
-                    }
-                    if ui.small_button(t("Leeren", "Clear")).clicked() {
-                        action = Some(Action::Clear);
-                    }
-                });
-            });
-            let wide = ui.available_width() > 560.0;
-            let mid = ui.available_width() > 400.0;
-            let mut start = None;
-            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                egui::Grid::new("tracks").striped(true).min_col_width(24.0).show(ui, |ui| {
-                    player::theme::bold(ui, t("Nr.", "No."));
-                    player::theme::bold(ui, t("Titel", "Title"));
-                    if mid {
-                        player::theme::bold(ui, t("Interpret", "Artist"));
-                    }
-                    if wide {
-                        player::theme::bold(ui, "Album");
-                    }
-                    player::theme::bold(ui, t("Dauer", "Length"));
-                    ui.end_row();
-                    for (i, track) in self.tracks.iter().enumerate() {
-                        let broken = self.failed.contains(&i);
-                        let current = self.current == Some(i) || (self.current.is_none() && self.last_track == Some(i));
-                        ui.label(track.track.map(|n| n.to_string()).unwrap_or_default());
-                        let title = if broken { tf!("[defekt] {}", "[broken] {}", track.display_title()) } else { track.display_title().to_string() };
-                        let row = ui.selectable_label(current, title);
-                        if self.scroll_to_last && self.last_track == Some(i) {
-                            row.scroll_to_me(Some(egui::Align::Center));
-                            self.scroll_to_last = false;
-                        }
-                        if row.clicked() && !broken {
-                            start = Some(i);
-                        }
-                        row.context_menu(|ui| {
-                            if ui.button(t("Aus der Warteschlange entfernen", "Remove from queue")).clicked() {
-                                action = Some(Action::Remove(i));
-                            }
-                        });
-                        if mid {
-                            ui.label(track.artist.as_deref().unwrap_or(""));
-                        }
-                        if wide {
-                            ui.label(track.album.as_deref().unwrap_or(""));
-                        }
-                        ui.label(track.duration_s.map(waveform::format_time).unwrap_or_default());
-                        ui.end_row();
-                    }
-                });
-            });
-            if let Some(i) = start {
+        use browse_ui::Action;
+        use player::queue_monitor::{queue, QueueAct, QueueView};
+        let playing = self.current.is_some() && self.engine.as_ref().is_ok_and(|e| !e.is_paused());
+        let view = QueueView {
+            tracks: &self.tracks,
+            current: self.current,
+            marked: self.last_track,
+            failed: &self.failed,
+            scroll_to: if self.scroll_to_last { self.last_track } else { None },
+            playing,
+        };
+        let act = queue(ui, &view, &mut self.queue_state);
+        if self.scroll_to_last && (self.last_track.is_none() || !self.tracks.is_empty()) {
+            self.scroll_to_last = false;
+        }
+        match act? {
+            QueueAct::Start(i) => {
                 self.start_track(i);
+                None
             }
-            action
+            QueueAct::Remove(i) => Some(Action::Remove(i)),
+            QueueAct::Move(from, to) => Some(Action::Move(from, to)),
+            QueueAct::Open => Some(Action::Open),
+            QueueAct::Save => Some(Action::Save),
+            QueueAct::Clear => Some(Action::Clear),
+        }
     }
 
     /// Rechts: Klang in drei Reitern.
@@ -1953,8 +1934,8 @@ impl App {
     fn route_switch(&mut self, ui: &mut egui::Ui) {
         let Ok(engine) = &self.engine else { return };
         let entries = [
-            (Route::Phono, t("Platte", "Vinyl"), !engine.phono_bypass(), player::theme::TEAL),
-            (Route::Tube, t("Röhre", "Tube"), !engine.tube_bypass(), player::theme::ACCENT),
+            (Route::Phono, t("Platte", "Vinyl"), !engine.phono_bypass(), player::theme::teal()),
+            (Route::Tube, t("Röhre", "Tube"), !engine.tube_bypass(), player::theme::accent()),
         ];
         let width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
         ui.horizontal(|ui| {
@@ -1980,7 +1961,7 @@ impl App {
             }
         });
         ui.add_space(2.0);
-        let color = if self.route == Route::Phono { player::theme::TEAL } else { player::theme::ACCENT };
+        let color = if self.route == Route::Phono { player::theme::teal() } else { player::theme::accent() };
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 2.0), egui::Sense::hover());
         ui.painter().rect_filled(rect, 1.0, color);
     }
@@ -2637,13 +2618,33 @@ impl App {
     fn global_options(&mut self, ui: &mut egui::Ui) {
         let Ok(engine) = &self.engine else { return };
         ui.set_min_width(360.0);
+        player::theme::heading(ui, t("Sparmodus", "Eco mode"));
+        let mut eco = engine.eco();
+        ui.horizontal(|ui| {
+            for (level, de, en, tip_de, tip_en) in [
+                (0, "Aus", "Off", "Volle Rechengenauigkeit.", "Full accuracy."),
+                (1, "Eco", "Eco", "Die Platte rechnet mit 4× statt 8× Oversampling, die Röhre immer mit 4×. Aus sind Brummen, Mikrofonie und Netzteil-Welligkeit der Röhre sowie die Störungen der Platte (Knistern, Rumpeln, Gleichlauf, Rillenrauschen, Plattenschlag). Spart etwa ein Viertel bis ein Drittel der Rechenlast; der Grundklang bleibt.", "The vinyl stage computes at 4× instead of 8× oversampling, the tube always at 4×. Off are hum, microphonics and supply ripple of the tube and the disturbances of the record (crackle, rumble, wow and flutter, groove noise, warp). Saves about a quarter to a third of the load; the basic sound stays."),
+                (2, "Eco+", "Eco+", "Wie Eco, dazu ohne Gegenkopplung der Röhre. Spart noch einmal etwa ein Sechstel, klingt aber hörbar anders: mehr Klirr, weniger Dämpfung des Lautsprechers.", "Like Eco, and also without the tube's negative feedback. Saves another sixth or so, but sounds audibly different: more distortion, less damping of the speaker."),
+            ] {
+                if ui.selectable_value(&mut eco, level, t(de, en)).on_hover_text(t(tip_de, tip_en)).changed() {
+                    engine.set_eco(eco);
+                    self.pending_circuit = true;
+                }
+            }
+        });
+        hint(ui, t("Schont die CPU (Laptop, Akku): gemessen etwa ein Drittel weniger Rechenschritte bei Eco, knapp die Hälfte bei Eco+. Die Prozentanzeige sinkt dabei kaum, weil der Prozessor dann langsamer taktet; der Gewinn zeigt sich im Stromverbrauch. Die Wahl der Eigenschaften bleibt erhalten und gilt wieder, wenn du den Sparmodus ausschaltest.", "Saves CPU (laptop, battery): measured about a third fewer computing steps with Eco, almost half with Eco+. The percentage display barely drops because the processor then clocks lower; the gain shows in power use. Your choice of features is kept and applies again when you switch eco mode off."));
+        ui.add_space(4.0);
+        ui.separator();
         player::theme::heading(ui, t("Rechengenauigkeit", "Calculation accuracy"));
         let mut eight = engine.oversampling() == 8;
-        if ui
-            .checkbox(&mut eight, t("8-faches Oversampling (statt 4-fach)", "8× oversampling (instead of 4×)"))
-            .on_hover_text(t("Rechnet die Röhrenstufen mit 384 statt 192 kHz bei 48 kHz Wiedergabe. Weniger Aliasing bei harter Übersteuerung, etwa der Gegentakt-Endstufe nahe Vollaussteuerung. Doppelter Rechenaufwand; die Verzögerung bleibt gleich. Die Schaltung wird dafür neu gebaut.", "Computes the tube stages at 384 instead of 192 kHz for 48 kHz playback. Less aliasing at hard overdrive, for example the push-pull output stage near full scale. Twice the computing effort; the delay stays the same. The circuit is rebuilt for this."))
-            .changed()
-        {
+        let changed = ui
+            .add_enabled_ui(eco == 0, |ui| {
+                ui.checkbox(&mut eight, t("8-faches Oversampling (statt 4-fach)", "8× oversampling (instead of 4×)"))
+                    .on_hover_text(t("Rechnet die Röhrenstufen mit 384 statt 192 kHz bei 48 kHz Wiedergabe. Weniger Aliasing bei harter Übersteuerung, etwa der Gegentakt-Endstufe nahe Vollaussteuerung. Doppelter Rechenaufwand; die Verzögerung bleibt gleich. Die Schaltung wird dafür neu gebaut. Im Sparmodus immer 4-fach.", "Computes the tube stages at 384 instead of 192 kHz for 48 kHz playback. Less aliasing at hard overdrive, for example the push-pull output stage near full scale. Twice the computing effort; the delay stays the same. The circuit is rebuilt for this. Always 4× in eco mode."))
+                    .changed()
+            })
+            .inner;
+        if changed {
             engine.set_oversampling(if eight { 8 } else { 4 });
             self.pending_circuit = true;
         }
@@ -2662,6 +2663,16 @@ impl App {
             hint(ui, &tf!("Spitzenpegel {avg:.1} dBFS", "Peak level {avg:.1} dBFS"));
         }
 
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            use player::theme::Appearance;
+            ui.label(t("Erscheinungsbild", "Appearance"));
+            for (a, de, en) in [(Appearance::Light, "Hell", "Light"), (Appearance::Dark, "Dunkel", "Dark"), (Appearance::System, "System", "System")] {
+                ui.selectable_value(&mut self.appearance, a, t(de, en));
+            }
+        })
+        .response
+        .on_hover_text(t("Hell im Stil der TIU-Programme, Dunkel im Stil der ersten Winamp-Version, System folgt der Einstellung des Betriebssystems", "Light in the style of the TIU programs, dark in the style of the first Winamp, System follows the operating system setting"));
         ui.add_space(4.0);
         ui.checkbox(&mut self.genre_column, t("Genre als zusätzliche Spalte (Bibliothek, Server)", "Genre as an extra column (library, server)"))
             .on_hover_text(t("Zeigt statt dreier vier Spalten: Genre, Künstler, Album, Titel. Das Genre kommt aus den Tags der Dateien bzw. vom Server.", "Shows four columns instead of three: genre, artist, album, track. The genre comes from the files' tags or from the server."));
@@ -2989,12 +3000,20 @@ impl eframe::App for App {
             if let Some(cpu) = process_cpu_seconds() {
                 let dt = self.proc_cpu.0.elapsed().as_secs_f64();
                 let now = ((cpu - self.proc_cpu.1) / dt * 100.0) as f32;
+                // Mittlerer Takt: verbrauchte Zyklen je Sekunde Rechenzeit (nur sinnvoll, wenn genug gerechnet wurde)
+                if let Some(cyc) = process_cycles() {
+                    let busy = cpu - self.proc_clock.1;
+                    let ghz = if busy > 0.02 { Some(((cyc - self.proc_clock.0) / busy / 1e9) as f32).filter(|g| (0.1..8.0).contains(g)) } else { None };
+                    let smooth = ghz.map(|g| self.proc_clock.2.map_or(g, |o| o + (g - o) * 0.3)).or(self.proc_clock.2);
+                    self.proc_clock = (cyc, cpu, smooth);
+                }
                 self.proc_cpu = (std::time::Instant::now(), cpu, Some(self.proc_cpu.2.map_or(now, |o| o + (now - o) * 0.5)));
             }
         }
+        let eco = self.engine.as_ref().is_ok_and(|e| e.eco() > 0);
         let wait = match (playing, self.show_graphs) {
-            (true, true) => 40,
-            (true, false) => 60,
+            (true, true) => if eco { 90 } else { 40 },
+            (true, false) => if eco { 120 } else { 60 },
             (false, _) => 500,
         };
         ctx.request_repaint_after(Duration::from_millis(wait));
@@ -3006,6 +3025,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         HELP.store(self.show_help, Ordering::Relaxed);
+        player::theme::apply(ui.ctx(), self.appearance, ui.ctx().system_theme() == Some(egui::Theme::Dark));
         // Ohne Hilfe auch keine Hinweise beim Überfahren.
         let delay = if self.show_help { 0.5 } else { 1.0e9 };
         ui.ctx().global_style_mut(|st| st.interaction.tooltip_delay = delay);
@@ -3121,6 +3141,19 @@ fn process_cpu_seconds() -> Option<f64> {
     let tv = |t: libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 * 1e-6;
     Some(tv(u.ru_utime) + tv(u.ru_stime))
 }
+/// Vom Programm bisher verbrauchte Prozessortakte (Zyklen); nur unter macOS lesbar.
+#[cfg(target_os = "macos")]
+fn process_cycles() -> Option<f64> {
+    // rusage_info_v4 als 64-Bit-Wörter: 2 Wörter UUID, dann Zähler; ri_cycles steht an Wort 32.
+    let mut buf = [0u64; 128];
+    // SAFETY: proc_pid_rusage schreibt höchstens die Größe der Struktur (v4) in den Puffer, der größer ist.
+    let r = unsafe { libc::proc_pid_rusage(libc::getpid(), 4, buf.as_mut_ptr() as *mut libc::rusage_info_t) };
+    (r == 0 && buf[32] > 0).then_some(buf[32] as f64)
+}
+#[cfg(not(target_os = "macos"))]
+fn process_cycles() -> Option<f64> {
+    None
+}
 #[cfg(not(unix))]
 fn process_cpu_seconds() -> Option<f64> {
     None
@@ -3181,9 +3214,8 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             // Sprache: gemerkte Wahl, sonst die Systemsprache (Deutsch, wenn das System deutsch ist, sonst Englisch)
             i18n::set(saved.text("lang").and_then(i18n::from_key).unwrap_or_else(i18n::detect));
-            // Helle Oberfläche im Stil der TIU-Audioprogramme, unabhängig vom Erscheinungsbild des Systems
-            cc.egui_ctx.set_theme(egui::ThemePreference::Light);
-            cc.egui_ctx.set_visuals_of(egui::Theme::Light, player::theme::visuals());
+            // Hell (TIU-Stil) oder dunkel (Winamp-Stil); gewählt wird in den Optionen, nicht vom System erzwungen
+            player::theme::install(&cc.egui_ctx);
             let mut app = App::new(None);
             app.apply_settings(&saved);
             if let Some(file) = settings::default_path().and_then(|p| p.parent().map(|d| d.join("library.tsv"))) {

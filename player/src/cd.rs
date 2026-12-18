@@ -76,6 +76,7 @@ pub fn build_disc(raw: &cd_sys::RawDisc) -> Option<Disc> {
                 disc: None,
                 track: Some(number),
                 genre: None,
+                year: None,
                 duration_s: Some(f64::from(frames) / 75.0),
                 remote,
             }

@@ -113,7 +113,7 @@ fn unescape(s: &str) -> String {
 
 impl Index {
     pub fn render(&self) -> String {
-        let mut text = String::from("tiu-library 2\n");
+        let mut text = String::from("tiu-library 3\n");
         for r in &self.roots {
             text.push_str(&format!("R\t{}\n", escape(&r.to_string_lossy())));
         }
@@ -133,6 +133,7 @@ impl Index {
                 number(t.track),
                 t.duration_s.map(|d| d.to_string()).unwrap_or_default(),
                 word(&t.genre),
+                number(t.year),
             ];
             text.push_str(&format!("T\t{}\n", fields.join("\t")));
         }
@@ -142,17 +143,20 @@ impl Index {
     /// Unbekannte oder beschädigte Zeilen werden übergangen.
     pub fn parse(text: &str) -> Self {
         let mut index = Index::default();
-        // Die ältere Fassung kannte kein Genre: ihre Einträge gelten als veraltet und werden beim nächsten Einlesen
+        // Die älteren Fassungen kannten kein Genre oder kein Jahr: ihre Einträge gelten als veraltet und werden beim nächsten Einlesen
         // neu gelesen
-        let old = !text.starts_with("tiu-library 2");
+        let old = !text.starts_with("tiu-library 3");
         for line in text.lines() {
             let mut f: Vec<&str> = line.split('\t').collect();
             if f.first() == Some(&"T") && f.len() == 11 {
                 f.push("");
             }
+            if f.first() == Some(&"T") && f.len() == 12 {
+                f.push("");
+            }
             match f.as_slice() {
                 ["R", root] => index.roots.push(PathBuf::from(unescape(root))),
-                ["T", path, modified, size, title, artist, album_artist, album, disc, track, duration, genre] => {
+                ["T", path, modified, size, title, artist, album_artist, album, disc, track, duration, genre, year] => {
                     let path = PathBuf::from(unescape(path));
                     let word = |s: &str| (!s.is_empty()).then(|| unescape(s));
                     let (Ok(modified), Ok(size)) = (modified.parse(), size.parse()) else { continue };
@@ -167,6 +171,7 @@ impl Index {
                             track: track.parse().ok(),
                             duration_s: duration.parse().ok(),
                             genre: word(genre),
+                            year: year.parse().ok(),
                             remote: None,
                         },
                         album_artist: word(album_artist),
@@ -269,7 +274,7 @@ mod tests {
     use super::*;
 
     fn entry(path: &str, artist: Option<&str>, album_artist: Option<&str>, album: Option<&str>, number: u32) -> Entry {
-        let track = Track { path: path.into(), file_name: path.into(), title: Some(path.into()), artist: artist.map(Into::into), album: album.map(Into::into), disc: None, track: Some(number), genre: None, duration_s: Some(1.5), remote: None };
+        let track = Track { path: path.into(), file_name: path.into(), title: Some(path.into()), artist: artist.map(Into::into), album: album.map(Into::into), disc: None, track: Some(number), genre: None, year: None, duration_s: Some(1.5), remote: None };
         Entry { track, album_artist: album_artist.map(Into::into), modified: 7, size: 9 }
     }
 
@@ -316,6 +321,9 @@ mod tests {
         // Das Genre bleibt in der Datei; eine Datei der älteren Fassung hat keins und gilt als veraltet
         let again = Index::parse(&lib.index.render());
         assert_eq!(again, *lib.index);
+        let mut dated = (*lib.index).clone();
+        dated.entries[0].track.year = Some(1971);
+        assert_eq!(Index::parse(&dated.render()).entries[0].track.year, Some(1971), "das Jahr bleibt in der Datei");
         let old = "tiu-library 1\nT\tp\t5\t6\tTitel\tKünstler\t\tAlbum\t\t3\t1.5\n";
         let parsed = Index::parse(old);
         assert_eq!((parsed.entries[0].modified, parsed.entries[0].track.genre.clone()), (0, None));

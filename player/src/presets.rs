@@ -67,13 +67,18 @@ const FACTORY: [&str; 10] = [
     include_str!("../presets/09_neutral.txt"),
 ];
 
-const FACTORY_PHONO: [&str; 6] = [
+const FACTORY_PHONO: [&str; 11] = [
     include_str!("../presets/phono/09_start.txt"),
     include_str!("../presets/phono/10_neutral.txt"),
     include_str!("../presets/phono/11_mm_typical.txt"),
     include_str!("../presets/phono/12_mc_fine.txt"),
     include_str!("../presets/phono/13_worn.txt"),
     include_str!("../presets/phono/14_odd.txt"),
+    include_str!("../presets/phono/15_mm_tube_passive.txt"),
+    include_str!("../presets/phono/16_mm_transistor.txt"),
+    include_str!("../presets/phono/17_mc_step_up_30.txt"),
+    include_str!("../presets/phono/18_mc_step_up_20_tube.txt"),
+    include_str!("../presets/phono/19_warped_heavy_arm.txt"),
 ];
 
 const FACTORY_TOTAL: [&str; 6] = [

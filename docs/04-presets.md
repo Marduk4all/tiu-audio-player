@@ -62,7 +62,7 @@ Es gibt drei Arten von Presets. Ein **Röhren-Preset** (die zehn oben) setzt nur
 | Art | Mitgeliefert | Eigene Presets |
 |---|---|---|
 | Röhre | 10 (siehe oben) | Ordner `presets` |
-| Platte | Start-Preset Vinyl (Willkommen!) · Platte neutral · Typisches MM-System · Feines MC-System · Alte Pressung, Innenrille · Klirrender Tonabnehmer | Ordner `presets_phono` |
+| Platte | Start-Preset Vinyl (Willkommen!) · Platte neutral · Typisches MM-System · Feines MC-System · Alte Pressung, Innenrille · Klirrender Tonabnehmer · MM an Röhren-Phono (passiv) · MM an Transistor-Phono (nüchtern) · MC mit Übertrager 1:30 · MC mit Übertrager 1:20 an Röhre · Verzogene Platte, schwerer Arm | Ordner `presets_phono` |
 | Gesamt | Start-Preset Gesamt (Willkommen!) · Digital pur · Hi-Fi-Anlage der 1960er mit Platte · Warmer Plattenabend · Küchenradio mit alter Platte · Gealterte Anlage | Ordner `presets_total` |
 
 Die Ordner liegen neben `settings.txt`. Ein Platten-Preset enthält Tonabnehmer, Nadel, Plattenposition, Limiter-Schwelle, Bass-mono-Grenze, Last, die Schalter und die Pegel der Störungen (`phono_cart`, `phono_stylus`, `phono_pos`, `phono_limiter`, `phono_bassmono`, `phono_load_ohm`, `phono_load_pf`, `phono_feat_*`, `phono_rumble_db`, `phono_wow_pct`, `phono_crackle_rate`, `phono_noise_db`, `phono_arm_mass`, `phono_compliance`, `phono_warp_mm`). Nicht enthalten ist, ob die Platte an ist.

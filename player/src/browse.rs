@@ -194,6 +194,16 @@ pub fn after_remove(index: usize, at: usize) -> Option<usize> {
     }
 }
 
+/// Neue Stelle eines Listeneintrags, nachdem der Eintrag `from` herausgenommen und so wieder eingesetzt wurde,
+/// dass er danach an Stelle `to` steht.
+pub fn after_move(index: usize, from: usize, to: usize) -> usize {
+    if index == from {
+        return to;
+    }
+    let without = if index > from { index - 1 } else { index };
+    if without >= to { without + 1 } else { without }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,5 +260,14 @@ mod tests {
     fn indices_follow_insertions_and_removals() {
         assert_eq!((after_insert(1, 2), after_insert(2, 2)), (1, 3));
         assert_eq!((after_remove(1, 2), after_remove(2, 2), after_remove(3, 2)), (Some(1), None, Some(2)));
+        // Verschieben: die Stellen aller Einträge stimmen mit der wirklich verschobenen Liste überein
+        for (n, from, to) in [(6usize, 1usize, 4usize), (6, 4, 1), (6, 0, 5), (6, 5, 0), (6, 2, 2), (2, 0, 1)] {
+            let mut list: Vec<usize> = (0..n).collect();
+            let item = list.remove(from);
+            list.insert(to, item);
+            for old in 0..n {
+                assert_eq!(list[after_move(old, from, to)], old, "n={n} from={from} to={to} old={old}");
+            }
+        }
     }
 }

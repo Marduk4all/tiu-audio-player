@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Entwurf: Warteschlange als Monitor</title>
+<style>
+  .theme-light{--panel:#FAFAFD;--edge:#CFCDE6;--slot:#DAD9EA;--slotedge:#B7B5D3;--well:#E3E2F0;--key:#EFEEF8;--knobedge:#8E8BB0;
+    --text:#444;--soft:#6B6990;--accent:#534AB7;--accent2:#7F77DD;--deep:#3C3489;--lcd:#E8F3EF;--lcdedge:#B9D8CE;--lcdtext:#0F6E56;--lcddim:#6FA897;
+    --row:#F2F9F6;--rowalt:#E8F3EF;--cur:#534AB7;--curtext:#fff;--red:#E24B4A;--bg:#F1F0F8}
+  .theme-dark{--panel:#2B2B37;--edge:#4A4A5C;--slot:#222228;--slotedge:#4A4A58;--well:#222328;--key:#3A3A48;--knobedge:#6A6A80;
+    --text:#C8C8C8;--soft:#9A9AAE;--accent:#00E000;--accent2:#00B800;--deep:#00E000;--lcd:#1A1A1A;--lcdedge:#3A3A3A;--lcdtext:#00E000;--lcddim:#2F8F2F;
+    --row:#1A1A1A;--rowalt:#1D1F1E;--cur:#00E000;--curtext:#000;--red:#FF5555;--bg:#1B1B22}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Segoe UI",Ubuntu,sans-serif;background:#F1F0F8;color:#444;padding:28px}
+  h1{font-size:15px;font-weight:600;margin:0 0 4px;color:#3C3489}
+  p.sub{margin:0 0 18px;font-size:12px;color:#6B6990;max-width:900px;line-height:1.5}
+  .stage{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}
+  .case{padding:14px;border-radius:8px;background:var(--bg)}
+  .cap{font-size:11px;margin:0 0 8px;color:var(--soft)}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .q{width:372px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;position:relative;display:flex;flex-direction:column;color:var(--text)}
+  .q::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--accent2);border-radius:6px 6px 0 0}
+  .head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 10px 6px}
+  .title{font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--deep)}
+  .lcd{background:var(--lcd);border:1px solid var(--lcdedge);border-radius:3px;color:var(--lcdtext);font-size:10.5px;padding:2px 7px;letter-spacing:.04em}
+  .rib{height:1px;background:var(--edge);margin:2px 10px 8px}
+  .screen{flex:1;margin:0 10px;background:var(--lcd);border:1px solid var(--lcdedge);border-radius:4px;display:flex;overflow:hidden;min-height:0;position:relative}
+  .list{flex:1;overflow:hidden;position:relative}
+  .r{height:22px;display:flex;align-items:center;gap:6px;padding:0 8px 0 4px;font-size:11.5px;color:var(--lcdtext);white-space:nowrap}
+  .r:nth-child(even){background:var(--rowalt)}
+  .r .g{width:8px;font-size:9px;letter-spacing:-2px;color:var(--lcddim);opacity:.0}
+  .r:hover .g{opacity:1}
+  .r .n{width:20px;text-align:right;color:var(--lcddim)}
+  .r .t{flex:1;overflow:hidden;text-overflow:ellipsis}
+  .r .t i{font-style:normal;color:var(--lcddim);margin-left:6px;font-size:10.5px}
+  .r .y,.r .l{color:var(--lcddim);font-size:10.5px}
+  .r .y{width:32px;text-align:right}.r .l{width:36px;text-align:right}
+  .r.done .t,.r.done .n{opacity:.55}
+  .r.cur{background:var(--cur);color:var(--curtext)}
+  .r.cur .n,.r.cur .t i,.r.cur .y,.r.cur .l{color:var(--curtext);opacity:.8}
+  .r.cur .t{font-weight:700}
+  .r.bad .t{color:var(--red);text-decoration:line-through}
+  .eq{display:inline-flex;gap:1px;align-items:flex-end;height:10px;width:11px}
+  .eq b{width:2px;background:var(--curtext);animation:eq 0.9s ease-in-out infinite}
+  .eq b:nth-child(2){animation-delay:.2s}.eq b:nth-child(3){animation-delay:.45s}
+  @keyframes eq{0%,100%{height:3px}50%{height:10px}}
+  .drop{position:absolute;left:0;right:0;height:2px;background:var(--accent);box-shadow:0 0 6px var(--accent)}
+  .ghost{position:absolute;left:14px;right:34px;height:22px;background:var(--accent);opacity:.18;border-radius:2px}
+  /* Übersichtsleiste rechts: ganze Warteschlange, gespielt gedimmt, Sichtfenster als Rahmen */
+  .map{width:12px;margin:3px 3px 3px 0;border-radius:2px;background:var(--slot);position:relative;flex:none}
+  .map .done{position:absolute;left:0;right:0;top:0;background:var(--lcddim);opacity:.45;border-radius:2px 2px 0 0}
+  .map .cur{position:absolute;left:-1px;right:-1px;height:3px;background:var(--accent)}
+  .map .view{position:absolute;left:1px;right:1px;border:1px solid var(--accent);border-radius:2px}
+  .foot{display:flex;align-items:center;gap:6px;padding:8px 10px 10px}
+  .key{border:1px solid var(--knobedge);background:var(--key);border-radius:4px;font-size:10px;font-weight:700;letter-spacing:.07em;color:var(--soft);height:24px;padding:0 9px;display:flex;align-items:center}
+  .sp{flex:1}
+  .sum{font-size:10.5px;color:var(--soft)}
+  .note{margin-top:18px;font-size:12px;line-height:1.6;color:#555;max-width:920px}
+  .note b{color:#3C3489}.note li{margin-bottom:3px}
+</style>
+</head>
+<body>
+<h1>Entwurf – die Warteschlange als Monitor</h1>
+<p class="sub">Reine Darstellung, nichts verdrahtet. Gleiche Bauart wie die Streifen (Kopf mit Rippe, LCD-Fenster, Tasten unten), aber die Höhe ist frei: Der Monitor füllt den Platz zwischen Titelzeile und unterem Rand. Drei Varianten: hoch in Hell, niedrig in Hell, hoch in Dunkel (Winamp-Farben).</p>
+
+<div class="stage" id="stage"></div>
+
+<div class="note">
+<b>Was neu ist gegenüber der heutigen Liste</b>
+<ul>
+  <li><b>Eine Zeile pro Titel</b> statt Tabelle: Nr., Titel mit Interpret dahinter (grau), Jahr, Dauer. Das Album steht im Tooltip. Die Zeilenhöhe ist fest, damit die Zahl sichtbarer Zeilen mit der Höhe wächst und schrumpft.</li>
+  <li><b>Laufender Titel</b> als gefüllter Balken in der Akzentfarbe mit kleinen Pegelsäulen. Schon gespielte Titel sind gedimmt, defekte rot durchgestrichen.</li>
+  <li><b>Übersichtsleiste rechts</b> (statt Scrollbalken): die ganze Warteschlange als schmaler Streifen. Gespielter Teil abgedunkelt, Marke für den laufenden Titel, Rahmen für den sichtbaren Ausschnitt. Klick oder Ziehen darin springt durch die Liste.</li>
+  <li><b>Kopf:</b> Titelzahl und Gesamtdauer als LCD; unten „Rest“ als Zeit bis zum Ende der Warteschlange.</li>
+  <li><b>Ziehen zum Umsortieren:</b> Griff links erscheint beim Darüberfahren; beim Ziehen bleibt die Zeile als Schatten stehen, eine leuchtende Linie zeigt die Einfügestelle.</li>
+  <li><b>Tasten unten:</b> Öffnen, Speichern, Leeren, wie jetzt. Rechtsklick auf eine Zeile: Entfernen.</li>
+  <li><b>Bei kleiner Höhe</b> (Beispiel 2) bleibt der laufende Titel immer sichtbar, mit je einer Zeile davor und danach; die Tasten rücken in die Kopfzeile.</li>
+</ul>
+</div>
+
+<script>
+const T=[["Demonstrate","Kosheen","2001","7:00"],["Hide U","Kosheen","2001","4:51"],["Catch","Kosheen","2001","3:22"],["Cover","Kosheen","2001","3:56"],["Harder","Kosheen","2001","4:16"],["(Slip & Slide) Suicide","Kosheen","2001","3:51"],["Empty Skies","Kosheen","2001","4:12"],["I Want It All","Kosheen","2001","5:05"],["Resist","Kosheen","2001","4:47"],["Hungry","Kosheen","2001","5:33"],["Face In A Crowd","Kosheen","2001","3:44"],["Pride","Kosheen","2001","4:01"],["Crualty","Kosheen","2001","4:04"],["Let Go","Kosheen","2001","4:20"],["Fields In Flames","Korpiklaani","2009","3:52"],["Pine Woods","Korpiklaani","2009","4:26"],["Beer Beer","Korpiklaani","2009","3:00"],["Old Tale","Korpiklaani","2009","5:39"]];
+function row(i,cls,cur){const [t,a,y,l]=T[i];return `<div class="r ${cls}"><span class="g">⋮⋮</span><span class="n">${i+1}</span><span class="t">${cur?'<span class="eq"><b></b><b></b><b></b></span> ':''}${t}<i>${a}</i></span><span class="y">${y}</span><span class="l">${l}</span></div>`}
+function q(theme,cap,h,first,count,cur,opts={}){
+  const total=T.length,rows=[];
+  for(let i=first;i<first+count;i++)rows.push(row(i,(i<cur?'done ':'')+(i==cur?'cur ':'')+(opts.bad==i?'bad':''),i==cur));
+  const mapH=h-(opts.compact?66:104);
+  const done=cur/total*100, vt=first/total*100, vh=count/total*100;
+  const drop=opts.drop!=null?`<div class="drop" style="top:${(opts.drop-first)*22}px"></div><div class="ghost" style="top:${(opts.ghost-first)*22}px"></div>`:'';
+  const head=opts.compact?`<div class="head"><span class="title">QUEUE</span><span class="lcd mono">${total} · 1:18:42</span><span class="sp"></span><span class="key">+</span><span class="key" style="margin-left:4px">▤</span><span class="key" style="margin-left:4px">✕</span></div>`
+   :`<div class="head"><span class="title">QUEUE</span><span class="lcd mono">${total} Titel · 1:18:42</span></div>`;
+  const foot=opts.compact?'':`<div class="foot"><span class="key">ÖFFNEN</span><span class="key">SPEICHERN</span><span class="key">LEEREN</span><span class="sp"></span><span class="sum mono">Rest 1:05:30</span></div>`;
+  return `<div class="case ${theme}"><p class="cap">${cap}</p><section class="q" style="height:${h}px">${head}<div class="rib"></div>
+  <div class="screen"><div class="list">${rows.join('')}${drop}</div><div class="map"><div class="done" style="height:${done}%"></div><div class="cur" style="top:${done}%"></div><div class="view" style="top:${vt}%;height:${vh}%"></div></div></div>${foot}</section></div>`}
+document.getElementById('stage').innerHTML=
+ q('theme-light','1 · hoch (z. B. Fenster groß, Grafik aus)',420,0,15,3,{drop:8,ghost:5})+
+ q('theme-light','2 · niedrig (Platz knapp): nur Umgebung des laufenden Titels',170,2,5,3,{compact:true})+
+ q('theme-dark','3 · hoch, Dunkelmodus',420,0,15,3,{bad:6});
+</script>
+</body>
+</html>

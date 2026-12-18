@@ -62,7 +62,7 @@ There are three kinds of presets. A **tube preset** (the ten above) sets only th
 | Kind | Built in | Your own presets |
 |---|---|---|
 | Tube | 10 (see above) | folder `presets` |
-| Vinyl | Start preset vinyl (Welcome!) · Vinyl: neutral · Typical MM cartridge · Fine MC cartridge · Old pressing, inner groove · Distorting cartridge | folder `presets_phono` |
+| Vinyl | Start preset vinyl (Welcome!) · Vinyl: neutral · Typical MM cartridge · Fine MC cartridge · Old pressing, inner groove · Distorting cartridge · MM on tube phono stage (passive) · MM on transistor phono stage (sober) · MC with step-up transformer 1:30 · MC with step-up transformer 1:20 on tube · Warped record, heavy arm | folder `presets_phono` |
 | Overall | Start preset overall (Welcome!) · Pure digital · 1960s hi-fi with a record · Warm record evening · Kitchen radio with an old record · Aged system | folder `presets_total` |
 
 The folders are next to `settings.txt`. A vinyl preset contains cartridge, stylus, record position, limiter threshold, bass-mono limit, load, the switches and the disturbance levels (`phono_cart`, `phono_stylus`, `phono_pos`, `phono_limiter`, `phono_bassmono`, `phono_load_ohm`, `phono_load_pf`, `phono_feat_*`, `phono_rumble_db`, `phono_wow_pct`, `phono_crackle_rate`, `phono_noise_db`, `phono_arm_mass`, `phono_compliance`, `phono_warp_mm`). It does not contain whether the record is on.

@@ -488,6 +488,8 @@ pub enum Action {
     Append(usize),
     AppendAll,
     Remove(usize),
+    /// Titel der Warteschlange verschieben: von Stelle, auf Stelle (Stelle nach dem Verschieben).
+    Move(usize, usize),
     Clear,
     Save,
     Open,
@@ -1148,6 +1150,7 @@ impl App {
                 self.status.clear();
             }
             Action::Remove(i) => self.remove_track(i),
+            Action::Move(from, to) => self.move_track(from, to),
             Action::Clear => {
                 if let Ok(engine) = &self.engine {
                     engine.stop();
@@ -1205,6 +1208,20 @@ impl App {
         self.failed = self.failed.iter().filter_map(|&i| moved(i)).collect();
     }
 
+    /// Einen Titel der Warteschlange an eine andere Stelle setzen. Wiedergabe und Markierungen folgen dem Titel.
+    pub(super) fn move_track(&mut self, from: usize, to: usize) {
+        if from >= self.tracks.len() || to >= self.tracks.len() || from == to {
+            return;
+        }
+        let track = self.tracks.remove(from);
+        self.tracks.insert(to, track);
+        let moved = |i: usize| browse::after_move(i, from, to);
+        self.current = self.current.map(moved);
+        self.last_track = self.last_track.map(moved);
+        self.wave_for = self.wave_for.map(moved);
+        self.failed = self.failed.iter().map(|&i| moved(i)).collect();
+    }
+
     /// Nur diese Datei spielen: Sie ersetzt die Warteschlange, die Spalten bleiben.
     pub(super) fn open_file(&mut self, path: &Path) {
         if let Ok(engine) = &self.engine {
@@ -1235,7 +1252,7 @@ mod tests {
     use super::*;
 
     fn track(name: &str) -> Track {
-        Track { path: PathBuf::from(name), file_name: name.into(), title: None, artist: None, album: None, disc: None, track: None, genre: None, duration_s: None, remote: None }
+        Track { path: PathBuf::from(name), file_name: name.into(), title: None, artist: None, album: None, disc: None, track: None, genre: None, year: None, duration_s: None, remote: None }
     }
 
     #[test]
