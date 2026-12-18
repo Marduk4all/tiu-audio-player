@@ -37,6 +37,8 @@ jobs:
           # Stylesheet mit Version verlinken, damit Browser nach Änderungen nicht die alte Fassung nutzen.
           v=${GITHUB_SHA::7}
           sed -i "s#href=\"style.css\"#href=\"style.css?v=$v\"#; s#href=\"../style.css\"#href=\"../style.css?v=$v\"#" _site/index.html _site/de/index.html
+          # Ebenso die Screenshots, sonst zeigt der Browser nach einer Aktualisierung die alten Bilder.
+          sed -i -E "s#(images/(gui|strips|transport|graphs)-[a-z-]+\.png)#\1?v=$v#g" _site/index.html _site/de/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
