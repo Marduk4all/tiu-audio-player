@@ -27,11 +27,12 @@
 ## Der Player
 
 - **Vier Quellen:** Dateien in drei Ordnerebenen, **Audio-CD** (sektorweise gelesen, mit Auswerfen), Bibliothek nach Tags (wahlweise mit Genre-Spalte) oder Subsonic-/OpenSubsonic-Server wie Navidrome. Spaltenbreiten einstellbar.
-- **Warteschlange und M3U-Playlists**, lückenlose Wiedergabe, MP3, M4A, FLAC, Ogg, WAV, AIFF.
+- **Warteschlange als Monitor** im Stil der Streifen: Spalten mit Titel, Interpret, Album, Jahr und Dauer, Umsortieren per Drag and Drop, M3U-Playlists, lückenlose Wiedergabe, MP3, M4A, FLAC, Ogg, WAV, AIFF.
 - **Merkt sich** den zuletzt gespielten Titel, auch auf dem Server.
 - **Wellenform** mit dem Titel als Wasserzeichen.
 - **Fünf Streifen** neben der Warteschlange: **Transport** (CPU-Zeiger, Interpret und Titel mit Lauftext, Quelle, Format und Datenrate mit Mono-/Stereo-Symbol, Repeat, Shuffle, *Bypass Simulation*), **Vinyl** (Platte mit Tonarm), **Röhre** (glühende Röhren, Klirrfaktor live), **Lautstärke** (Fader, Stereo-Pegel, Mute, Balance, Clip-Lampe) und ein **True-Peak-Limiter** mit Ceiling und Release.
 - **Ausgangsschutz:** Reserve und True-Peak-Limiter.
+- **Dunkelmodus** (Winamp-Farben) und **Sparmodus** (Eco, Eco+: weniger Prozessorzyklen, mit ECO-Marke und Takt in GHz am CPU-Zeiger), beides unter **Optionen**.
 - **Offline:** kein Konto, keine Telemetrie. Oberfläche auf Deutsch und Englisch.
 
 <p align="center">

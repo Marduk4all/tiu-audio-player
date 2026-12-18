@@ -27,11 +27,12 @@
 ## The player
 
 - **Four sources:** files in three folder levels, an **audio CD** (read sector by sector, with eject), a library sorted by tags (optionally with a genre column), or a Subsonic/OpenSubsonic server such as Navidrome. Column widths are adjustable.
-- **Queue and M3U playlists**, gapless playback, MP3, M4A, FLAC, Ogg, WAV, AIFF.
+- **Queue as a monitor** in the style of the strips: columns with title, artist, album, year and length, reorder by drag and drop, M3U playlists, gapless playback, MP3, M4A, FLAC, Ogg, WAV, AIFF.
 - **Remembers** the last played track, also on the server.
 - **Waveform** with the title as a watermark.
 - **Five strips** next to the queue: **transport** (CPU meter, artist and title with a ticker, source, format and bit rate with a mono/stereo symbol, repeat, shuffle, *Bypass Simulation*), **vinyl** (record with tonearm), **tube** (glowing tubes, live distortion), **volume** (fader, stereo meter, mute, balance, clip lamp) and a **true-peak limiter** with ceiling and release.
 - **Output protection:** headroom and a true-peak limiter.
+- **Dark mode** (Winamp colours) and **eco mode** (Eco, Eco+: fewer processor cycles, with an ECO marker and the clock speed in GHz at the CPU meter), both in **Options**.
 - **Offline:** no account, no telemetry. English and German interface.
 
 <p align="center">
