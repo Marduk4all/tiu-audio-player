@@ -242,7 +242,7 @@ footer p { margin: 0 0 10px; }
 .shotsec { background: var(--tint); padding: 56px 24px; }
 .shots3 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 36px; max-width: 1280px; margin: 0 auto; }
 .shots3 figure { margin: 0; }
-.shots3 figure:first-child { grid-column: 1 / -1; max-width: 1000px; }
+.shots3 figure:first-child, .shots3 figure:last-child:nth-child(even) { grid-column: 1 / -1; max-width: 1000px; }
 .shots3 img { border: 2px solid var(--text); box-shadow: 8px 8px 0 var(--accent); }
 .shots3 figure:nth-child(2) img { box-shadow: 8px 8px 0 var(--accent2); }
 .shots3 figcaption { margin-top: 16px; font-size: 14px; color: var(--muted); }

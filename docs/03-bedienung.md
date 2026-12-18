@@ -11,12 +11,14 @@ Beim ersten Start sind **Vinyl Stage und Tube Stage an**, und alle drei Presets 
 
 ## 3.2  Aufbau des Fensters
 
-- **Titelzeile:** neben dem Namen die Schalter **„Vinyl Stage: an/aus“**, **„Tube Stage: an/aus“** und **„Bypass“** (beide Strecken zusammen aus, noch einmal drücken stellt den Zustand von vorher wieder her), das „?“ für Hilfetexte, die **CPU-Anzeige** und bei Bedarf die rote Lampe **„LIMIT“** (nur solange der Ausgangs-Limiter eingreift); bei schmalem Fenster stehen sie darunter. Rechts Website und Sprache.
-- **Darunter:** links Zurück, Play/Pause, Weiter, die Zeit und der laufende Titel, rechts das **Gesamt-Preset** (eine Kombination aus Platte und Röhre) mit „Speichern …“.
+- **Titelzeile:** neben dem Namen das **Gesamt-Preset** (eine Kombination aus Platte und Röhre) mit „Speichern …“, **Optionen** und das „?“ für Hilfetexte; rechts Website und Sprache. Bei schmalem Fenster (unter 1320 Punkt) stehen hier stattdessen die Schalter **„Vinyl Stage: an/aus“**, **„Tube Stage: an/aus“** und **„Bypass“** (beide Strecken zusammen aus, noch einmal drücken stellt den Zustand von vorher wieder her), die **CPU-Anzeige**, bei Bedarf die rote Lampe **„LIMIT“** (nur solange der Ausgangs-Limiter eingreift), darunter Zurück, Play/Pause, Weiter, Zeit und Titel sowie das Gesamt-Preset.
+- **Streifen** (ab 1320 Punkt Fensterbreite, rechts neben der Warteschlange, siehe unten): Transport, Vinyl, Röhre, Lautstärke und Limiter.
 - **Mitte:** die Quellen **Dateien** und **Bibliothek** mit drei Spalten, darunter die **Warteschlange** (siehe unten).
 - **Grafikzeile** (folgt der gewählten Strecke, die Höhe lässt sich am Griff darüber ziehen): bei der **Röhre** Kennlinie (Eingang gegen Ausgang, gestrichelt die Referenz ohne Röhre, Pegelspitzen live), Frequenzgang (Kleinsignal) und Oberwellen (H2 bis H9 mit Klirr); bei der **Platte** Frequenzgang der Platte, Abtastverzerrung (H2) über der Plattenposition und Kanaltrennung.
 - **Unten:** Wellenform (die RMS-Form, auf die lauteste Stelle des Titels skaliert, mit „Interpret - Titel“ als Wasserzeichen; Klick oder Ziehen springt), darunter links der Schalter für die Grafiken, rechts der für das Klang-Panel, dazwischen bei Bedarf eine Meldung.
 - **Rechts:** das Klang-Panel. Oben der Umschalter **Platte | Röhre**, der die Strecke wählt (türkis = Platte, indigo = Röhre); darunter die Reiter **Klang**, **Feinheiten** und **Hörtest**. Die Grafikzeile folgt der gewählten Strecke. Die Platte ist in [Kapitel 7](07-phono.md) beschrieben.
+
+![Grafikzeile der Röhre: Kennlinie, Frequenzgang, Oberwellen](images/graphs-de.png)
 
 Tastatur: Leertaste = Play/Pause, Pfeile links/rechts = 5 s springen.
 
@@ -32,7 +34,21 @@ Tastatur: Leertaste = Play/Pause, Pfeile links/rechts = 5 s springen.
 
 **Genre-Spalte (seit 0.6.0).** Unter „Optionen → Anzeige“ schaltet „Genre als zusätzliche Spalte“ bei Bibliothek und Server auf vier Spalten um: Genre, Künstler, Album, Titel. Das Genre kommt aus den Tags der Dateien (die Bibliothek muss dafür einmal neu eingelesen werden) bzw. vom Server. Die Breite aller Spalten stellt man an den Trennern per Ziehen ein; ein Doppelklick auf einen Trenner verteilt gleichmäßig. Die Breiten werden gemerkt.
 
-**Lautstärke (seit 0.6.0).** Rechts neben der Warteschlange steht ein vertikaler Fader mit Stereo-Pegelanzeige (nach Fader und Limiter, Verlauf von Türkis zu Rosa, dazu Spitzenmarke), Mute und Balance. Der Fader reicht von +10 dB bis −∞ dB; Ziehen oder Mausrad ändern ihn, ein Doppelklick setzt auf 0 dB. Der Balance-Regler wird gezogen, ein Doppelklick stellt die Mitte ein. Mute lässt den Fader stehen. Eine Lampe über den Balken leuchtet bei Übersteuerung oder wenn der Limiter eingreift. Der Fader wirkt gleich auf Platte, Röhre und Bypass und wird gemerkt. Die Warteschlange zeigt Dateinamen ohne Endung, Zahlen in Namen sortieren als Zahlen (2 vor 10).
+### Die Streifen
+
+![Fünf Streifen: Transport, Vinyl, Röhre, Lautstärke, Limiter](images/strips-de.png)
+
+Wie die Kanalzüge eines Mischpults sitzen fünf Streifen mit fester Höhe rechts neben der Warteschlange. Die Zeile der Warteschlange lässt sich weiter in der Höhe ziehen; ein **Doppelklick auf den Trenner** darüber stellt sie so ein, dass die Streifen ganz zu sehen sind. Alle Streifen haben eine fette Überschrift und, wo es etwas auszuschalten gibt, einen kleinen AN/AUS-Schalter.
+
+![Der Transport-Streifen](images/transport-de.png)
+
+- **Transport:** Oben ein Zeigerinstrument für die **CPU-Last** (grau, ab 50 % gelb, ab 80 % rot). Darunter das grüne Titelfenster: zuerst der **Interpret**, dann der Titel (passt der Text nicht hinein, läuft er als Lauftext), eine Zeile mit **Quelle** (CD, Server, Bibliothek oder Datei), **Dateiformat** und **Datenrate** samt einem gemalten **Kanalsymbol** (ein Kreis = Mono, zwei = Stereo; Abtastrate und Bit-Tiefe stehen im Tooltip), dazu die Zeit mit Fortschrittsbalken. Darunter Zurück, Play/Pause und Weiter, **Repeat** (aus, alle, ein Titel), **Shuffle** (Zufallsreihenfolge) und **Bypass Simulation** (Platte und Röhre zusammen aus; noch einmal drücken stellt den Zustand von vorher wieder her).
+- **Vinyl:** AN/AUS, die Platte mit dem Tonarm (die Nadel folgt dem Regler **Position**: außen nach innen), das Platten-Preset, die Regler **Position** und **Mastering** (Begrenzer vor dem Schnitt), Tonabnehmer und Nadel als Kurzangabe. **EDIT ▸ Vinyl** öffnet das Klang-Panel bei der Platte.
+- **Röhre:** AN/AUS, die beiden Röhren (sie glühen mit dem Pegel), das Röhren-Preset, die Regler **Vorstufe** und **Endstufe**, der aktuelle **Klirrfaktor (THD)** mit den Oberwellen H2 bis H6. **EDIT ▸ Tube** öffnet das Klang-Panel bei der Röhre.
+- **Lautstärke:** wie unten beschrieben.
+- **Limiter:** AN/AUS, zwei senkrechte Anzeigen (links die Absenkung, rechts der True-Peak-Pegel der beiden Kanäle), die Regler **Ceiling** (Grenze, −6 bis 0 dBTP) und **Release** (Erholzeit, 10 bis 1000 ms) und darunter eine Anzeige mit Absenkung (GR) und Spitzenpegel (TP).
+
+**Lautstärke (seit 0.6.0).** Als vierter Streifen steht ein vertikaler Fader mit Stereo-Pegelanzeige (nach Fader und Limiter, Verlauf von Türkis zu Rosa, dazu Spitzenmarke), Mute und Balance. Der Fader reicht von +10 dB bis −∞ dB; Ziehen oder Mausrad ändern ihn, ein Doppelklick setzt auf 0 dB. Der Balance-Regler wird gezogen, ein Doppelklick stellt die Mitte ein. Mute lässt den Fader stehen. Eine Lampe über den Balken leuchtet bei Übersteuerung oder wenn der Limiter eingreift. Der Fader wirkt gleich auf Platte, Röhre und Bypass und wird gemerkt. Die Warteschlange zeigt Dateinamen ohne Endung, Zahlen in Namen sortieren als Zahlen (2 vor 10).
 
  „Klang“
 
@@ -88,7 +104,7 @@ Du wählst, was verglichen wird: **Platte**, **Röhre** oder **Platte und Röhre
 
 ## 3.6  CPU-Anzeige
 
-Gemessen wird, wie viel Zeit das Röhren- und das Plattenmodell zusammen für die Musik brauchen, im Verhältnis zu deren Dauer, bezogen auf einen Prozessorkern. Über 100 % kommt die Berechnung nicht hinterher (Ton knackt). Grau, ab 50 % orange, ab 80 % rot. Im Bypass sinkt die Last: Die Platte rechnet sofort nicht mehr mit, das Röhrenmodell nach zehn Sekunden (kürzeres Umschalten zum Vergleichen lässt es warm); beim Zurückschalten läuft es nach einem kurzen, unhörbaren Einschwingen wieder an. Mehr Last: Gegentakt-Endstufe, starke Gegenkopplung, zwei Vorstufen, 8× Oversampling und die Platte (alles an: etwa 11 % eines Kerns zusätzlich, mit Röhrenvorstufe bis 17 %). Bei ausgeblendeten Grafiken sinkt die Bildrate, um Rechenleistung zu sparen.
+Gemessen wird die **Rechenzeit des ganzen Programms** (Klang, Dekodieren und Oberfläche), wie in der Aktivitätsanzeige des Computers: 100 % ist ein voller Prozessorkern. Sie wird alle halbe Sekunde ermittelt und leicht geglättet (unter Windows zeigt die Anzeige nur die Last des Klangzweigs). Für den Klang gilt: Kommt die Berechnung nicht hinterher, knackt der Ton. Grau, ab 50 % gelb, ab 80 % rot. Im Bypass sinkt die Last: Die Platte rechnet sofort nicht mehr mit, das Röhrenmodell nach zehn Sekunden (kürzeres Umschalten zum Vergleichen lässt es warm); beim Zurückschalten läuft es nach einem kurzen, unhörbaren Einschwingen wieder an. Mehr Last: Gegentakt-Endstufe, starke Gegenkopplung, zwei Vorstufen, 8× Oversampling und die Platte. Die Oberfläche zeichnet in der Pause und im Leerlauf nur zweimal pro Sekunde, bei Wiedergabe etwa 25 Bilder pro Sekunde; bei ausgeblendeten Grafiken noch seltener.
 
 ## 3.7  Gespeichert wird
 

@@ -11,12 +11,14 @@ At the first start **Vinyl Stage and Tube Stage are on**, and all three presets 
 
 ## 3.2  The window
 
-- **Title row:** next to the name the switches **Vinyl Stage: on/off**, **Tube Stage: on/off** and **Bypass** (both chains off; press again to restore the previous state), the **?** for help texts, the **CPU indicator** and, when needed, the red **LIMIT** lamp (only while the output limiter works); in a narrow window they move below. Website and language on the right.
-- **Below:** on the left back, play/pause, next, the time and the current track, on the right the **overall preset** (a combination of record and tube) with *Save …*.
+- **Title row:** next to the name the **overall preset** (a combination of record and tube) with “Save …”, **Options** and the “?” for help texts; website and language on the right. In a narrow window (under 1320 points) this row instead holds the switches **Vinyl Stage: on/off**, **Tube Stage: on/off** and **Bypass** (both chains off together, pressing again restores the previous state), the **CPU indicator**, the red **LIMIT** lamp when needed (only while the output limiter acts), and below it Back, Play/Pause, Next, time and title and the overall preset.
+- **Strips** (from 1320 points window width, to the right of the queue, see below): transport, vinyl, tube, volume and limiter.
 - **Middle:** the sources **Files** and **Library** with three columns, below them the **queue** (see below).
 - **Graph row** (follows the chosen chain; drag the handle above it to change its height): for the **tube** transfer curve (input against output, dashed the reference without tube, level peaks live), frequency response (small signal) and harmonics (H2 to H9 with total distortion); for the **record** its frequency response, tracing distortion (H2) over the record position and channel separation.
 - **Bottom:** waveform (the RMS shape, scaled to the loudest point of the track, with “artist - title” as a watermark; click or drag to jump), below it on the left the switch for the graphs, on the right the one for the sound panel, and a message in between when needed.
 - **Right:** the sound panel. At the top the switch **Vinyl | Tube** that selects the chain (teal = record, indigo = tube); below it the tabs **Sound**, **Details** and **Listening test**. The graph row follows the chosen chain. The record is described in [chapter 7](07-vinyl.md).
+
+![Graph row of the tube: transfer curve, frequency response, harmonics](../images/graphs-en.png)
 
 Keyboard: space = play/pause, left/right arrows = jump 5 s.
 
@@ -32,7 +34,21 @@ Keyboard: space = play/pause, left/right arrows = jump 5 s.
 
 **Genre column (since 0.6.0).** Under *Options → Display*, *Genre as an extra column* switches library and server to four columns: genre, artist, album, tracks. The genre comes from the files' tags (the library has to be rescanned once for that) or from the server. The width of all columns is set by dragging the dividers; a double-click on a divider makes them equal again. The widths are remembered.
 
-**Volume (since 0.6.0).** To the right of the queue stands a vertical fader with a stereo level meter (after fader and limiter, a gradient from teal to pink, with a peak mark), mute and balance. The fader runs from +10 dB to −∞ dB; drag or scroll changes it, a double-click sets 0 dB. The balance knob is dragged, a double-click centres it. Mute leaves the fader where it is. A lamp above the bars lights on clipping or when the limiter acts. The fader applies equally to record, tube and bypass and is remembered. The queue shows file names without the extension, and numbers in names sort as numbers (2 before 10).
+### The strips
+
+![Five strips: transport, vinyl, tube, volume, limiter](../images/strips-en.png)
+
+Like the channel strips of a mixing desk, five strips of fixed height sit to the right of the queue. The queue row can still be resized vertically; a **double-click on the separator** above it sets it so that the strips are fully visible. Every strip has a bold title and, where something can be switched off, a small ON/OFF switch.
+
+![The transport strip](../images/transport-en.png)
+
+- **Transport:** at the top a pointer instrument for the **CPU load** (grey, yellow from 50 %, red from 80 %). Below it the green title window: the **artist** first, then the title (a ticker runs if the text does not fit), a line with **source** (CD, Server, Library or File), **file format** and **bit rate** plus a drawn **channel symbol** (one circle = mono, two = stereo; sample rate and bit depth are in the tooltip), and the time with a progress bar. Then Back, Play/Pause and Next, **Repeat** (off, all, one track), **Shuffle** (random order) and **Bypass Simulation** (record and tube off together; pressing again restores the previous state).
+- **Vinyl:** ON/OFF, the record with the tonearm (the stylus follows the **Position** knob: outer to inner groove), the record preset, the knobs **Position** and **Mastering** (limiter before cutting), cartridge and stylus as a short note. **EDIT ▸ Vinyl** opens the sound panel at the record.
+- **Tube:** ON/OFF, the two tubes (they glow with the level), the tube preset, the knobs **Preamp** and **Amp**, the current **distortion (THD)** with the harmonics H2 to H6. **EDIT ▸ Tube** opens the sound panel at the tube.
+- **Volume:** as described below.
+- **Limiter:** ON/OFF, two vertical meters (left the gain reduction, right the true-peak level of both channels), the knobs **Ceiling** (−6 to 0 dBTP) and **Release** (10 to 1000 ms), and below them a display with gain reduction (GR) and peak level (TP).
+
+**Volume (since 0.6.0).** As the fourth strip stands a vertical fader with a stereo level meter (after fader and limiter, a gradient from teal to pink, with a peak mark), mute and balance. The fader runs from +10 dB to −∞ dB; drag or scroll changes it, a double-click sets 0 dB. The balance knob is dragged, a double-click centres it. Mute leaves the fader where it is. A lamp above the bars lights on clipping or when the limiter acts. The fader applies equally to record, tube and bypass and is remembered. The queue shows file names without the extension, and numbers in names sort as numbers (2 before 10).
 
 
 
@@ -88,7 +104,7 @@ You choose what is compared: **Vinyl**, **Tube** or **Vinyl and tube**. You list
 
 ## 3.6  CPU indicator
 
-It measures how much time the tube and record models together need for the music, relative to its duration, based on one processor core. Above 100 % the calculation cannot keep up (the sound crackles). Grey, orange from 50 %, red from 80 %. In bypass the load drops: the record stops computing at once, the tube model after ten seconds (switching for a quick comparison keeps it warm); on switching back it starts again after a short, inaudible settling. More load: push-pull output stage, strong feedback, two preamps, 8× oversampling and the record (everything on: about 11 % of a core more, up to 17 % with a tube preamp). With the graphs hidden the frame rate drops to save computing power.
+It measures the **processing time of the whole program** (sound, decoding and window), as in the computer's activity monitor: 100 % is one full processor core. It is taken every half second and slightly smoothed (on Windows the indicator shows only the load of the audio path). For the sound: if the calculation cannot keep up, it crackles. Grey, yellow from 50 %, red from 80 %. In bypass the load drops: the record stops computing at once, the tube model after ten seconds (switching for a quick comparison keeps it warm); on switching back it starts again after a short, inaudible settling. More load: push-pull output stage, strong feedback, two preamps, 8× oversampling and the record. The window redraws only twice per second when paused or idle and about 25 times per second during playback; with the graphs hidden, even less.
 
 ## 3.7  What is saved
 

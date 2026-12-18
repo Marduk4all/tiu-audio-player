@@ -12,7 +12,7 @@
 **English** · [Deutsch](README.de.md) · [Website](https://marduk4all.github.io/tiu-audio-player/)
 
 <p align="center">
-  <img src="docs/images/gui-main-en.png" width="860" alt="TIU Audio Player: library, queue, tube sound panel, transfer curve, frequency response, harmonics and waveform">
+  <img src="docs/images/gui-main-en.png" width="860" alt="TIU Audio Player: library columns, queue with the five strips, tube sound panel and waveform">
 </p>
 
 <p align="center">
@@ -30,9 +30,13 @@
 - **Queue and M3U playlists**, gapless playback, MP3, M4A, FLAC, Ogg, WAV, AIFF.
 - **Remembers** the last played track, also on the server.
 - **Waveform** with the title as a watermark.
-- **Volume strip:** vertical fader (+10 dB to −∞), stereo level meter, mute, balance and a clip lamp.
+- **Five strips** next to the queue: **transport** (CPU meter, artist and title with a ticker, source, format and bit rate with a mono/stereo symbol, repeat, shuffle, *Bypass Simulation*), **vinyl** (record with tonearm), **tube** (glowing tubes, live distortion), **volume** (fader, stereo meter, mute, balance, clip lamp) and a **true-peak limiter** with ceiling and release.
 - **Output protection:** headroom and a true-peak limiter.
 - **Offline:** no account, no telemetry. English and German interface.
+
+<p align="center">
+  <img src="docs/images/strips-en.png" width="760" alt="The five strips: transport, vinyl, tube, volume and limiter">
+</p>
 
 ## The simulation
 

@@ -31,7 +31,7 @@ jobs:
         run: |
           mkdir -p _site/images
           cp -r site/. _site/
-          cp docs/images/gui-main-en.png docs/images/gui-main-de.png docs/images/gui-details-en.png docs/images/gui-details-de.png docs/images/gui-compact-en.png docs/images/gui-compact-de.png docs/images/gui-options-en.png docs/images/gui-options-de.png docs/images/social-preview.png _site/images/
+          cp docs/images/gui-main-en.png docs/images/gui-main-de.png docs/images/gui-details-en.png docs/images/gui-details-de.png docs/images/gui-compact-en.png docs/images/gui-compact-de.png docs/images/gui-options-en.png docs/images/gui-options-de.png docs/images/strips-en.png docs/images/strips-de.png docs/images/social-preview.png _site/images/
           cp player/assets/icon-256.png _site/images/
           touch _site/.nojekyll
           # Stylesheet mit Version verlinken, damit Browser nach Änderungen nicht die alte Fassung nutzen.

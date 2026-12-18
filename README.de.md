@@ -12,7 +12,7 @@
 [English](README.md) · **Deutsch** · [Website](https://marduk4all.github.io/tiu-audio-player/de/)
 
 <p align="center">
-  <img src="docs/images/gui-main-de.png" width="860" alt="TIU Audio Player: Bibliothek, Warteschlange, Röhren-Klang-Panel, Kennlinie, Frequenzgang, Oberwellen und Wellenform">
+  <img src="docs/images/gui-main-de.png" width="860" alt="TIU Audio Player: Bibliotheksspalten, Warteschlange mit den fünf Streifen, Röhren-Klang-Panel und Wellenform">
 </p>
 
 <p align="center">
@@ -30,9 +30,13 @@
 - **Warteschlange und M3U-Playlists**, lückenlose Wiedergabe, MP3, M4A, FLAC, Ogg, WAV, AIFF.
 - **Merkt sich** den zuletzt gespielten Titel, auch auf dem Server.
 - **Wellenform** mit dem Titel als Wasserzeichen.
-- **Lautstärke-Streifen:** vertikaler Fader (+10 dB bis −∞), Stereo-Pegel, Mute, Balance und Clip-Lampe.
+- **Fünf Streifen** neben der Warteschlange: **Transport** (CPU-Zeiger, Interpret und Titel mit Lauftext, Quelle, Format und Datenrate mit Mono-/Stereo-Symbol, Repeat, Shuffle, *Bypass Simulation*), **Vinyl** (Platte mit Tonarm), **Röhre** (glühende Röhren, Klirrfaktor live), **Lautstärke** (Fader, Stereo-Pegel, Mute, Balance, Clip-Lampe) und ein **True-Peak-Limiter** mit Ceiling und Release.
 - **Ausgangsschutz:** Reserve und True-Peak-Limiter.
 - **Offline:** kein Konto, keine Telemetrie. Oberfläche auf Deutsch und Englisch.
+
+<p align="center">
+  <img src="docs/images/strips-de.png" width="760" alt="Die fünf Streifen: Transport, Vinyl, Röhre, Lautstärke und Limiter">
+</p>
 
 ## Die Simulation
 
