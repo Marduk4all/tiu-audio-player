@@ -52,6 +52,10 @@
   <img src="docs/images/gui-details-de.png" width="420" alt="Reiter Feinheiten der Plattenkette: jede Eigenheit als Schalter">
 </p>
 
+<p align="center">
+  <img src="docs/images/light/gui-main-de.png" width="860" alt="Helles Design">
+</p>
+
 ## Ehrlich gesagt
 
 Ein **Prototyp**. Das Modell folgt seinen Gleichungen und ist dagegen getestet, aber die meisten Bauteilwerte sind Schätzungen, und nichts wurde an einem echten Verstärker gemessen. Siehe [Forschung](docs/02-forschung.md) und [Grenzen](docs/06-grenzen.md).

@@ -52,6 +52,10 @@
   <img src="docs/images/gui-details-en.png" width="420" alt="Details tab of the vinyl chain: every quirk as a switch">
 </p>
 
+<p align="center">
+  <img src="docs/images/light/gui-main-en.png" width="860" alt="Light theme">
+</p>
+
 ## Honest about what it is
 
 A **prototype**. The model follows its equations and is tested against them, but most component values are estimates and nothing was measured against a real amplifier. See [Research](docs/en/02-research.md) and [Limits](docs/en/06-limits.md).
