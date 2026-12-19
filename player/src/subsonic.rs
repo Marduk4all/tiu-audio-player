@@ -248,6 +248,15 @@ impl Client {
     }
 
     /// Lädt die Originaldatei nach `dest`.
+    /// Das Cover zu einer Titel- oder Albumkennung (Bytes der Bilddatei, höchstens 600 Punkt groß).
+    pub fn cover_art(&self, id: &str) -> Result<Vec<u8>, String> {
+        let response = self.get("getCoverArt", &[("id", id), ("size", "600")]).call().map_err(net_error)?;
+        if response.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|c| !c.starts_with("image/")) {
+            return Err(t("Der Server liefert kein Bild", "The server did not send an image").into());
+        }
+        response.into_body().read_to_vec().map_err(|e| tf!("Laden abgebrochen: {e}", "Download interrupted: {e}"))
+    }
+
     pub fn download(&self, remote: &Remote, dest: &Path) -> Result<(), String> {
         let response = self.get("download", &[("id", &remote.id)]).call().map_err(net_error)?;
         // Fehler kommen bei Subsonic oft als 200 mit JSON; eine Audiodatei ist das nie

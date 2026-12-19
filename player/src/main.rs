@@ -147,6 +147,11 @@ struct App {
     col_weights3: [f32; 3],
     col_weights4: [f32; 4],
     show_help: bool,
+    album: AlbumState,
+    /// Kabel vom Album-Streifen zum Transport und die Rechtecke der beiden Streifen im laufenden Bild.
+    cables: player::cables::Cables,
+    album_rect: Option<egui::Rect>,
+    transport_rect: Option<egui::Rect>,
     /// Bilder der Kopfzeile (Symbol, Flaggen).
     header_images: player::header::Images,
     /// Wünsche der Oberfläche, die am Bildende umgesetzt werden (Schaltung neu bauen).
@@ -166,6 +171,18 @@ enum Tab {
     Sound,
     Details,
     Test,
+}
+
+/// Cover und Angaben zum Album des laufenden Titels (Album-Streifen).
+#[derive(Default)]
+struct AlbumState {
+    /// Woran das Album erkannt wird; ändert es sich, wird neu gesucht.
+    key: Option<String>,
+    job: Option<player::cover::Job>,
+    cover: Option<egui::TextureHandle>,
+    summary: player::cover::Summary,
+    /// Die Suche lief schon mit einer lokalen Datei (sonst wird neu gesucht, sobald ein Titel vom Server geladen ist).
+    had_file: bool,
 }
 
 /// Laufende Wellenform-Analyse eines Titels.
@@ -333,7 +350,7 @@ impl App {
             abx: None,
             abx_trials: 12,
             abx_scope: AbxScope::Both,
-            show_side: true,
+            show_side: false,
             route: Route::Tube,
             tab: Tab::Sound,
             wave_for: None,
@@ -343,9 +360,9 @@ impl App {
             seek_hold: None,
             wave_h: 64.0,
             graph_h: 150.0,
-            show_graphs: true,
+            show_graphs: false,
             genre_column: false,
-            appearance: player::theme::Appearance::Light,
+            appearance: player::theme::Appearance::System,
             fader: Default::default(),
             out_meter: Default::default(),
             repeat: Default::default(),
@@ -361,7 +378,11 @@ impl App {
             proc_clock: (process_cycles().unwrap_or(0.0), process_cpu_seconds().unwrap_or(0.0), None),
             col_weights3: browse_ui::equal_weights(),
             col_weights4: browse_ui::equal_weights(),
-            show_help: true,
+            show_help: false,
+            album: AlbumState::default(),
+            cables: Default::default(),
+            album_rect: None,
+            transport_rect: None,
             header_images: Default::default(),
             pending_circuit: false,
             pending_preamp: false,
@@ -680,6 +701,52 @@ impl App {
         self.generation += 1;
         self.seek_hold = Some((secs.max(0.0), std::time::Instant::now()));
         engine.play_from(path, self.generation, secs.max(0.0));
+    }
+
+    /// Hält Cover und Angaben des Album-Streifens zum laufenden Titel aktuell.
+    fn update_album(&mut self, ctx: &egui::Context) {
+        let Some((index, track)) = self.current.and_then(|i| self.tracks.get(i).map(|t| (i, t.clone()))) else {
+            if self.album.key.is_some() {
+                self.album = AlbumState::default();
+            }
+            return;
+        };
+        let local = self.local_path(index);
+        let place = match &track.remote {
+            None => track.path.parent().map(|p| p.display().to_string()).unwrap_or_default(),
+            Some(r) if track.album.is_none() => format!("server/{}", r.id),
+            Some(_) => "server".to_string(),
+        };
+        let key = format!("{place}|{}|{}", track.album.as_deref().unwrap_or("").to_lowercase(), track.artist.as_deref().unwrap_or("").to_lowercase());
+        let source = |local: Option<PathBuf>| player::cover::Source {
+            file: local,
+            server: match (&track.remote, &self.server.client) {
+                (Some(r), Some(client)) if !r.id.starts_with("cd:") => Some((client.clone(), r.id.clone())),
+                _ => None,
+            },
+        };
+        if self.album.key.as_deref() != Some(key.as_str()) {
+            let entry = self.library.index.entries.iter().find(|e| e.track.path == track.path);
+            let album_artist = entry.and_then(|e| e.album_artist.as_deref());
+            let mut known: Vec<(&Track, String)> = self.library.index.entries.iter().map(|e| (&e.track, player::cover::group_of(&e.track, e.album_artist.as_deref()))).collect();
+            known.extend(self.tracks.iter().map(|t| (t, player::cover::group_of(t, None))));
+            let summary = player::cover::summarize(&track, album_artist, &known);
+            self.album = AlbumState {
+                key: Some(key),
+                job: Some(player::cover::Job::start(source(local.clone()))),
+                cover: None,
+                summary,
+                had_file: local.is_some(),
+            };
+        } else if self.album.job.is_none() && self.album.cover.is_none() && !self.album.had_file && local.is_some() {
+            // Ein Titel vom Server ist inzwischen geladen: die Datei kann ein eingebettetes Cover haben
+            self.album.had_file = true;
+            self.album.job = Some(player::cover::Job::start(source(local)));
+        }
+        if let Some(done) = self.album.job.as_ref().and_then(|j| j.take()) {
+            self.album.job = None;
+            self.album.cover = done.map(|img| ctx.load_texture("album_cover", img, egui::TextureOptions::LINEAR));
+        }
     }
 
     /// Hält die Wellenform zum laufenden Titel aktuell und holt fertige Ergebnisse ab.
@@ -1615,6 +1682,7 @@ impl App {
                 Some(h) => panel.exact_size(h),
                 None => panel,
             };
+            (self.album_rect, self.transport_rect) = (None, None);
             let shown = panel.show(ui, |ui| {
                 // Rechts am Rand der Warteschlange: der Lautstärke-Streifen in voller Höhe
                 let strips = self.use_strips(ui.ctx());
@@ -1643,6 +1711,11 @@ impl App {
                 }
             });
             self.queue_top = shown.response.rect.top();
+            if let (Some(album), Some(transport)) = (self.album_rect, self.transport_rect) {
+                if self.cables.show(ui.ctx(), shown.response.rect, album, transport) {
+                    ui.ctx().request_repaint();
+                }
+            }
             egui::CentralPanel::default().show(ui, |ui| {
                 if let Some(a) = self.browser_columns(ui) {
                     action = Some(a);
@@ -1659,6 +1732,11 @@ impl App {
         self.engine.is_ok() && ctx.content_rect().width() >= STRIPS_MIN_WIDTH
     }
 
+    /// Der Album-Streifen vorn in der Reihe: nur wenn das Fenster dafür breit genug ist.
+    fn use_album(&self, ctx: &egui::Context) -> bool {
+        self.use_strips(ctx) && ctx.content_rect().width() >= STRIPS_MIN_WIDTH + player::strips::ALBUM_WIDTH + player::strips::GAP
+    }
+
     /// Breite der Streifenreihe: drei breite, zwei schmale und die Abstände.
     fn strips_width(&self) -> f32 {
         player::strips::ROW_WIDTH + 2.0
@@ -1673,8 +1751,10 @@ impl App {
         let playing = self.current.is_some() && self.engine.as_ref().is_ok_and(|e| !e.is_paused());
         let mut transport_act = None;
         let mut edit = None;
+
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             let (row, _) = ui.allocate_exact_size(egui::vec2(player::strips::ROW_WIDTH, height), egui::Sense::hover());
+            self.transport_rect = Some(egui::Rect::from_min_size(row.min, egui::vec2(player::strips::WIDE, height)));
             // Jeder Streifen bekommt seinen festen Platz in der Reihe
             let mut x = row.left();
             let mut slot = |ui: &mut egui::Ui, width: f32| {
@@ -1880,6 +1960,7 @@ impl App {
         use browse_ui::Action;
         use player::queue_monitor::{queue, QueueAct, QueueView};
         let playing = self.current.is_some() && self.engine.as_ref().is_ok_and(|e| !e.is_paused());
+        let album_on = self.use_album(ui.ctx());
         let view = QueueView {
             tracks: &self.tracks,
             current: self.current,
@@ -1887,8 +1968,17 @@ impl App {
             failed: &self.failed,
             scroll_to: if self.scroll_to_last { self.last_track } else { None },
             playing,
+            current_left: if self.current.is_some() { (self.duration() - self.position()).max(0.0) } else { 0.0 },
+            reserve: if album_on { player::strips::ALBUM_WIDTH + player::strips::GAP } else { 0.0 },
         };
         let act = queue(ui, &view, &mut self.queue_state);
+        // Der Album-Streifen steht rechts neben der Warteschlange, bündig mit deren Oberkante
+        if let (true, Some(q)) = (album_on, self.queue_state.rect) {
+            let at = egui::Rect::from_min_size(egui::pos2(q.right() + player::strips::GAP, q.top()), egui::vec2(player::strips::ALBUM_WIDTH, player::strips::HEIGHT));
+            let view = player::strips::AlbumView { cover: self.album.cover.as_ref(), loading: self.album.job.is_some(), summary: &self.album.summary };
+            player::strips::album(&mut ui.new_child(egui::UiBuilder::new().max_rect(at)), player::strips::HEIGHT, &view);
+            self.album_rect = Some(at);
+        }
         if self.scroll_to_last && (self.last_track.is_none() || !self.tracks.is_empty()) {
             self.scroll_to_last = false;
         }
@@ -2971,6 +3061,7 @@ impl eframe::App for App {
         self.handle_drops(ctx);
         self.handle_shortcuts(ctx);
         self.update_waveform();
+        self.update_album(ctx);
         // Fenstergröße und Lage merken (nur im Normalzustand, nicht minimiert oder im Vollbild)
         let (inner, outer, minimized, full) = ctx.input(|i| {
             let v = i.viewport();

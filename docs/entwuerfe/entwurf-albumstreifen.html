@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Entwurf: Album-Streifen</title>
+<style>
+  .theme-light{--panel:#FAFAFD;--edge:#CFCDE6;--slot:#DAD9EA;--knobedge:#8E8BB0;--text:#444;--soft:#6B6990;--accent2:#7F77DD;--deep:#3C3489;
+    --lcd:#E8F3EF;--lcdedge:#B9D8CE;--lcdtext:#0F6E56;--lcddim:#6FA897;--key:#EFEEF8;--bg:#F1F0F8}
+  .theme-dark{--panel:#2B2B37;--edge:#4A4A5C;--slot:#222228;--knobedge:#6A6A80;--text:#C8C8C8;--soft:#9A9AAE;--accent2:#00B800;--deep:#00E000;
+    --lcd:#1A1A1A;--lcdedge:#3A3A3A;--lcdtext:#00E000;--lcddim:#2F8F2F;--key:#3A3A48;--bg:#1B1B22}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Segoe UI",Ubuntu,sans-serif;background:#F1F0F8;color:#444;padding:28px}
+  h1{font-size:15px;font-weight:600;margin:0 0 4px;color:#3C3489}
+  p.sub{margin:0 0 18px;font-size:12px;color:#6B6990;max-width:900px;line-height:1.5}
+  .stage{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}
+  .case{padding:14px;border-radius:8px;background:var(--bg)}
+  .cap{font-size:11px;margin:0 0 8px;color:var(--soft)}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .row{display:flex;gap:6px;align-items:flex-start}
+
+  /* Streifen: 176 x 336 Punkt wie Transport, Vinyl und Röhre */
+  .s{width:240px;height:336px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;position:relative;color:var(--text);flex:none}
+  .s::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--accent2);border-radius:6px 6px 0 0}
+  .title{position:absolute;left:10px;top:12px;font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--deep)}
+  .rib{position:absolute;left:10px;right:10px;top:36px;height:1px;background:var(--edge)}
+  .lcd{position:absolute;left:10px;right:10px;background:var(--lcd);border:1px solid var(--lcdedge);border-radius:4px;color:var(--lcdtext)}
+
+  /* Bildschirm mit dem Cover: quadratisch, 154 x 154 */
+  .cover{top:42px;height:220px;overflow:hidden;padding:0}
+  .cover .art{position:absolute;inset:0}
+  .cover .none{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--lcddim);font-size:10px;letter-spacing:.06em}
+  .cover .disc{width:70px;height:70px;border-radius:50%;background:radial-gradient(circle,var(--lcddim) 0 7px,transparent 8px),repeating-radial-gradient(circle,transparent 0 3px,rgba(128,128,128,.22) 3px 4px);border:1px solid var(--lcdedge)}
+  .art.a1{background:linear-gradient(135deg,#1c2b4a 0%,#3b6ea5 45%,#e8b04a 100%)}
+  .art.a1::after{content:"";position:absolute;left:28%;top:20%;width:44%;height:44%;border-radius:50%;background:rgba(255,236,180,.85);box-shadow:0 0 30px rgba(255,220,140,.7)}
+  .art.a1::before{content:"";position:absolute;left:0;right:0;bottom:0;height:38%;background:linear-gradient(0deg,#0d1424,#1f3556)}
+
+  /* Angaben darunter */
+  .info{top:268px;height:60px;padding:5px 8px;display:flex;flex-direction:column;justify-content:space-between}
+  .artist{font-size:12.5px;font-weight:700;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .album{font-size:11.5px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .facts{display:flex;justify-content:space-between;font-size:10.5px;color:var(--lcddim);border-top:1px solid var(--lcdedge);padding-top:3px}
+  .dim{color:var(--lcddim)}
+
+  /* Platzhalter für die Nachbarn */
+  .ghost{width:176px;height:336px;border:1px dashed var(--edge);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:10px;letter-spacing:.12em;color:var(--soft);flex:none}
+  .ghost.q{width:300px}
+  .note{margin-top:18px;font-size:12px;line-height:1.6;color:#555;max-width:920px}
+  .note b{color:#3C3489}.note li{margin-bottom:3px}
+</style>
+</head>
+<body>
+<h1>Entwurf – Album-Streifen neben der Warteschlange</h1>
+<p class="sub">Reine Darstellung, nichts verdrahtet. Gleiche Bauart und Größe wie Transport, Vinyl und Röhre (Höhe 336 Punkt, Kopf mit Rippe bei 36, Bildschirm ab 42; Breite 240 statt 176, damit das Cover quadratisch zwei Drittel der Höhe einnimmt). Oben ein quadratischer Bildschirm mit dem Albumcover, darunter ein zweiter Bildschirm mit den Angaben zum laufenden Album. Das Cover sind hier nur Platzhalter-Farben.</p>
+
+<div class="stage">
+
+  <div class="case theme-light">
+    <p class="cap">Hell – Cover vorhanden</p>
+    <div class="s">
+      <div class="title">ALBUM</div><div class="rib"></div>
+      <div class="lcd cover"><div class="art a1"></div></div>
+      <div class="lcd info">
+        <div class="artist">Korpiklaani</div>
+        <div class="album">Voice Of Wilderness</div>
+        <div class="facts mono"><span>2005</span><span>11 Titel</span><span>41:03</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="case theme-dark">
+    <p class="cap">Dunkel – Cover vorhanden</p>
+    <div class="s">
+      <div class="title">ALBUM</div><div class="rib"></div>
+      <div class="lcd cover"><div class="art a1"></div></div>
+      <div class="lcd info">
+        <div class="artist">Korpiklaani</div>
+        <div class="album">Voice Of Wilderness</div>
+        <div class="facts mono"><span>2005</span><span>11 Titel</span><span>41:03</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="case theme-dark">
+    <p class="cap">Dunkel – ohne Cover, langer Name, Sampler</p>
+    <div class="s">
+      <div class="title">ALBUM</div><div class="rib"></div>
+      <div class="lcd cover"><div class="none"><div class="disc"></div>KEIN COVER</div></div>
+      <div class="lcd info">
+        <div class="artist">Verschiedene Interpreten</div>
+        <div class="album">Now That's What I Call Music! Das Beste aus den Neunzigern, Teil 2</div>
+        <div class="facts mono"><span>1998</span><span>38 Titel</span><span>2:31:07</span></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="case theme-dark" style="margin-top:22px;display:inline-block">
+  <p class="cap">Dunkel – Einordnung in der Reihe: Warteschlange, Album, Transport, Vinyl …</p>
+  <div class="row">
+    <div class="ghost q">WARTESCHLANGE</div>
+    <div class="s">
+      <div class="title">ALBUM</div><div class="rib"></div>
+      <div class="lcd cover"><div class="art a1"></div></div>
+      <div class="lcd info">
+        <div class="artist">Korpiklaani</div>
+        <div class="album">Voice Of Wilderness</div>
+        <div class="facts mono"><span>2005</span><span>11 Titel</span><span>41:03</span></div>
+      </div>
+    </div>
+    <div class="ghost">TRANSPORT</div>
+    <div class="ghost">VINYL</div>
+    <div class="ghost">…</div>
+  </div>
+</div>
+
+<div class="note">
+  <b>Aufbau von oben nach unten</b>
+  <ul>
+    <li><b>Kopf:</b> „ALBUM“ mit Rippe bei 36, wie bei den anderen Streifen.</li>
+    <li><b>Cover-Bildschirm:</b> quadratisch, 218 × 218 Punkt (rund zwei Drittel der Höhe), ab 42 wie die Fenster von Vinyl und Röhre. Das Bild wird eingepasst und beschnitten (Mitte), nicht verzerrt. Ohne Cover erscheint eine Schallplatte mit „KEIN COVER“.</li>
+    <li><b>Angaben-Bildschirm:</b> Interpret (fett, eine Zeile), Albumname (eine Zeile, bei Überlänge mit „…“, ganzer Name im Hinweis), darunter in einer Zeile Erscheinungsjahr, Trackanzahl und Lauflänge. Ganze Zeit ab einer Stunde als h:mm:ss.</li>
+    <li><b>Quelle der Daten:</b> das Album des laufenden Titels. Cover aus den Tags (eingebettet) oder einer Datei im Ordner (cover.jpg, folder.jpg); bei Server-Titeln das Cover vom Server. Die Zahlen gelten für das ganze Album, nicht nur für die Warteschlange, soweit es die Bibliothek kennt.</li>
+    <li><b>Platz:</b> Die Reihe wird um 246 Punkt breiter. Unter 1320 Punkt Fensterbreite gibt es die Streifen ohnehin nicht, bei kleineren Fenstern müsste der Album-Streifen zuerst entfallen.</li>
+  </ul>
+</div>
+</body>
+</html>

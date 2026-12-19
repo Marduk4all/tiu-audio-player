@@ -17,8 +17,8 @@
 
 <p align="center">
   <a href="https://github.com/Marduk4all/tiu-audio-player/releases/latest"><b>⬇ Download</b></a> ·
-  <a href="docs/en/README.md">Documentation</a> ·
-  <a href="docs/en/01-signal-path.md">Signal path</a> ·
+  <a href="docs/en/usage.md">Usage</a> ·
+  <a href="docs/en/technology.md">Technology</a> ·
   <a href="#quick-start">Quick start</a>
 </p>
 
@@ -30,13 +30,13 @@
 - **Queue as a monitor** in the style of the strips: columns with title, artist, album, year and length, reorder by drag and drop, M3U playlists, gapless playback, MP3, M4A, FLAC, Ogg, WAV, AIFF.
 - **Remembers** the last played track, also on the server.
 - **Waveform** with the title as a watermark.
-- **Five strips** next to the queue: **transport** (CPU meter, artist and title with a ticker, source, format and bit rate with a mono/stereo symbol, repeat, shuffle, *Bypass Simulation*), **vinyl** (record with tonearm), **tube** (glowing tubes, live distortion), **volume** (fader, stereo meter, mute, balance, clip lamp) and a **true-peak limiter** with ceiling and release.
+- **Strips** next to the queue: an **album** strip with the cover (embedded, from the folder or from the server) and artist, album, year, track count and play time, connected to the transport by two swinging cables; then **transport** (CPU meter, artist and title with a ticker, source, format and bit rate with a mono/stereo symbol, repeat, shuffle, *Bypass Simulation*), **vinyl** (record with tonearm), **tube** (glowing tubes, live distortion), **volume** (fader, stereo meter, mute, balance, clip lamp) and a **true-peak limiter** with ceiling and release.
 - **Output protection:** headroom and a true-peak limiter.
 - **Dark mode** (Winamp colours) and **eco mode** (Eco, Eco+: fewer processor cycles, with an ECO marker and the clock speed in GHz at the CPU meter), both in **Options**.
 - **Offline:** no account, no telemetry. English and German interface.
 
 <p align="center">
-  <img src="docs/images/strips-en.png" width="760" alt="The five strips: transport, vinyl, tube, volume and limiter">
+  <img src="docs/images/strips-en.png" width="760" alt="Queue, album with cover, transport, vinyl, tube, volume and limiter, with the cables between album and transport">
 </p>
 
 ## The simulation
@@ -59,13 +59,13 @@
 
 ## Honest about what it is
 
-A **prototype**. The model follows its equations and is tested against them, but most component values are estimates and nothing was measured against a real amplifier. See [Research](docs/en/02-research.md) and [Limits](docs/en/06-limits.md).
+The model follows its equations and is tested against them, and the program has been listened to extensively on several systems. But most component values are estimates and nothing was measured against a real amplifier. Sources and limits are in [Technology](docs/en/technology.md).
 
 ## Quick start
 
 **macOS (Apple Silicon):** download `TIU-Audio-Player-macos-arm64.zip` from the [latest release](https://github.com/Marduk4all/tiu-audio-player/releases/latest), unzip, right-click the app, *Open* (ad-hoc signed).
 
-**Windows and Linux (x86_64):** download the zip or tar.gz from the same release. Unsigned and not yet tested by us on real machines.
+**Windows and Linux (x86_64):** download the zip or tar.gz from the same release. Unsigned. Windows has been tested on a real machine; the Linux package is built and tested by CI.
 
 **From source:**
 
@@ -76,7 +76,7 @@ scripts/bundle_macos.sh      # macOS app in dist/
 
 ## Documentation
 
-[Signal path](docs/en/01-signal-path.md) · [Research](docs/en/02-research.md) · [Usage](docs/en/03-usage.md) · [Presets](docs/en/04-presets.md) · [Technology](docs/en/05-technology.md) · [Limits](docs/en/06-limits.md) · [Vinyl chain](docs/en/07-vinyl.md) · [German](docs/README.md) · [Development log (German)](PLAN.md)
+[Usage](docs/en/usage.md) (window, sources, strips, presets, listening test) · [Technology](docs/en/technology.md) (the whole signal chain with sources, architecture, limits) · [German](docs/README.md) · [Development log (German)](PLAN.md)
 
 ## License
 

@@ -6,6 +6,7 @@ use egui::{pos2, vec2, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, S
 
 use crate::fader::bar;
 use crate::i18n::t;
+use crate::tf;
 use crate::theme::{on_fill, pal};
 
 /// Breite von Transport, Vinyl und Röhre.
@@ -17,6 +18,9 @@ pub const GAP: f32 = 6.0;
 
 /// Gesamtbreite der Reihe: drei breite, zwei schmale Streifen und die Abstände.
 pub const ROW_WIDTH: f32 = 3.0 * WIDE + 2.0 * NARROW + 4.0 * GAP;
+
+/// Breite des Album-Streifens: das Cover ist quadratisch und nimmt rund zwei Drittel der Höhe ein.
+pub const ALBUM_WIDTH: f32 = 240.0;
 
 /// Feste Höhe aller Streifen. Ist die Zeile darunter niedriger, scrollt die Reihe.
 pub const HEIGHT: f32 = 336.0;
@@ -217,10 +221,10 @@ pub fn transport(ui: &mut Ui, height: f32, v: &TransportView) -> Option<Transpor
     let mut act = None;
     frame(&painter, rect, true);
     title(&painter, rect, "TRANSPORT");
-    rib(&painter, rect, 32.0);
+    rib(&painter, rect, 36.0);
 
-    // CPU: Zeigerinstrument
-    let vu = Rect::from_min_size(at(10.0, 38.0), vec2(WIDE - 20.0, 92.0));
+    // CPU: Zeigerinstrument (Oberkante wie die Fenster von Vinyl und Röhre, Unterkante unverändert)
+    let vu = Rect::from_min_size(at(10.0, 42.0), vec2(WIDE - 20.0, 88.0));
     window(&painter, vu);
     let pivot = vu.center_bottom() + vec2(0.0, -25.0);
     let r = 46.0;
@@ -727,5 +731,88 @@ mod tests {
     fn arcs_start_and_end_at_the_given_angles() {
         let p = arc(pos2(0.0, 0.0), 10.0, -90.0, 90.0);
         assert!((p[0].x + 10.0).abs() < 1e-4 && (p[p.len() - 1].x - 10.0).abs() < 1e-4);
+    }
+}
+
+// ------------------------------------------------------------------ Album
+
+/// Was der Album-Streifen zeigt.
+pub struct AlbumView<'a> {
+    pub cover: Option<&'a egui::TextureHandle>,
+    /// Das Cover wird noch gesucht.
+    pub loading: bool,
+    pub summary: &'a crate::cover::Summary,
+}
+
+/// Cover und Angaben zum Album des laufenden Titels. Kein Bedienelement: der Streifen zeigt nur an.
+pub fn album(ui: &mut Ui, height: f32, v: &AlbumView) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ALBUM_WIDTH, height), Sense::hover());
+    album_in(ui, rect, v);
+}
+
+/// Wie [`album`], aber an einer festen Stelle (für die Reihe der Streifen).
+pub fn album_in(ui: &mut Ui, rect: Rect, v: &AlbumView) {
+    let painter = ui.painter_at(rect);
+    let at = |x: f32, y: f32| pos2(rect.left() + x, rect.top() + y);
+    frame(&painter, rect, true);
+    title(&painter, rect, "ALBUM");
+    rib(&painter, rect, 36.0);
+
+    // Cover: quadratisch, die Mitte des Bildes, nicht verzerrt
+    let side = ALBUM_WIDTH - 20.0;
+    let cover = Rect::from_min_size(at(10.0, 42.0), vec2(side, side));
+    lcd(&painter, cover);
+    let inner = cover.shrink(1.0);
+    match v.cover {
+        Some(tex) => {
+            let [w, h] = tex.size();
+            let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+            let uv = if w > h {
+                let d = (1.0 - h / w) / 2.0;
+                Rect::from_min_max(pos2(d, 0.0), pos2(1.0 - d, 1.0))
+            } else {
+                let d = (1.0 - w / h) / 2.0;
+                Rect::from_min_max(pos2(0.0, d), pos2(1.0, 1.0 - d))
+            };
+            painter.image(tex.id(), inner, uv, Color32::WHITE);
+        }
+        None => {
+            // Schallplatte als Platzhalter
+            let c = inner.center() + vec2(0.0, -8.0);
+            let soft = pal().text_soft;
+            painter.circle_stroke(c, 38.0, Stroke::new(1.0, soft.gamma_multiply(0.6)));
+            for r in [30.0, 23.0, 16.0] {
+                painter.circle_stroke(c, r, Stroke::new(1.0, soft.gamma_multiply(0.25)));
+            }
+            painter.circle_filled(c, 7.0, soft.gamma_multiply(0.7));
+            let label = if v.loading { "…" } else { t("KEIN COVER", "NO COVER") };
+            painter.text(c + vec2(0.0, 52.0), Align2::CENTER_CENTER, label, FontId::proportional(10.0), soft);
+        }
+    }
+
+    // Angaben: Interpret, Album, darunter Jahr, Titelzahl und Lauflänge
+    let info = Rect::from_min_size(at(10.0, 268.0), vec2(side, 60.0));
+    lcd(&painter, info);
+    let s = v.summary;
+    let (left, right) = (info.left() + 8.0, info.right() - 8.0);
+    let none = "–";
+    let artist = s.artist.as_deref().unwrap_or(none);
+    let album = s.album.as_deref().unwrap_or(none);
+    let artist = clip(ui, &painter, artist, &FontId::proportional(12.5), right - left);
+    bold_text(&painter, pos2(left, info.top() + 11.0), Align2::LEFT_CENTER, &artist, 12.5, pal().title);
+    let album = clip(ui, &painter, album, &FontId::proportional(11.5), right - left);
+    painter.text(pos2(left, info.top() + 26.0), Align2::LEFT_CENTER, album, FontId::proportional(11.5), pal().title);
+    let y = info.bottom() - 9.0;
+    painter.line_segment([pos2(info.left() + 6.0, y - 8.0), pos2(info.right() - 6.0, y - 8.0)], Stroke::new(1.0, pal().lcd_edge));
+    let mono = FontId::monospace(10.5);
+    let year = s.year.map_or(none.to_string(), |y| y.to_string());
+    let count = if s.tracks > 0 { tf!("{} Titel", "{} tracks", s.tracks) } else { none.to_string() };
+    let length = if s.seconds > 0.0 { crate::waveform::format_time(s.seconds) } else { none.to_string() };
+    painter.text(pos2(left, y), Align2::LEFT_CENTER, year, mono.clone(), pal().text_soft);
+    painter.text(pos2(info.center().x, y), Align2::CENTER_CENTER, count, mono.clone(), pal().text_soft);
+    painter.text(pos2(right, y), Align2::RIGHT_CENTER, length, mono, pal().text_soft);
+    let tip = [s.artist.as_deref(), s.album.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" – ");
+    if !tip.is_empty() {
+        ui.interact(info, egui::Id::new("strip_album_info"), Sense::hover()).on_hover_text(tip);
     }
 }

@@ -1795,6 +1795,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -2876,13 +2878,14 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "player"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "ab_glyph",
  "audioadapter-buffers",
  "cpal",
  "eframe",
  "egui",
+ "image",
  "libc",
  "lofty",
  "md-5",

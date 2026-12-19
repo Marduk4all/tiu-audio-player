@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, FontId, Rect, Sense, Stroke, StrokeKind, Ui};
 
 use crate::i18n::t;
+use crate::tf;
 use crate::library::Track;
 use crate::strips::{clip, frame, lcd, rib, title};
 use crate::theme::pal;
@@ -19,16 +20,69 @@ const MAP_W: f32 = 12.0;
 const HEADER: f32 = 18.0;
 /// Schmalste Breite: Kopf mit Titelzahl und Tasten muss hineinpassen.
 const MIN_WIDTH: f32 = 430.0;
-/// Rand links und rechts des LCD-Fensters, Nummernspalte, Abstände, Jahr, Dauer: feste Anteile der Zeilenbreite.
-const FIXED: f32 = 20.0 + 40.0 + 10.0 + 12.0 + 12.0 + 44.0 + 44.0 + MAP_W + 8.0;
+/// Rand links und rechts des LCD-Fensters, Übersichtsleiste mit Abstand: feste Anteile der Zeilenbreite.
+const FIXED: f32 = 20.0 + MAP_W + 8.0;
+/// Abstände: Titel–Interpret, Interpret–Album, letzte Textspalte–rechte Spalten.
+const GAP_TITLE: f32 = 10.0;
+const GAP_ALBUM: f32 = 12.0;
+const GAP_RIGHT: f32 = 12.0;
+/// Breite der Titelspalte, die der Pegelsäulen-Anzeige am laufenden Titel Platz lässt.
+const BARS_W: f32 = 14.0;
 
-/// Geschätzte Breiten der Spalten Titel, Interpret und Album aus der Zahl der Zeichen des jeweils längsten Eintrags.
-fn column_widths(tracks: &[Track]) -> (f32, f32, f32) {
-    let longest = |f: &dyn Fn(&Track) -> usize| tracks.iter().map(f).max().unwrap_or(0) as f32;
-    let title = longest(&|t| t.display_title().chars().count()) * 6.8 + 6.0;
-    let artist = longest(&|t| t.artist.as_deref().map_or(0, |a| a.chars().count())) * 5.9;
-    let album = longest(&|t| t.album.as_deref().map_or(0, |a| a.chars().count())) * 5.9;
-    (title.max(60.0), artist, album)
+/// Rechte Kante der Nummer und Anfang des Titels (von der Listenkante aus): die Nummernspalte richtet sich nach der
+/// Stellenzahl der höchsten Nummer, mindestens zwei Stellen.
+fn number_cols(n: usize) -> (f32, f32) {
+    let digits = n.max(10).to_string().len() as f32;
+    let right = 11.0 + 7.0 * digits;
+    (right, right + 8.0)
+}
+
+/// Gemessene Breiten der Spalten, nach dem tatsächlichen Text.
+struct Widths {
+    title: f32,
+    artist: f32,
+    album: f32,
+    year: f32,
+    length: f32,
+}
+
+impl Widths {
+    /// Rechter Block: Jahr (nur wenn vorhanden) und Dauer samt Rand rechts.
+    fn right(&self) -> f32 {
+        6.0 + self.length + if self.year > 0.0 { 10.0 + self.year } else { 0.0 }
+    }
+}
+
+/// Breite des breitesten Textes: nur die Kandidaten mit den meisten Zeichen werden gemessen.
+fn widest<'a>(ui: &Ui, texts: impl Iterator<Item = &'a str> + Clone, font: &FontId) -> f32 {
+    let longest = texts.clone().map(|s| s.chars().count()).max().unwrap_or(0);
+    texts
+        .filter(|s| s.chars().count() * 10 >= longest * 8)
+        .take(40)
+        .map(|s| ui.painter().layout_no_wrap(s.to_string(), font.clone(), Color32::BLACK).size().x)
+        .fold(0.0, f32::max)
+}
+
+fn column_widths(ui: &Ui, tracks: &[Track]) -> Widths {
+    let (title_font, small) = (FontId::proportional(12.0), FontId::proportional(10.5));
+    let title_names: Vec<String> = tracks.iter().map(|t| t.display_title().to_string()).collect();
+    let title = (widest(ui, title_names.iter().map(String::as_str), &title_font) + BARS_W + 4.0).max(60.0);
+    let artist = widest(ui, tracks.iter().filter_map(|t| t.artist.as_deref()), &small);
+    let album = widest(ui, tracks.iter().filter_map(|t| t.album.as_deref()), &small);
+    let years: Vec<String> = tracks.iter().filter_map(|t| t.year.map(|y| y.to_string())).collect();
+    let year = widest(ui, years.iter().map(String::as_str), &small);
+    let durations: Vec<String> = tracks.iter().filter_map(|t| t.duration_s).map(format_time).collect();
+    let length = widest(ui, durations.iter().map(String::as_str), &small);
+    // Die Spaltenköpfe „Jahr“ und „Dauer“ müssen auch hineinpassen
+    let head = FontId::proportional(10.0);
+    let head_w = |label: &str| ui.painter().layout_no_wrap(label.to_string(), head.clone(), Color32::BLACK).size().x;
+    Widths {
+        title,
+        artist: if artist > 0.0 { artist.max(head_w(t("Interpret", "Artist"))) } else { 0.0 },
+        album: if album > 0.0 { album.max(head_w("Album")) } else { 0.0 },
+        year: if year > 0.0 { year.max(head_w(t("Jahr", "Year"))) } else { 0.0 },
+        length: length.max(head_w(t("Dauer", "Length"))),
+    }
 }
 
 /// Was der Monitor anzeigt.
@@ -42,6 +96,10 @@ pub struct QueueView<'a> {
     /// Einmal in die Mitte rücken.
     pub scroll_to: Option<usize>,
     pub playing: bool,
+    /// Breite am rechten Rand des freien Platzes, die der Monitor nicht nehmen darf (Album-Streifen daneben).
+    pub reserve: f32,
+    /// Was vom laufenden Titel noch zu spielen ist (Sekunden); 0, wenn nichts läuft.
+    pub current_left: f64,
 }
 
 /// Eingaben des Monitors.
@@ -59,6 +117,8 @@ pub enum QueueAct {
 /// Zustand zwischen den Bildern.
 #[derive(Default)]
 pub struct QueueState {
+    /// Fläche des Monitors im letzten Bild (der Album-Streifen steht rechts daneben).
+    pub rect: Option<Rect>,
     offset: f32,
     jump: Option<f32>,
     last_current: Option<usize>,
@@ -88,21 +148,26 @@ fn button(ui: &mut Ui, painter: &egui::Painter, rect: Rect, id: egui::Id, label:
 
 pub fn queue(ui: &mut Ui, v: &QueueView, st: &mut QueueState) -> Option<QueueAct> {
     // Breite nach Inhalt (linksbündig), höchstens der freie Platz; die Höhe füllt den Platz
-    let avail = ui.available_size();
-    let (tw, aw, bw) = column_widths(v.tracks);
-    let wanted = (FIXED + tw + aw + bw).max(MIN_WIDTH);
+    let mut avail = ui.available_size();
+    avail.x = (avail.x - v.reserve).max(0.0);
+    let w = column_widths(ui, v.tracks);
+    let gaps = GAP_TITLE + if w.album > 0.0 { GAP_ALBUM } else { 0.0 } + GAP_RIGHT;
+    let wanted = (FIXED + number_cols(v.tracks.len()).1 + w.title + w.artist + w.album + gaps + w.right()).max(MIN_WIDTH);
     let (rect, _) = ui.allocate_exact_size(vec2(wanted.min(avail.x).max(MIN_WIDTH.min(avail.x)), avail.y.max(90.0)), Sense::hover());
+    st.rect = Some(rect);
     let painter = ui.painter_at(rect);
     let id = egui::Id::new("queue_monitor");
     let mut act = None;
     let n = v.tracks.len();
+    let (num_r, title_x) = number_cols(n);
     frame(&painter, rect, true);
     title(&painter, rect, "QUEUE");
-    rib(&painter, rect, 32.0);
+    rib(&painter, rect, 36.0);
 
-    // Kopf: Anzahl und Gesamtdauer als LCD, bei knapper Höhe dahinter die Tasten
+    // Kopf: die noch offene Spielzeit der Warteschlange als LCD, dahinter die Tasten
     let total = total_seconds(v.tracks);
-    let info = format!("{n} {} · {}", t("Titel", "tracks"), total_text(total));
+    let rest: f64 = v.current_left + v.tracks.iter().enumerate().filter(|(i, _)| v.current.is_none_or(|c| *i > c)).filter_map(|(_, t)| t.duration_s).sum::<f64>();
+    let info = format!("{} {}", t("noch", "left"), total_text(rest));
     let font = FontId::monospace(10.5);
     let info_w = painter.layout_no_wrap(info.clone(), font.clone(), Color32::BLACK).size().x + 14.0;
     // Wie der Ein/Aus-Schalter der Streifen: 18 Punkte hoch, 13 unter dem Rand, 6 vom rechten Rand
@@ -124,11 +189,16 @@ pub fn queue(ui: &mut Ui, v: &QueueView, st: &mut QueueState) -> Option<QueueAct
     let info_rect = Rect::from_min_size(pos2(right - info_w, rect.top() + 13.0), vec2(info_w, 18.0));
     lcd(&painter, info_rect);
     painter.text(info_rect.center(), Align2::CENTER_CENTER, &info, font, pal().title);
-    let rest: f64 = v.tracks.iter().enumerate().filter(|(i, _)| v.current.is_none_or(|c| *i > c)).filter_map(|(_, t)| t.duration_s).sum();
-    ui.interact(info_rect, id.with("info"), Sense::hover()).on_hover_text(format!("{} {}", t("Noch zu spielen:", "Still to play:"), total_text(rest)));
+    ui.interact(info_rect, id.with("info"), Sense::hover()).on_hover_text(format!(
+        "{} {} · {} {}",
+        t("Noch zu spielen:", "Still to play:"),
+        total_text(rest),
+        tf!("{} Titel, gesamt", "{} tracks, total", n),
+        total_text(total)
+    ));
 
     // LCD-Fenster mit Liste und Übersichtsleiste
-    let screen = Rect::from_min_max(pos2(rect.left() + 10.0, rect.top() + 38.0), pos2(rect.right() - 10.0, rect.bottom() - 10.0));
+    let screen = Rect::from_min_max(pos2(rect.left() + 10.0, rect.top() + 42.0), pos2(rect.right() - 10.0, rect.bottom() - 10.0));
     lcd(&painter, screen);
     let map = Rect::from_min_max(pos2(screen.right() - MAP_W - 3.0, screen.top() + HEADER + 3.0), pos2(screen.right() - 3.0, screen.bottom() - 3.0));
     let list = Rect::from_min_max(screen.min + vec2(1.0, 1.0 + HEADER), pos2(map.left() - 3.0, screen.bottom() - 1.0));
@@ -153,23 +223,25 @@ pub fn queue(ui: &mut Ui, v: &QueueView, st: &mut QueueState) -> Option<QueueAct
     let time = ui.input(|i| i.time) as f32;
     let width = list.width();
     // Spaltenbreiten: nach Inhalt, bei zu wenig Platz anteilig kleiner; ohne Platz entfällt das Album
-    let show_album = bw > 0.0;
-    let flex = tw + aw + if show_album { bw } else { 0.0 };
-    let room = (width - (FIXED - 20.0 - MAP_W - 8.0) - if show_album { 0.0 } else { 12.0 }).max(120.0);
+    let show_album = w.album > 0.0;
+    let flex = w.title + w.artist + w.album;
+    let room = (width - (title_x + gaps + w.right())).max(120.0);
     let f = (room / flex.max(1.0)).min(1.0);
-    let (col_title, col_artist) = (tw * f, aw * f);
+    let (col_title, col_artist) = (w.title * f, w.artist * f);
+    // Rechte Kanten von Jahr und Dauer, vom Listenrand aus
+    let year_off = 6.0 + w.length + 10.0;
     // Spaltenüberschriften über der Liste, an denselben Stellen wie die Zeilen
     {
         let (head_font, y) = (FontId::proportional(10.0), screen.top() + 1.0 + HEADER / 2.0);
-        let artist_x = list.left() + 40.0 + col_title + 10.0;
-        let album_x = artist_x + col_artist + 12.0;
-        painter.text(pos2(list.left() + 32.0, y), Align2::RIGHT_CENTER, t("Nr.", "No."), head_font.clone(), pal().text_soft);
-        painter.text(pos2(list.left() + 40.0, y), Align2::LEFT_CENTER, t("Titel", "Title"), head_font.clone(), pal().text_soft);
+        let artist_x = list.left() + title_x + col_title + GAP_TITLE;
+        let album_x = artist_x + col_artist + GAP_ALBUM;
+        painter.text(pos2(list.left() + num_r, y), Align2::RIGHT_CENTER, t("Nr.", "No."), head_font.clone(), pal().text_soft);
+        painter.text(pos2(list.left() + title_x, y), Align2::LEFT_CENTER, t("Titel", "Title"), head_font.clone(), pal().text_soft);
         painter.text(pos2(artist_x, y), Align2::LEFT_CENTER, t("Interpret", "Artist"), head_font.clone(), pal().text_soft);
         if show_album {
             painter.text(pos2(album_x, y), Align2::LEFT_CENTER, "Album", head_font.clone(), pal().text_soft);
         }
-        painter.text(pos2(list.right() - 48.0, y), Align2::RIGHT_CENTER, t("Jahr", "Year"), head_font.clone(), pal().text_soft);
+        painter.text(pos2(list.right() - year_off, y), Align2::RIGHT_CENTER, t("Jahr", "Year"), head_font.clone(), pal().text_soft);
         painter.text(pos2(list.right() - 6.0, y), Align2::RIGHT_CENTER, t("Dauer", "Length"), head_font, pal().text_soft);
         painter.line_segment([pos2(screen.left() + 1.0, screen.top() + HEADER), pos2(screen.right() - 1.0, screen.top() + HEADER)], Stroke::new(1.0, pal().lcd_edge));
     }
@@ -213,10 +285,10 @@ pub fn queue(ui: &mut Ui, v: &QueueView, st: &mut QueueState) -> Option<QueueAct
                 // Nummer (laut Tag, sonst Stelle), Titel mit Interpret, Jahr, Dauer
                 let small = FontId::proportional(10.5);
                 let num = track.track.map_or_else(|| (i + 1).to_string(), |n| n.to_string());
-                p.text(pos2(r.left() + 32.0, cy), Align2::RIGHT_CENTER, num, small.clone(), soft);
+                p.text(pos2(r.left() + num_r, cy), Align2::RIGHT_CENTER, num, small.clone(), soft);
                 p.text(pos2(r.right() - 6.0, cy), Align2::RIGHT_CENTER, track.duration_s.map(format_time).unwrap_or_default(), small.clone(), soft);
-                p.text(pos2(r.right() - 48.0, cy), Align2::RIGHT_CENTER, track.year.map(|y| y.to_string()).unwrap_or_default(), small.clone(), soft);
-                let mut x = r.left() + 40.0;
+                p.text(pos2(r.right() - year_off, cy), Align2::RIGHT_CENTER, track.year.map(|y| y.to_string()).unwrap_or_default(), small.clone(), soft);
+                let mut x = r.left() + title_x;
                 if v.current == Some(i) {
                     // Pegelsäulen am laufenden Titel
                     for k in 0..3 {
@@ -226,8 +298,8 @@ pub fn queue(ui: &mut Ui, v: &QueueView, st: &mut QueueState) -> Option<QueueAct
                     }
                     x += 14.0;
                 }
-                let artist_x = r.left() + 40.0 + col_title + 10.0;
-                let album_x = artist_x + col_artist + 12.0;
+                let artist_x = r.left() + title_x + col_title + GAP_TITLE;
+                let album_x = artist_x + col_artist + GAP_ALBUM;
                 let name = if broken { format!("[{}] {}", t("defekt", "broken"), track.display_title()) } else { track.display_title().to_string() };
                 let font = FontId::proportional(12.0);
                 let shown = clip(ui, &p, &name, &font, (artist_x - 8.0 - x).max(10.0));
@@ -242,7 +314,7 @@ pub fn queue(ui: &mut Ui, v: &QueueView, st: &mut QueueState) -> Option<QueueAct
                 }
                 if show_album {
                     if let Some(album) = track.album.as_deref().filter(|a| !a.is_empty()) {
-                        let a = clip(ui, &p, album, &small, (r.right() - 96.0 - album_x).max(10.0));
+                        let a = clip(ui, &p, album, &small, (r.right() - w.right() - GAP_RIGHT - album_x).max(10.0));
                         p.text(pos2(album_x, cy), Align2::LEFT_CENTER, a, small.clone(), soft);
                     }
                 }

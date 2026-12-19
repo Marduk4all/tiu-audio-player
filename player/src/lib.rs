@@ -1,6 +1,8 @@
 pub mod abx;
 pub mod browse;
+pub mod cables;
 pub mod cd;
+pub mod cover;
 pub mod cd_sys;
 pub mod curves;
 pub mod engine;

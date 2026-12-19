@@ -17,8 +17,8 @@
 
 <p align="center">
   <a href="https://github.com/Marduk4all/tiu-audio-player/releases/latest"><b>⬇ Herunterladen</b></a> ·
-  <a href="docs/README.md">Dokumentation</a> ·
-  <a href="docs/01-signalweg.md">Signalweg</a> ·
+  <a href="docs/bedienung.md">Bedienung</a> ·
+  <a href="docs/technik.md">Technik</a> ·
   <a href="#schnellstart">Schnellstart</a>
 </p>
 
@@ -30,13 +30,13 @@
 - **Warteschlange als Monitor** im Stil der Streifen: Spalten mit Titel, Interpret, Album, Jahr und Dauer, Umsortieren per Drag and Drop, M3U-Playlists, lückenlose Wiedergabe, MP3, M4A, FLAC, Ogg, WAV, AIFF.
 - **Merkt sich** den zuletzt gespielten Titel, auch auf dem Server.
 - **Wellenform** mit dem Titel als Wasserzeichen.
-- **Fünf Streifen** neben der Warteschlange: **Transport** (CPU-Zeiger, Interpret und Titel mit Lauftext, Quelle, Format und Datenrate mit Mono-/Stereo-Symbol, Repeat, Shuffle, *Bypass Simulation*), **Vinyl** (Platte mit Tonarm), **Röhre** (glühende Röhren, Klirrfaktor live), **Lautstärke** (Fader, Stereo-Pegel, Mute, Balance, Clip-Lampe) und ein **True-Peak-Limiter** mit Ceiling und Release.
+- **Streifen** neben der Warteschlange: ein **Album**-Streifen mit Cover (eingebettet, aus dem Ordner oder vom Server) sowie Interpret, Album, Jahr, Titelzahl und Spieldauer, durch zwei schwingende Kabel mit dem Transport verbunden; dazu **Transport** (CPU-Zeiger, Interpret und Titel mit Lauftext, Quelle, Format und Datenrate mit Mono-/Stereo-Symbol, Repeat, Shuffle, *Bypass Simulation*), **Vinyl** (Platte mit Tonarm), **Röhre** (glühende Röhren, Klirrfaktor live), **Lautstärke** (Fader, Stereo-Pegel, Mute, Balance, Clip-Lampe) und ein **True-Peak-Limiter** mit Ceiling und Release.
 - **Ausgangsschutz:** Reserve und True-Peak-Limiter.
 - **Dunkelmodus** (Winamp-Farben) und **Sparmodus** (Eco, Eco+: weniger Prozessorzyklen, mit ECO-Marke und Takt in GHz am CPU-Zeiger), beides unter **Optionen**.
 - **Offline:** kein Konto, keine Telemetrie. Oberfläche auf Deutsch und Englisch.
 
 <p align="center">
-  <img src="docs/images/strips-de.png" width="760" alt="Die fünf Streifen: Transport, Vinyl, Röhre, Lautstärke und Limiter">
+  <img src="docs/images/strips-de.png" width="760" alt="Warteschlange, Album mit Cover, Transport, Vinyl, Röhre, Lautstärke und Limiter, mit den Kabeln zwischen Album und Transport">
 </p>
 
 ## Die Simulation
@@ -59,13 +59,13 @@
 
 ## Ehrlich gesagt
 
-Ein **Prototyp**. Das Modell folgt seinen Gleichungen und ist dagegen getestet, aber die meisten Bauteilwerte sind Schätzungen, und nichts wurde an einem echten Verstärker gemessen. Siehe [Forschung](docs/02-forschung.md) und [Grenzen](docs/06-grenzen.md).
+Das Modell folgt seinen Gleichungen und ist dagegen getestet, und das Programm wurde an mehreren Systemen ausgiebig gehört. Aber die meisten Bauteilwerte sind Schätzungen, und nichts wurde an einem echten Verstärker gemessen. Quellen und Grenzen stehen in der [Technik](docs/technik.md).
 
 ## Schnellstart
 
 **macOS (Apple Silicon):** `TIU-Audio-Player-macos-arm64.zip` aus der [neuesten Version](https://github.com/Marduk4all/tiu-audio-player/releases/latest) laden, entpacken, Rechtsklick auf die App, *Öffnen* (ad hoc signiert).
 
-**Windows und Linux (x86_64):** zip oder tar.gz vom selben Release laden. Nicht signiert und von uns auf echten Rechnern noch nicht getestet.
+**Windows und Linux (x86_64):** zip oder tar.gz vom selben Release laden. Nicht signiert. Windows wurde auf einem echten Rechner getestet; das Linux-Paket baut und testet die CI.
 
 **Aus dem Quellcode:**
 
@@ -76,7 +76,7 @@ scripts/bundle_macos.sh      # macOS-App in dist/
 
 ## Dokumentation
 
-[Signalweg](docs/01-signalweg.md) · [Forschung](docs/02-forschung.md) · [Bedienung](docs/03-bedienung.md) · [Presets](docs/04-presets.md) · [Technik](docs/05-technik.md) · [Grenzen](docs/06-grenzen.md) · [Phono-Strecke](docs/07-phono.md) · [English](docs/en/README.md) · [Entwicklungsverlauf](PLAN.md)
+[Bedienung](docs/bedienung.md) (Fenster, Quellen, Streifen, Presets, Hörtest) · [Technik](docs/technik.md) (die ganze Signalkette mit Quellen, Architektur, Grenzen) · [English](docs/en/README.md) · [Entwicklungsverlauf](PLAN.md)
 
 ## Lizenz
 

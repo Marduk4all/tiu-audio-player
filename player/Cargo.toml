@@ -1,6 +1,6 @@
 [package]
 name = "player"
-version = "0.8.2"
+version = "0.8.3"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
@@ -10,6 +10,7 @@ audioadapter-buffers = "5.2.0"
 cpal = "0.18.2"
 eframe = { version = "0.38.0", features = ["glow"] }
 egui = "0.38.0"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 lofty = "0.26.0"
 md-5 = "0.10"
 phono-dsp = { version = "0.1.0", path = "../phono-dsp" }

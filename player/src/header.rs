@@ -20,7 +20,9 @@ pub struct Images {
 }
 
 /// Platz für die Website und die Flaggen rechts.
-const LINKS_WIDTH: f32 = 230.0;
+const LINKS_WIDTH: f32 = 400.0;
+/// Die Dokumentation im Repository auf GitHub (Handbuch, Technik).
+const DOCS: &str = "https://github.com/Marduk4all/tiu-audio-player/blob/main/";
 
 /// Zeichnet die Kopfzeile; gibt die neu gewählte Sprache zurück, wenn jemand eine Flagge angeklickt hat.
 /// `middle` braucht `width` und steht zwischen Titel und Links; ist das Fenster zu schmal, in einer eigenen Zeile darunter.
@@ -79,6 +81,15 @@ pub fn header(ui: &mut egui::Ui, images: &mut Images, width: f32, middle: impl F
                 ui.separator();
                 let url = if lang == Lang::De { format!("{WEBSITE}de/") } else { WEBSITE.to_string() };
                 ui.hyperlink_to(RichText::new("Website").color(theme::accent()), &url).on_hover_text(&url);
+                // Links davor (von rechts nach links gebaut): Handbuch, davor die Technik, beide auf GitHub
+                let docs = if lang == Lang::De { format!("{DOCS}docs/") } else { format!("{DOCS}docs/en/") };
+                let (manual, tech) = if lang == Lang::De { ("bedienung.md", "technik.md") } else { ("usage.md", "technology.md") };
+                ui.separator();
+                let url = format!("{docs}{manual}");
+                ui.hyperlink_to(RichText::new(t("Handbuch", "Manual")).color(theme::accent()), &url).on_hover_text(&url);
+                ui.separator();
+                let url = format!("{docs}{tech}");
+                ui.hyperlink_to(RichText::new(t("Technik", "Technology")).color(theme::accent()), &url).on_hover_text(&url);
             });
         });
         if let Some(middle) = middle.take() {

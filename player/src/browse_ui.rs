@@ -542,11 +542,10 @@ fn track_list(ui: &mut egui::Ui, browser: &Browser, marked: Option<&Path>, at: O
         for i in rows {
             let track = &browser.list[i];
             let time = track.duration_s.map(waveform::format_time).unwrap_or_default();
-            let text = match &track.artist {
-                Some(a) => format!("{} – {a}", track.display_title()),
-                None => track.display_title().to_string(),
-            };
-            let row = ui.add(egui::Button::selectable(marked == Some(track.path.as_path()), text).right_text(time).truncate());
+            let mut row = ui.add(egui::Button::selectable(marked == Some(track.path.as_path()), track.display_title()).right_text(time).truncate());
+            if let Some(a) = &track.artist {
+                row = row.on_hover_text(a);
+            }
             if row.double_clicked() {
                 *action = Some(Action::PlayFrom(i));
             }

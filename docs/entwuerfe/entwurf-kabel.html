@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Entwurf: Kabel zwischen Album und Transport</title>
+<style>
+  .theme-light{--panel:#FAFAFD;--edge:#CFCDE6;--slot:#DAD9EA;--text:#444;--soft:#6B6990;--deep:#3C3489;--accent2:#7F77DD;--bg:#F1F0F8;
+    --lcd:#E8F3EF;--lcdedge:#B9D8CE;--jack:#8E8BB0;--jackin:#3C3489;--c1:#C0392B;--c2:#2A6FB0}
+  .theme-dark{--panel:#2B2B37;--edge:#4A4A5C;--slot:#222228;--text:#C8C8C8;--soft:#9A9AAE;--deep:#00E000;--accent2:#00B800;--bg:#1B1B22;
+    --lcd:#1A1A1A;--lcdedge:#3A3A3A;--jack:#6A6A80;--jackin:#111;--c1:#9A3329;--c2:#235F8E}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Segoe UI",Ubuntu,sans-serif;background:#F1F0F8;color:#444;padding:28px}
+  h1{font-size:15px;font-weight:600;margin:0 0 4px;color:#3C3489}
+  p.sub{margin:0 0 14px;font-size:12px;color:#6B6990;max-width:920px;line-height:1.5}
+  .ctl{display:flex;gap:14px;align-items:center;font-size:12px;margin:0 0 14px;color:#555}
+  .ctl input{width:340px}
+  .case{padding:14px;border-radius:8px;background:var(--bg);margin-bottom:18px;overflow:hidden}
+  .cap{font-size:11px;margin:0 0 8px;color:var(--soft)}
+  .rowbox{position:relative;height:350px}
+  .s{position:absolute;top:0;width:176px;height:336px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;color:var(--text)}
+  .s::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--accent2);border-radius:6px 6px 0 0}
+  .s.album{width:240px}
+  .t{position:absolute;left:10px;top:12px;font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--deep)}
+  .rib{position:absolute;left:10px;right:10px;top:36px;height:1px;background:var(--edge)}
+  .lcd{position:absolute;left:10px;right:10px;background:var(--lcd);border:1px solid var(--lcdedge);border-radius:4px}
+  .ghost{position:absolute;top:0;height:336px;border:1px dashed var(--edge);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:10px;letter-spacing:.12em;color:var(--soft)}
+  /* Seitlich eingesteckt: Stecker liegt waagerecht an der Kante, die Spitze steckt in einem Schlitz der Kante */
+  .sock{position:absolute;width:5px;height:11px;background:var(--jackin);border:1px solid var(--jack);border-radius:2px}
+  .plug{position:absolute;height:11px;width:20px;display:flex;align-items:center}
+  .plug .tip{flex:none;width:6px;height:5px;background:linear-gradient(#d9d9e3,#8e8ea0);border-radius:1px}
+  .plug .body{flex:1;height:11px;border-radius:3px;background:var(--jack);border:1px solid var(--jackin);position:relative}
+  .plug .body::after{content:"";position:absolute;left:3px;right:3px;top:2px;height:2px;border-radius:1px;background:var(--pc);opacity:.9}
+  .plug.r{flex-direction:row}.plug.l{flex-direction:row-reverse}
+  svg{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+  .note{margin-top:10px;font-size:12px;line-height:1.6;color:#555;max-width:920px}
+  .note b{color:#3C3489}.note li{margin-bottom:3px}
+</style>
+</head>
+<body>
+<h1>Entwurf – Kabelverbindung vom Album-Streifen zum Transport</h1>
+<p class="sub">Reine Darstellung. Zwei Kabel (links und rechts) laufen oben aus dem Album-Streifen heraus, hängen durch und stecken oben im Transport-Streifen wieder ein. Der Abstand der beiden Streifen ändert sich mit der Fenstergröße; die Kabel haben eine feste Länge und hängen deshalb bei großem Abstand tiefer durch, bei kleinem weniger. Ziehe den Regler: die Kabel bewegen sich mit und schwingen kurz nach.</p>
+<div class="ctl"><label for="gap">Abstand der Streifen (Fenstergröße):</label><input id="gap" type="range" min="14" max="520" value="300"><span id="val" class="mono"></span></div>
+
+<div class="case theme-dark"><p class="cap">Dunkel</p><div class="rowbox" data-demo></div></div>
+<div class="case theme-light"><p class="cap">Hell</p><div class="rowbox" data-demo></div></div>
+
+<div class="note">
+  <b>Geht das? Ja.</b>
+  <ul>
+    <li><b>Zeichnen:</b> Die Kabel sind zwei gemalte Kurven (Bézier) zwischen je zwei Buchsen. Sie werden in jedem Bild neu berechnet, folgen also von selbst, wenn sich Fenster oder Abstand ändern. Im Programm läuft das über den egui-Painter, ohne neue Bibliothek.</li>
+    <li><b>Durchhang:</b> Das Kabel hat eine feste Länge (Abstand + Spielraum). Daraus folgt der Durchhang: wenig bei kleinem, viel bei großem Abstand, begrenzt auf die Höhe der Streifen. Das obere Kabel hängt immer etwas tiefer als das untere (sein tiefster Punkt liegt 8 Punkt darunter), die beiden Kabel kreuzen sich also. Unter etwa 60 Punkt Abstand (zwei Stecker plus etwas Kabel) passt nichts mehr dazwischen; dort entfallen die Kabel samt Steckern, die Schlitze bleiben.</li>
+    <li><b>Nachschwingen:</b> Eine kleine Feder-Dämpfung für den Durchhang lässt die Kabel beim Ändern der Fenstergröße kurz wippen (hier schon zu sehen). Das kostet nur ein paar Zeilen und ein Neuzeichnen, solange sich etwas bewegt.</li>
+    <li><b>Stecker:</b> Die Kabel sind seitlich eingesteckt, nicht von vorn: ein kleiner Schlitz in der rechten Kante des Album-Streifens (Ausgang) und der linken Kante des Transports (Eingang), oben in der Kopfzeile. Die Stecker liegen waagerecht an der Kante (Metallspitze, Griff mit Farbband), das Kabel verlässt sie waagerecht und biegt mit einem kleinen Radius (9 Punkt) nach unten, statt gleich senkrecht abzufallen. Rot ist der linke, Blau der rechte Kanal; die Farben passen zum Programm.</li>
+    <li><b>Platz:</b> Die Kabel hängen in den Raum zwischen Album und Transport. Der ist nur da, wenn die Warteschlange nicht den ganzen Platz nimmt; bei schmalem Fenster entfallen sie wie der Album-Streifen selbst.</li>
+  </ul>
+</div>
+
+<script>
+  const W_ALBUM = 240, W_STRIP = 176, X0 = 10, PLUG = 20;
+  const gap = document.getElementById('gap'), val = document.getElementById('val');
+  const demos = [...document.querySelectorAll('[data-demo]')].map(box => {
+    box.innerHTML = `
+      <div class="s album" style="left:${X0}px"><div class="t">ALBUM</div><div class="rib"></div><div class="lcd" style="top:42px;height:220px"></div><div class="lcd" style="top:268px;height:60px"></div></div>
+      <div class="sock" data-j="a0"></div><div class="sock" data-j="a1"></div><div class="plug r" data-pl="a0"><div class="tip"></div><div class="body"></div></div><div class="plug r" data-pl="a1"><div class="tip"></div><div class="body"></div></div>
+      
+      <div class="s tr"><div class="t">TRANSPORT</div><div class="rib"></div><div class="lcd" style="top:42px;height:88px"></div><div class="lcd" style="top:136px;height:62px"></div></div>
+      <div class="sock" data-j="b0"></div><div class="sock" data-j="b1"></div><div class="plug l" data-pl="b0"><div class="tip"></div><div class="body"></div></div><div class="plug l" data-pl="b1"><div class="tip"></div><div class="body"></div></div>
+      
+      <svg width="1400" height="350"><path data-p="0" fill="none" stroke-width="4.5" stroke-linecap="round"/><path data-p="1" fill="none" stroke-width="4.5" stroke-linecap="round"/></svg>`;
+    return {box, sag:[0,0], vel:[0,0]};
+  });
+  const SLACK = [0, 46];            // Spielraum des unteren Kabels; das obere hängt tiefer (siehe target)
+  const JY = [22, 48];              // Höhe der Buchsen (Mitte) von der Oberkante
+  // Durchhang des unteren Kabels bei fester Länge: L = d + 8 s^2 / (3 d), d ohne die Stecker
+  function base(d){ return Math.sqrt(3 * Math.max(d - 2 * PLUG, 8) * SLACK[1] / 8); }
+  // Der tiefste Punkt des oberen Kabels (Buchse bei JY[0]) liegt immer DEEP Punkt unter dem des unteren (Buchse bei JY[1])
+  const DEEP = 8;
+  function target(d, k){
+    return Math.min(k === 1 ? base(d) : base(d) + (JY[1] - JY[0]) + DEEP, 290);
+  }
+  function layout(d){
+    for (const m of demos){
+      const ax = X0 + W_ALBUM, bx = ax + d;
+      m.box.querySelector('.tr').style.left = bx + 'px';
+      for (let k = 0; k < 2; k++){
+        const sa = m.box.querySelector(`[data-j=a${k}]`), sb = m.box.querySelector(`[data-j=b${k}]`);
+        const pa = m.box.querySelector(`[data-pl=a${k}]`), pb = m.box.querySelector(`[data-pl=b${k}]`);
+        const top = (JY[k] - 5.5) + 'px';
+        sa.style.left = (ax - 5) + 'px'; sa.style.top = top;    // Schlitz in der rechten Kante des Albums
+        sb.style.left = bx + 'px';       sb.style.top = top;    // Schlitz in der linken Kante des Transports
+        pa.style.left = (ax - 1) + 'px'; pa.style.top = top;    // Stecker ragt aus der Kante nach rechts
+        pb.style.left = (bx - PLUG + 1) + 'px'; pb.style.top = top;
+        pa.style.setProperty('--pc', `var(--c${k+1})`); pb.style.setProperty('--pc', `var(--c${k+1})`);
+        m.box.querySelector(`[data-p="${k}"]`).style.stroke = `var(--c${k+1})`;
+      }
+    }
+  }
+  let last = performance.now();
+  function frame(now){
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const d = +gap.value; val.textContent = d + ' Punkt';
+    layout(d);
+    for (const m of demos){
+      const ax = X0 + W_ALBUM, bx = ax + d;
+      for (let k = 0; k < 2; k++){
+        const t = target(d, k);
+        // Feder mit Dämpfung: der Durchhang schwingt auf den Zielwert ein
+        const f = (t - m.sag[k]) * 90 - m.vel[k] * 7;
+        m.vel[k] += f * dt; m.sag[k] += m.vel[k] * dt;
+        // Das Kabel verlässt den Stecker waagerecht, biegt mit kleinem Radius R nach unten, hängt durch und biegt
+        // vor dem anderen Stecker ebenso wieder in die Waagerechte
+        const x1 = ax + PLUG - 1, y1 = JY[k], x2 = bx - PLUG + 1, y2 = JY[k];
+        const R = Math.min(9, (x2 - x1) / 4), q = Math.max(m.sag[k] - R, 0) * 4 / 3, c = 0.55 * R;
+        const show = d >= 2 * PLUG + 20;
+        const p = m.box.querySelector(`[data-p="${k}"]`);
+        p.setAttribute('d', show
+          ? `M${x1},${y1} C${x1 + c},${y1} ${x1 + R},${y1 + R - c} ${x1 + R},${y1 + R}`
+          + ` C${x1 + R},${y1 + R + q} ${x2 - R},${y2 + R + q} ${x2 - R},${y2 + R}`
+          + ` C${x2 - R},${y2 + R - c} ${x2 - c},${y2} ${x2},${y2}`
+          : '');
+        for (const n of m.box.querySelectorAll(`[data-pl=a${k}],[data-pl=b${k}]`)) n.style.display = show ? '' : 'none';
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>
+</body>
+</html>

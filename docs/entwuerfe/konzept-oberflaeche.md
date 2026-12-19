@@ -62,7 +62,7 @@ In Bibliothek und Navidrome lässt sich Spalte 1 umschalten: Künstler, Genre, J
 1. Drei Spalten und Warteschlange für „Dateien“ (mit Unterordnern) samt Trait, M3U.
 2. Radio und URL.
 3. Bibliothek (SQLite), Suche.
-4. Navidrome (gebaut als Subsonic-Client, siehe [Bedienung](03-bedienung.md)).
+4. Navidrome (gebaut als Subsonic-Client, siehe [Bedienung](../bedienung.md)).
 
 ## Offen
 
