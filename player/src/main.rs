@@ -3019,7 +3019,7 @@ impl eframe::App for App {
         ctx.request_repaint_after(Duration::from_millis(wait));
     }
 
-    fn on_exit(&mut self) {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.save_settings();
     }
 
@@ -3210,7 +3210,13 @@ fn main() -> eframe::Result {
     }
     eframe::run_native(
         "TIU Audio Player",
-        eframe::NativeOptions { viewport, ..Default::default() },
+        eframe::NativeOptions {
+            viewport,
+            // Windows: OpenGL statt wgpu/Vulkan; der Intel-Vulkan-Treiber (igvk64.dll) stürzt beim Start ab.
+            #[cfg(windows)]
+            renderer: eframe::Renderer::Glow,
+            ..Default::default()
+        },
         Box::new(move |cc| {
             // Sprache: gemerkte Wahl, sonst die Systemsprache (Deutsch, wenn das System deutsch ist, sonst Englisch)
             i18n::set(saved.text("lang").and_then(i18n::from_key).unwrap_or_else(i18n::detect));
