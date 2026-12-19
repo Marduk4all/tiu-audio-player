@@ -2876,7 +2876,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "player"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "ab_glyph",
  "audioadapter-buffers",
