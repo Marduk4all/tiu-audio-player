@@ -1,3 +1,6 @@
+// Windows (Release): GUI-Programm ohne Konsolenfenster; im Debug-Build bleibt die Konsole für `eprintln!`.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
