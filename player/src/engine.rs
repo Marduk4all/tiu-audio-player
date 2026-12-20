@@ -753,6 +753,9 @@ pub struct Engine {
     /// Zweite Instanz nur für die Anzeige (Kennlinie und Frequenzgang), läuft im GUI-Thread.
     curve_model: RefCell<TubeModel>,
     response: RefCell<Vec<[f64; 2]>>,
+    /// Der Frequenzgang ist veraltet und wird erst gemessen, wenn ihn jemand liest (`frequency_response`):
+    /// beim Laden der Einstellungen ändern Dutzende Setter das Modell, eine Messung genügt am Ende.
+    response_dirty: Cell<bool>,
     /// Zweite Instanz der Phonostrecke nur für die Anzeige (Frequenzgang), läuft im GUI-Thread.
     phono_curve: RefCell<PhonoModel>,
 }
@@ -853,7 +856,6 @@ impl Engine {
         let mut curve_model =
             TubeModel::build_with_speaker(out_rate as f32, &catalog, &preamp, &output, speaker.as_deref(), &mut cache)?;
         curve_model.set_drive_db(default_drive as f64);
-        let response = measure_response(&mut curve_model);
 
         let mut phono_curve = PhonoModel::new(out_rate as f32);
         PhonoCfg::read(&shared).apply(&mut phono_curve);
@@ -884,7 +886,8 @@ impl Engine {
             model_tx,
             out_rate,
             curve_model: RefCell::new(curve_model),
-            response: RefCell::new(response),
+            response: RefCell::new(Vec::new()),
+            response_dirty: Cell::new(true),
             phono_curve: RefCell::new(phono_curve),
         })
     }
@@ -910,8 +913,8 @@ impl Engine {
         apply_features(&mut curve, effective_features(&self.shared));
         apply_cable(&mut curve, self.shared.cable.load(Ordering::Relaxed));
         curve.set_presence(f32::from_bits(self.shared.presence.load(Ordering::Relaxed)) as f64);
-        *self.response.borrow_mut() = measure_response(&mut curve);
         *self.curve_model.borrow_mut() = curve;
+        self.response_dirty.set(true);
         self.model_tx.send(Box::new(model)).map_err(|_| crate::i18n::t("Decoder-Thread läuft nicht mehr", "Decoder thread is no longer running").to_string())
     }
 
@@ -935,6 +938,10 @@ impl Engine {
 
     /// Frequenzgang des gewählten Aufbaus (Frequenz in Hz, Pegel in dB, 1 kHz = 0 dB).
     pub fn frequency_response(&self) -> Vec<[f64; 2]> {
+        if self.response_dirty.replace(false) {
+            let measured = measure_response(&mut self.curve_model.borrow_mut());
+            *self.response.borrow_mut() = measured;
+        }
         self.response.borrow().clone()
     }
 
@@ -1245,7 +1252,7 @@ impl Engine {
         }
         let mut curve = self.curve_model.borrow_mut();
         curve.set_feature(feature, on);
-        *self.response.borrow_mut() = measure_response(&mut curve);
+        self.response_dirty.set(true);
     }
 
     pub fn feature(&self, feature: Feature) -> bool {
@@ -1285,7 +1292,7 @@ impl Engine {
         self.shared.speaker_mix.store(mix.to_bits(), Ordering::Relaxed);
         let mut curve = self.curve_model.borrow_mut();
         curve.set_speaker_mix(mix as f64);
-        *self.response.borrow_mut() = measure_response(&mut curve);
+        self.response_dirty.set(true);
     }
 
     /// Quellwiderstand (Ω) vor der ersten Röhre. Hohe Werte dämpfen mit der Eingangskapazität die Höhen.
@@ -1295,7 +1302,7 @@ impl Engine {
         self.shared.source_ohm.store(ohm.to_bits(), Ordering::Relaxed);
         let mut curve = self.curve_model.borrow_mut();
         curve.set_source_ohm(ohm as f64);
-        *self.response.borrow_mut() = measure_response(&mut curve);
+        self.response_dirty.set(true);
     }
 
     pub fn source_ohm(&self) -> f32 {
@@ -1331,7 +1338,7 @@ impl Engine {
         self.shared.presence.store(amount.to_bits(), Ordering::Relaxed);
         let mut curve = self.curve_model.borrow_mut();
         curve.set_presence(amount as f64);
-        *self.response.borrow_mut() = measure_response(&mut curve);
+        self.response_dirty.set(true);
     }
 
     pub fn presence(&self) -> f32 {
@@ -1344,7 +1351,7 @@ impl Engine {
         self.shared.cable.store(index as u32, Ordering::Relaxed);
         let mut curve = self.curve_model.borrow_mut();
         apply_cable(&mut curve, index as u32);
-        *self.response.borrow_mut() = measure_response(&mut curve);
+        self.response_dirty.set(true);
     }
 
     pub fn cable(&self) -> usize {
@@ -1377,7 +1384,7 @@ impl Engine {
                 curve.set_feedback_db(preset);
             }
         }
-        *self.response.borrow_mut() = measure_response(&mut curve);
+        self.response_dirty.set(true);
     }
 
     /// Wirksame Gegenkopplung in dB (gewählter Wert oder Voreinstellung der Endstufe).
@@ -2207,6 +2214,22 @@ mod tests {
         let on = level(&mut dsp, 7000.0) - level(&mut dsp, 1000.0);
         assert!(off.abs() < 0.05, "aus: {off} dB");
         assert!(on > 1.5, "an: {on} dB");
+    }
+
+    /// Der Frequenzgang wird erst beim Lesen gemessen (`response_dirty`). Das ist dasselbe wie Messen nach jedem
+    /// Setter, wenn die Messung das Modell nicht verändert. Vom Pegel hängt sie ein wenig ab (gemessen: 0,15 dB bei
+    /// +12 dB Vorstufe und +6 dB Pegelsteller); die späte Messung zeigt dann den aktuellen Pegel.
+    #[test]
+    fn measuring_the_response_leaves_the_model_unchanged() {
+        let catalog = Catalog::builtin();
+        let mut m = TubeModel::build(48000.0, &catalog, "ECC83, zwei Stufen", "Übertrager, vollbandig", &mut TableCache::default()).unwrap();
+        let first = measure_response(&mut m);
+        assert_eq!(first, measure_response(&mut m), "zweite Messung weicht von der ersten ab");
+        m.set_drive_db(12.0);
+        m.set_stage_drive_db(6.0);
+        let driven = measure_response(&mut m);
+        let worst = first.iter().zip(&driven).map(|(a, b)| (a[1] - b[1]).abs()).fold(0.0, f64::max);
+        assert!(worst < 0.5, "Frequenzgang ändert sich mit dem Pegel um bis zu {worst} dB");
     }
 
     /// Schaltungswechsel mitten im Signal: kein Knacken, danach gilt die neue Schaltung.

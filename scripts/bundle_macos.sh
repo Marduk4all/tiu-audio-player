@@ -10,7 +10,7 @@ cargo build --release -p player
 APP="dist/TIU Audio Player.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/player "$APP/Contents/MacOS/TIUAudioPlayer"
+cp target/release/TIU-Audio-Player "$APP/Contents/MacOS/TIUAudioPlayer"
 cp player/assets/icon.icns "$APP/Contents/Resources/icon.icns"
 VERSION=$(grep -m1 '^version' player/Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
 cat > "$APP/Contents/Info.plist" <<PLIST

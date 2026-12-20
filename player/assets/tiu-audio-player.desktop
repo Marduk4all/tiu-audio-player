@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=TIU Audio Player
+Comment=Music player with a switchable vinyl and tube-amplifier simulation
+Comment[de]=Musikplayer mit schaltbarer Vinyl- und Röhrenverstärker-Simulation
+Exec=tiu-audio-player %f
+Icon=tiu-audio-player
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+MimeType=audio/mpeg;audio/flac;audio/ogg;audio/x-wav;audio/aac;audio/mp4;audio/x-aiff;audio/x-mpegurl;
+StartupWMClass=tiu-audio-player
