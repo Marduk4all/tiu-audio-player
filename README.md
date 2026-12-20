@@ -65,7 +65,7 @@ The model follows its equations and is tested against them, and the program has 
 
 **macOS (Apple Silicon):** download `TIU-Audio-Player-macos-arm64.zip` from the [latest release](https://github.com/Marduk4all/tiu-audio-player/releases/latest), unzip, right-click the app, *Open* (ad-hoc signed).
 
-**Windows and Linux (x86_64):** download the zip or tar.gz from the same release. Unsigned. Windows has been tested on a real machine; the Linux package is built and tested by CI. On Windows run `TIU Audio Player.exe` (the app starts maximized). On Linux, `install.sh` in the package adds a launcher with an icon to the application menu (`install.sh --remove` takes it out again).
+**Windows and Linux (x86_64):** download the zip or tar.gz from the same release. Unsigned. Windows has been tested on a real machine; Linux on CachyOS. On Windows run `TIU Audio Player.exe` (the app starts maximized). On Linux, `install.sh` in the package adds a launcher with an icon to the application menu (`install.sh --remove` takes it out again).
 
 **From source:**
 
