@@ -229,29 +229,40 @@ pub fn seek_bar(ui: &mut egui::Ui, size: egui::Vec2, wave: Option<&Waveform>, du
     if let Some(title) = title.filter(|t| !t.is_empty()) {
         // Groß, fett (mehrfach mit kleinem Versatz gezeichnet, die Schrift hat keinen Fettschnitt), mittig, blass;
         // zu lange Titel werden verkleinert, bis sie in die Breite passen.
-        let mut size = (rect.height() * 0.8).clamp(24.0, 84.0);
         // Durchscheinend blau: Die Wellenform bleibt darunter zu sehen. Die fette Schrift kommt als fertiges Bild mit
         // gleichmäßiger Deckkraft (siehe `bold_text`); mehrfach übereinander gezeichneter Text wirkte unscharf.
-        let t = crate::theme::accent();
-        let tint = egui::Color32::from_rgba_unmultiplied(t.r(), t.g(), t.b(), 90);
         let ppp = ui.ctx().pixels_per_point();
         let avail = (rect.width() - 24.0).max(40.0);
         let size = (rect.height() * 0.8).clamp(24.0, 84.0);
-        match bold_text(ui.ctx(), title, size, avail) {
-            Some(tex) => {
-                let shown = tex.resolution_vec2() / ppp;
-                // Auf ganze Bildschirmpunkte gelegt: ein halber Punkt Versatz verwischt die Kanten
-                let snap = |v: f32| (v * ppp).round() / ppp;
-                let min = egui::pos2(snap(rect.center().x - shown.x * 0.5), snap(rect.center().y - shown.y * 0.5));
-                painter.image(tex.id(), egui::Rect::from_min_size(min, shown), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), tint);
+        let t = crate::theme::accent();
+        let tint = egui::Color32::from_rgba_unmultiplied(t.r(), t.g(), t.b(), 90);
+        // Am Wiedergabestand geteilt: Links (schon gespielt, helles Grün) im Grau der noch ungespielten Wellenform, rechts im blassen Akzent.
+        let played_tint = idle.lerp_to_gamma(egui::Color32::WHITE, 0.6);
+        let split = play_x.clamp(rect.left(), rect.right());
+        let left = egui::Rect::from_min_max(rect.min, egui::pos2(split, rect.bottom()));
+        let right = egui::Rect::from_min_max(egui::pos2(split, rect.top()), rect.max);
+        let bold = bold_text(ui.ctx(), title, size, avail);
+        for (clip, color) in [(left, played_tint), (right, tint)] {
+            if clip.width() <= 0.0 {
+                continue;
             }
-            None => {
-                // Schrift mit Zeichen, die unsere Schrift nicht hat: einfach, in der Schrift des Systems
-                let mut galley = painter.layout_no_wrap(title.to_string(), egui::FontId::proportional(size), tint);
-                if galley.size().x > avail {
-                    galley = painter.layout_no_wrap(title.to_string(), egui::FontId::proportional((size * avail / galley.size().x).max(10.0)), tint);
+            let painter = painter.with_clip_rect(clip.intersect(rect));
+            match &bold {
+                Some(tex) => {
+                    let shown = tex.resolution_vec2() / ppp;
+                    // Auf ganze Bildschirmpunkte gelegt: ein halber Punkt Versatz verwischt die Kanten
+                    let snap = |v: f32| (v * ppp).round() / ppp;
+                    let min = egui::pos2(snap(rect.center().x - shown.x * 0.5), snap(rect.center().y - shown.y * 0.5));
+                    painter.image(tex.id(), egui::Rect::from_min_size(min, shown), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), color);
                 }
-                painter.galley(rect.center() - galley.size() * 0.5, galley, tint);
+                None => {
+                    // Schrift mit Zeichen, die unsere Schrift nicht hat: einfach, in der Schrift des Systems
+                    let mut galley = painter.layout_no_wrap(title.to_string(), egui::FontId::proportional(size), color);
+                    if galley.size().x > avail {
+                        galley = painter.layout_no_wrap(title.to_string(), egui::FontId::proportional((size * avail / galley.size().x).max(10.0)), color);
+                    }
+                    painter.galley(rect.center() - galley.size() * 0.5, galley, color);
+                }
             }
         }
     }
