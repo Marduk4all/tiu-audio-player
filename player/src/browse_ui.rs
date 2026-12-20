@@ -44,6 +44,10 @@ pub struct Browser {
     pub list: Vec<Track>,
     /// Suchtext für Spalte 1.
     filter: String,
+    /// Suchtext für Spalte 2 (Album).
+    filter_sub: String,
+    /// Suchtext für die Titelliste.
+    filter_tracks: String,
     /// Zuletzt gespielte Datei, nach dem Start in Spalte 3 markiert.
     mark: Option<PathBuf>,
     /// Noch so viele Bilder lang die Auswahl und `mark` ins Bild rücken, sobald alles gelesen ist: in den ersten
@@ -97,12 +101,14 @@ impl Browser {
 
     fn mark_keep_and_reload(&mut self) {
         self.filter.clear();
+        self.filter_sub.clear();
+        self.filter_tracks.clear();
         self.scroll = SCROLL_FRAMES;
         self.reload();
     }
 
     fn new(source: Arc<dyn MediaSource>) -> Self {
-        let mut b = Self { source, genre: None, genres: Vec::new(), with_genre: false, group: None, sub: None, groups: Vec::new(), subs: Vec::new(), deeps: Vec::new(), root: None, list: Vec::new(), filter: String::new(), mark: None, scroll: 0, job: None };
+        let mut b = Self { source, genre: None, genres: Vec::new(), with_genre: false, group: None, sub: None, groups: Vec::new(), subs: Vec::new(), deeps: Vec::new(), root: None, list: Vec::new(), filter: String::new(), filter_sub: String::new(), filter_tracks: String::new(), mark: None, scroll: 0, job: None };
         b.reload();
         b
     }
@@ -512,10 +518,16 @@ fn matches(name: &str, needle: &str) -> bool {
     needle.is_empty() || name.to_lowercase().contains(needle)
 }
 
+/// Ob ein Titel zum (klein geschriebenen) Suchtext passt: Titel oder Künstler.
+fn track_matches(track: &Track, needle: &str) -> bool {
+    needle.is_empty() || track.display_title().to_lowercase().contains(needle) || track.artist.as_deref().is_some_and(|a| a.to_lowercase().contains(needle))
+}
+
 /// Suchfeld in einer Kopfzeile, mit Knopf zum Leeren; so flach, dass die Zeile nicht höher wird.
 fn search_field(ui: &mut egui::Ui, text: &mut String) {
     let clear = if text.is_empty() { 0.0 } else { 24.0 };
-    let width = (ui.available_width() - clear).max(20.0);
+    // Nur halb so breit wie die Spalte, damit daneben Platz bleibt.
+    let width = ((ui.available_width() - 24.0) * 0.5 - clear).max(20.0);
     ui.add(egui::TextEdit::singleline(text).hint_text(t("Suchen …", "Search …")).desired_width(width).margin(egui::Margin::symmetric(4, 0)).min_size(egui::vec2(20.0, 0.0)));
     if !text.is_empty() && ui.small_button("×").on_hover_text(t("Suche leeren", "Clear search")).clicked() {
         text.clear();
@@ -524,22 +536,32 @@ fn search_field(ui: &mut egui::Ui, text: &mut String) {
 
 /// Eine Spalte mit „Alle“ vorn; gibt die neue Auswahl zurück, wenn geklickt wurde.
 /// Die Titelliste einer Quelle: Kopf mit „Alle anhängen“, darunter die Zeilen.
-fn track_list(ui: &mut egui::Ui, browser: &Browser, marked: Option<&Path>, at: Option<usize>, scroll: bool, action: &mut Option<Action>) {
+fn track_list(ui: &mut egui::Ui, browser: &Browser, filter: Option<&mut String>, marked: Option<&Path>, at: Option<usize>, scroll: bool, action: &mut Option<Action>) {
+    let needle = filter.as_ref().map(|f| f.to_lowercase()).unwrap_or_default();
     heading(ui, t("Titel", "Tracks"), |ui| {
-        if browser.loading() {
-            ui.spinner();
-        } else if ui.small_button(t("Alle anhängen", "Append all")).on_hover_text(t("Alle angezeigten Titel an die Warteschlange hängen", "Append all shown tracks to the queue")).clicked() {
-            *action = Some(Action::AppendAll);
+        if let Some(filter) = filter {
+            search_field(ui, filter);
         }
+        // Spinner und Knopf rechtsbündig
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if browser.loading() {
+                ui.spinner();
+            } else if ui.small_button(t("Alle anhängen", "Append all")).on_hover_text(t("Alle angezeigten Titel an die Warteschlange hängen", "Append all shown tracks to the queue")).clicked() {
+                *action = Some(Action::AppendAll);
+            }
+        });
     });
     let height = ui.spacing().interact_size.y;
+    // Zeilen, die zur Suche passen; die Aktionen bekommen weiter die Stelle in der ganzen Liste.
+    let visible: Vec<usize> = (0..browser.list.len()).filter(|&i| track_matches(&browser.list[i], &needle)).collect();
+    let at = at.and_then(|a| visible.iter().position(|&v| v == a));
     let mut area = egui::ScrollArea::vertical().id_salt("col_tracks").auto_shrink(false);
     if let Some(i) = at.filter(|_| scroll) {
         // Nur sichtbare Zeilen werden gezeichnet, deshalb die Stelle ausrechnen (zwei Zeilen Vorlauf)
         area = area.vertical_scroll_offset(i.saturating_sub(2) as f32 * (height + ui.spacing().item_spacing.y));
     }
-    area.show_rows(ui, height, browser.list.len(), |ui, rows| {
-        for i in rows {
+    area.show_rows(ui, height, visible.len(), |ui, rows| {
+        for i in rows.map(|r| visible[r]) {
             let track = &browser.list[i];
             let time = track.duration_s.map(waveform::format_time).unwrap_or_default();
             let mut row = ui.add(egui::Button::selectable(marked == Some(track.path.as_path()), track.display_title()).right_text(time).truncate());
@@ -728,6 +750,13 @@ impl App {
         self.shown().map(|b| b.list.clone()).unwrap_or_default()
     }
 
+    /// Die Titel, die die Suche in der Titelliste übrig lässt.
+    fn visible_tracks(&self) -> Vec<Track> {
+        let Some(b) = self.shown() else { return Vec::new() };
+        let needle = b.filter_tracks.to_lowercase();
+        b.list.iter().filter(|t| track_matches(t, &needle)).cloned().collect()
+    }
+
     /// Öffnen von Datei, Ordner oder Playlist.
     pub(super) fn open_menu(&mut self, ui: &mut egui::Ui) {
             // Ein Knopf für alle Systeme: Windows und Linux haben keinen Dialog, der Dateien und Ordner zugleich wählt
@@ -901,7 +930,7 @@ impl App {
                 browser.subs.clear();
                 browser.reload();
             }
-            if let Some(s) = column(&mut cols[1], "col_sub", second, &browser.subs, &browser.sub, None, scroll) {
+            if let Some(s) = column(&mut cols[1], "col_sub", second, &browser.subs, &browser.sub, search.then_some(&mut browser.filter_sub), scroll) {
                 browser.sub = s;
                 browser.reload();
             }
@@ -917,7 +946,9 @@ impl App {
                 });
                 return;
             }
-            track_list(ui, browser, marked.as_deref(), at, scroll, &mut action);
+            let mut filter = std::mem::take(&mut browser.filter_tracks);
+            track_list(ui, browser, search.then_some(&mut filter), marked.as_deref(), at, scroll, &mut action);
+            browser.filter_tracks = filter;
         });
         if let Some(name) = deeper {
             browser.descend(name);
@@ -936,7 +967,7 @@ impl App {
         let marked = self.current.and_then(|i| self.tracks.get(i)).map(|t| t.path.as_path()).or(browser.mark.as_deref());
         let at = marked.and_then(|p| browser.list.iter().position(|t| t.path == p));
         let mut action = None;
-        track_list(ui, browser, marked, at, scroll, &mut action);
+        track_list(ui, browser, None, marked, at, scroll, &mut action);
         action
     }
 
@@ -1144,7 +1175,7 @@ impl App {
                 }
             }
             Action::AppendAll => {
-                let list = self.shown_tracks();
+                let list = self.visible_tracks();
                 self.tracks.extend(list);
                 self.status.clear();
             }
