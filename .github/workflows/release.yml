@@ -48,8 +48,11 @@ jobs:
         run: |
           cargo build --release -p player
           mkdir -p pkg/TIU-Audio-Player
-          cp target/release/player pkg/TIU-Audio-Player/tiu-audio-player
+          cp target/release/TIU-Audio-Player pkg/TIU-Audio-Player/tiu-audio-player
           cp README.md README.de.md LICENSE-MIT LICENSE-APACHE pkg/TIU-Audio-Player/
+          cp player/assets/tiu-audio-player.desktop pkg/TIU-Audio-Player/
+          cp player/assets/icon-256.png pkg/TIU-Audio-Player/tiu-audio-player.png
+          cp scripts/install_linux.sh pkg/TIU-Audio-Player/install.sh
           tar -C pkg -czf "TIU-Audio-Player-${{ matrix.name }}.tar.gz" TIU-Audio-Player
       - name: Windows packen
         if: runner.os == 'Windows'
@@ -57,7 +60,7 @@ jobs:
         run: |
           cargo build --release -p player
           New-Item -ItemType Directory -Force pkg/TIU-Audio-Player | Out-Null
-          Copy-Item target/release/player.exe pkg/TIU-Audio-Player/TIU-Audio-Player.exe
+          Copy-Item "target/release/TIU-Audio-Player.exe" "pkg/TIU-Audio-Player/TIU Audio Player.exe"
           Copy-Item README.md, README.de.md, LICENSE-MIT, LICENSE-APACHE pkg/TIU-Audio-Player/
           Compress-Archive -Path pkg/TIU-Audio-Player -DestinationPath "TIU-Audio-Player-${{ matrix.name }}.zip" -Force
       - name: Ans Release hängen

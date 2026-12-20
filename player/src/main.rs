@@ -157,6 +157,9 @@ struct App {
     /// Wünsche der Oberfläche, die am Bildende umgesetzt werden (Schaltung neu bauen).
     pending_circuit: bool,
     pending_preamp: bool,
+    /// Nur beim Start: Klangwerte setzen, die Schaltung aber nicht bauen; das geschieht einmal danach in
+    /// `apply_settings` (mit den gespeicherten Namen), sonst würde die Start-Schaltung umsonst gerechnet.
+    defer_circuit: bool,
 }
 
 /// Strecke im Seitenfeld: Schallplatte (vorn im Signalweg) oder Röhre.
@@ -297,6 +300,12 @@ struct AbxRun {
 
 impl App {
     fn new(folder: Option<PathBuf>) -> Self {
+        Self::with_circuit(folder, true)
+    }
+
+    /// `build_circuit` false: die Start-Schaltung wird nicht gebaut; der Aufrufer muss danach `apply_settings`
+    /// (oder `apply_sound`) aufrufen, das sie einmal baut.
+    fn with_circuit(folder: Option<PathBuf>, build_circuit: bool) -> Self {
         let mut status = String::new();
         let mut catalog = Catalog::builtin();
         // Eigene Röhren und Schaltungen: Ordner in der Umgebungsvariablen TUBE_PRESETS.
@@ -386,6 +395,7 @@ impl App {
             header_images: Default::default(),
             pending_circuit: false,
             pending_preamp: false,
+            defer_circuit: !build_circuit,
         };
         match &app.engine {
             Err(e) => app.status = e.clone(),
@@ -411,6 +421,7 @@ impl App {
                 bank.note.clear();
             }
         }
+        app.defer_circuit = false;
         if let Some(folder) = folder {
             app.load_folder(folder);
         }
@@ -868,13 +879,15 @@ impl App {
         if let Some(x) = v.num("noise_db") { self.noise_db = (x as f32).clamp(player::engine::OFF_DB, -40.0); }
         engine.set_interference(self.hum_db, self.noise_db, self.mains_hz);
         // Schaltung mit den geladenen Namen neu bauen; Pegel danach, weil sie auf die Vorstufe bezogen sind.
-        let tolerance = Tolerance::new(self.tolerance, self.seed).with_age(self.age);
-        self.status = match engine.set_circuit(&self.preamp, &self.output, &self.speaker, tolerance) {
-            Ok(()) => String::new(),
-            Err(e) => e,
-        };
-        self.pending_circuit = false;
-        self.pending_preamp = false;
+        if !self.defer_circuit {
+            let tolerance = Tolerance::new(self.tolerance, self.seed).with_age(self.age);
+            self.status = match engine.set_circuit(&self.preamp, &self.output, &self.speaker, tolerance) {
+                Ok(()) => String::new(),
+                Err(e) => e,
+            };
+            self.pending_circuit = false;
+            self.pending_preamp = false;
+        }
         let default = engine.catalog().section(Slot::Preamp, &self.preamp).map_or(0.0, |p| p.default_drive_db) as f32;
         if let Some(x) = v.num("drive_rel_db") { engine.set_tube_drive_db(default + (x as f32).clamp(-30.0, 30.0)); }
         if let Some(x) = v.num("stage_db") { engine.set_tube_stage_db((x as f32).clamp(-30.0, 30.0)); }
@@ -3062,10 +3075,11 @@ impl eframe::App for App {
         self.handle_shortcuts(ctx);
         self.update_waveform();
         self.update_album(ctx);
-        // Fenstergröße und Lage merken (nur im Normalzustand, nicht minimiert oder im Vollbild)
+        // Fenstergröße und Lage merken (nur im Normalzustand, nicht minimiert, maximiert oder im Vollbild): der Player
+        // startet maximiert, die gemerkte Größe ist die, auf die das Fenster beim Verkleinern zurückgeht.
         let (inner, outer, minimized, full) = ctx.input(|i| {
             let v = i.viewport();
-            (v.inner_rect, v.outer_rect, v.minimized.unwrap_or(false), v.fullscreen.unwrap_or(false))
+            (v.inner_rect, v.outer_rect, v.minimized.unwrap_or(false), v.fullscreen.unwrap_or(false) || v.maximized.unwrap_or(false))
         });
         if let (Some(i), Some(o), false, false) = (inner, outer, minimized, full) {
             self.window = Some(([i.width(), i.height()], [o.min.x, o.min.y]));
@@ -3294,7 +3308,9 @@ fn main() -> eframe::Result {
     let arg = std::env::args_os().nth(1).map(PathBuf::from);
     let saved = settings::load();
     let (size, pos) = window_from_settings(&saved);
-    let mut viewport = egui::ViewportBuilder::default().with_inner_size(size.unwrap_or([1000.0, 680.0])).with_min_inner_size([560.0, 380.0]);
+    // App-ID: Linux-Starter ordnen das Fenster damit der .desktop-Datei (und ihrem Symbol) zu
+    // Immer maximiert starten; Größe und Lage unten gelten für das Verkleinern des Fensters
+    let mut viewport = egui::ViewportBuilder::default().with_app_id("tiu-audio-player").with_maximized(true).with_inner_size(size.unwrap_or([1000.0, 680.0])).with_min_inner_size([560.0, 380.0]);
     if let Some(p) = pos {
         viewport = viewport.with_position(p);
     }
@@ -3316,7 +3332,8 @@ fn main() -> eframe::Result {
             i18n::set(saved.text("lang").and_then(i18n::from_key).unwrap_or_else(i18n::detect));
             // Hell (TIU-Stil) oder dunkel (Winamp-Stil); gewählt wird in den Optionen, nicht vom System erzwungen
             player::theme::install(&cc.egui_ctx);
-            let mut app = App::new(None);
+            // Schaltung nur einmal bauen, mit den gespeicherten Namen (nicht erst die Start-Schaltung, dann diese)
+            let mut app = App::with_circuit(None, false);
             app.apply_settings(&saved);
             if let Some(file) = settings::default_path().and_then(|p| p.parent().map(|d| d.join("library.tsv"))) {
                 app.library.load(file);
