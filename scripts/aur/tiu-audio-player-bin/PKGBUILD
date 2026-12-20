@@ -1,0 +1,24 @@
+# Maintainer: Marduk4all
+# Nimmt das fertige Linux-Paket vom GitHub-Release. pkgver und die Prüfsumme setzt der Release-Workflow (.github/workflows/release.yml).
+pkgname=tiu-audio-player-bin
+_name=tiu-audio-player
+pkgver=0.8.4
+pkgrel=1
+pkgdesc='Music player with a switchable vinyl and tube-amplifier simulation (prebuilt)'
+arch=('x86_64')
+url='https://github.com/Marduk4all/tiu-audio-player'
+license=('MIT' 'Apache-2.0')
+depends=('alsa-lib' 'gtk3' 'libxkbcommon' 'wayland' 'libglvnd' 'vulkan-icd-loader' 'hicolor-icon-theme')
+provides=("$_name")
+conflicts=("$_name")
+source=("$_name-$pkgver-linux-x86_64.tar.gz::$url/releases/download/v$pkgver/TIU-Audio-Player-linux-x86_64.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd TIU-Audio-Player
+  install -Dm755 tiu-audio-player "$pkgdir/usr/bin/tiu-audio-player"
+  install -Dm644 tiu-audio-player.desktop "$pkgdir/usr/share/applications/tiu-audio-player.desktop"
+  install -Dm644 tiu-audio-player.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/tiu-audio-player.png"
+  install -Dm644 LICENSE-MIT "$pkgdir/usr/share/licenses/$_name/LICENSE-MIT"
+  install -Dm644 LICENSE-APACHE "$pkgdir/usr/share/licenses/$_name/LICENSE-APACHE"
+}

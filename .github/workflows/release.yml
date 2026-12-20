@@ -68,3 +68,44 @@ jobs:
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "tiu-audio-player" --notes "Release $TAG"
           gh release upload "$TAG" TIU-Audio-Player-${{ matrix.name }}.* --clobber
+
+  # Hält die AUR-Pakete (Arch, CachyOS) auf dem Stand des Releases: setzt pkgver, berechnet die Prüfsummen
+  # (updpkgsums) und pusht nach aur.archlinux.org. Läuft erst, wenn das Linux-Paket am Release hängt.
+  # Ohne das Secret AUR_SSH_PRIVATE_KEY wird der Job übersprungen (Einrichtung: scripts/aur/README.md).
+  aur:
+    needs: package
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pkgname: [tiu-audio-player, tiu-audio-player-bin]
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+    steps:
+      - name: Schlüssel vorhanden?
+        id: key
+        run: |
+          if [ -n "$AUR_KEY" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "AUR_SSH_PRIVATE_KEY fehlt, AUR wird übersprungen."; fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          ref: ${{ env.TAG }}
+      - name: pkgver setzen
+        if: steps.key.outputs.present == 'true'
+        run: |
+          VER="${TAG#v}"
+          F="scripts/aur/${{ matrix.pkgname }}/PKGBUILD"
+          sed -i "s/^pkgver=.*/pkgver=$VER/; s/^pkgrel=.*/pkgrel=1/" "$F"
+          grep -E '^(pkgver|pkgrel)=' "$F"
+      - name: Ans AUR pushen
+        if: steps.key.outputs.present == 'true'
+        uses: KSXGitHub/github-actions-deploy-aur@v4.1.1
+        with:
+          pkgname: ${{ matrix.pkgname }}
+          pkgbuild: scripts/aur/${{ matrix.pkgname }}/PKGBUILD
+          updpkgsums: true
+          commit_username: Marduk4all
+          commit_email: Marduk4all@users.noreply.github.com
+          commit_message: "Update auf ${{ env.TAG }}"
+          ssh_private_key: ${{ env.AUR_KEY }}

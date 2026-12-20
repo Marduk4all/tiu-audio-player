@@ -1,0 +1,36 @@
+# Maintainer: Marduk4all
+# Baut aus dem Quellcode des Release-Tags. pkgver und die Prüfsumme setzt der Release-Workflow (.github/workflows/release.yml).
+pkgname=tiu-audio-player
+pkgver=0.8.4
+pkgrel=1
+pkgdesc='Music player with a switchable vinyl and tube-amplifier simulation'
+arch=('x86_64')
+url='https://github.com/Marduk4all/tiu-audio-player'
+license=('MIT' 'Apache-2.0')
+depends=('alsa-lib' 'gtk3' 'libxkbcommon' 'wayland' 'libglvnd' 'vulkan-icd-loader' 'hicolor-icon-theme')
+makedepends=('cargo')
+conflicts=('tiu-audio-player-bin')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --release --frozen -p player
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/TIU-Audio-Player "$pkgdir/usr/bin/tiu-audio-player"
+  install -Dm644 player/assets/tiu-audio-player.desktop "$pkgdir/usr/share/applications/tiu-audio-player.desktop"
+  install -Dm644 player/assets/icon-256.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/tiu-audio-player.png"
+  install -Dm644 LICENSE-MIT "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
+  install -Dm644 LICENSE-APACHE "$pkgdir/usr/share/licenses/$pkgname/LICENSE-APACHE"
+}
