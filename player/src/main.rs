@@ -25,9 +25,6 @@ use player::waveform::{self, Waveform};
 
 /// Breite der Schalterreihe in der Titelzeile (Platte, Röhre, Bypass, Hilfe, CPU, Limiter).
 const STAGE_BUTTONS_WIDTH: f32 = 740.0;
-/// Ab dieser Fensterbreite stehen Transport, Vinyl, Röhre, Loudness und Limiter als Streifen neben der Warteschlange;
-/// schmaler bleiben die Knöpfe oben.
-const STRIPS_MIN_WIDTH: f32 = 1475.0;
 /// Breite der Mitte der Kopfzeile, wenn die Streifen die Schalter ersetzen (Gesamt-Preset, Optionen, Hilfe).
 const HEADER_SLIM_WIDTH: f32 = 700.0;
 
@@ -135,6 +132,10 @@ struct App {
     limiter_over_at: Option<std::time::Instant>,
     /// Wann „Referenz setzen“ zuletzt gedrückt wurde (die Taste blinkt grün auf).
     loud_flash_at: Option<std::time::Instant>,
+    /// Welche Streifen bei der letzten Breite sichtbar waren (wird unten bei der Warteschlange neu berechnet).
+    plan: player::strips::Plan,
+    /// `plan` ist schon aus dem unteren Bereich berechnet (davor gilt die Fensterbreite als Schätzung).
+    plan_set: bool,
     rng: u64,
     /// Oberkante der Warteschlangen-Zeile (letztes Bild) und gewünschte Höhe nach Doppelklick auf den Trenner.
     queue_top: f32,
@@ -384,6 +385,8 @@ impl App {
             strip_harmonics: None,
             limiter_over_at: None,
             loud_flash_at: None,
+            plan: player::strips::Plan::FULL,
+            plan_set: false,
             rng: abx_seed() | 1,
             queue_top: f32::NAN,
             queue_reset: None,
@@ -1229,7 +1232,7 @@ impl App {
 
     /// Oben: links Öffnen, in der Mitte der Röhrenschalter mit Hilfe-Knopf, rechts der Schalter für das Klang-Panel.
     fn top_bar(&mut self, ui: &mut egui::Ui) {
-        if self.use_strips(ui.ctx()) {
+        if self.use_strips(ui.ctx()) && self.plan(ui.ctx()).vinyl_tube {
             return;
         }
         egui::Panel::top("top").show(ui, |ui| {
@@ -1251,7 +1254,7 @@ impl App {
     fn stage_buttons(&mut self, ui: &mut egui::Ui) {
         let mut toggle_bypass = false;
         let strips = self.use_strips(ui.ctx());
-        if let Some(engine) = self.engine.as_ref().ok().filter(|_| !strips) {
+        if let Some(engine) = self.engine.as_ref().ok().filter(|_| !strips || !self.plan(ui.ctx()).vinyl_tube) {
             let blind = self.abx.is_some();
             // Schallplatte steht links von der Röhre, wie im Signalweg.
             let phono_on = !engine.phono_bypass();
@@ -1292,7 +1295,8 @@ impl App {
                 }
             });
         }
-        if strips {
+        // Fehlen Vinyl und Röhre als Streifen, stehen ihre Schalter oben und das Gesamt-Preset in einer eigenen Zeile darunter
+        if strips && self.plan(ui.ctx()).vinyl_tube {
             self.total_inline(ui);
         }
         ui.menu_button(egui::RichText::new(t("⚙ Optionen", "⚙ Options")).strong(), |ui| self.global_options(ui))
@@ -1728,6 +1732,13 @@ impl App {
             };
             (self.album_rect, self.transport_rect) = (None, None);
             let shown = panel.show(ui, |ui| {
+                // Welche Streifen bei dieser Breite passen: Album, Limiter, Vinyl und Röhre, Loudness und EQ fallen der Reihe nach weg
+                let plan = player::strips::Plan::for_width(ui.available_width());
+                if plan != self.plan || !self.plan_set {
+                    self.plan = plan;
+                    self.plan_set = true;
+                    ui.ctx().request_repaint();
+                }
                 // Rechts am Rand der Warteschlange: der Lautstärke-Streifen in voller Höhe
                 let strips = self.use_strips(ui.ctx());
                 let width = if strips { self.strips_width() } else { player::fader::WIDTH + 8.0 };
@@ -1771,19 +1782,24 @@ impl App {
         });
     }
 
-    /// Streifen statt der Knöpfe oben, wenn das Fenster breit genug ist.
+    /// Streifen statt der Knöpfe oben, wenn Transport und Lautstärke neben die Warteschlange passen.
     fn use_strips(&self, ctx: &egui::Context) -> bool {
-        self.engine.is_ok() && ctx.content_rect().width() >= STRIPS_MIN_WIDTH
+        self.engine.is_ok() && self.plan(ctx).strips
     }
 
-    /// Der Album-Streifen vorn in der Reihe: nur wenn das Fenster dafür breit genug ist.
+    /// Die sichtbaren Streifen: aus dem unteren Bereich berechnet, vor dem ersten Bild geschätzt aus der Fensterbreite.
+    fn plan(&self, ctx: &egui::Context) -> player::strips::Plan {
+        if self.plan_set { self.plan } else { player::strips::Plan::for_width(ctx.content_rect().width()) }
+    }
+
+    /// Der Album-Streifen rechts neben der Warteschlange: nur wenn Platz bleibt (er fällt als erster weg).
     fn use_album(&self, ctx: &egui::Context) -> bool {
-        self.use_strips(ctx) && ctx.content_rect().width() >= STRIPS_MIN_WIDTH + player::strips::ALBUM_WIDTH + player::strips::GAP
+        self.use_strips(ctx) && self.plan(ctx).album
     }
 
-    /// Breite der Streifenreihe: drei breite, der Loudness-Streifen, zwei schmale und die Abstände.
+    /// Breite der Streifenreihe: nur die sichtbaren Streifen und die Abstände.
     fn strips_width(&self) -> f32 {
-        player::strips::ROW_WIDTH + 2.0
+        self.plan.row_width() + 2.0
     }
 
     /// Transport, Vinyl, Röhre, Lautstärke, Loudness und Limiter nebeneinander, in der Höhe der Warteschlange.
@@ -1797,7 +1813,8 @@ impl App {
         let mut edit = None;
 
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            let (row, _) = ui.allocate_exact_size(egui::vec2(player::strips::ROW_WIDTH, height), egui::Sense::hover());
+            let plan = self.plan;
+            let (row, _) = ui.allocate_exact_size(egui::vec2(plan.row_width(), height), egui::Sense::hover());
             self.transport_rect = Some(egui::Rect::from_min_size(row.min, egui::vec2(player::strips::WIDE, height)));
             // Jeder Streifen bekommt seinen festen Platz in der Reihe
             let mut x = row.left();
@@ -1838,6 +1855,7 @@ impl App {
                     };
                     transport_act = strips::transport(&mut slot(ui, player::strips::WIDE), height, &view);
                 }
+                if plan.vinyl_tube {
                 // Vinyl
                 if let Ok(engine) = &self.engine {
                     let (lim_db, pos) = (engine.phono_limiter(), engine.phono_position());
@@ -1882,6 +1900,8 @@ impl App {
                         self.load_preset(PresetKind::Phono, &name);
                     }
                 }
+                }
+                if plan.vinyl_tube {
                 // Röhre
                 if let Ok(engine) = &self.engine {
                     let default = engine.catalog().section(Slot::Preamp, &self.preamp).map_or(0.0, |p| p.default_drive_db) as f32;
@@ -1939,6 +1959,8 @@ impl App {
                         self.load_preset(PresetKind::Tube, &name);
                     }
                 }
+                }
+                if plan.loud_eq {
                 // EQ (Bass und Höhen) hinter der Röhre, vor der Lautstärke
                 if let Ok(engine) = &self.engine {
                     let e = engine.eq();
@@ -1960,8 +1982,10 @@ impl App {
                         edit = Some(Route::Eq);
                     }
                 }
+                }
                 // Lautstärke (wie bisher)
                 self.volume_strip(&mut slot(ui, player::fader::WIDTH));
+                if plan.loud_eq {
                 // Loudness hinter der Lautstärke
                 if let Ok(engine) = &self.engine {
                     let l = engine.loudness();
@@ -1998,6 +2022,8 @@ impl App {
                         edit = Some(Route::Loudness);
                     }
                 }
+                }
+                if plan.limiter {
                 // Limiter hinter der Lautstärke
                 if let Ok(engine) = &self.engine {
                     let on = engine.out_limiter();
@@ -2020,6 +2046,7 @@ impl App {
                     if let Some(r) = out.release {
                         engine.set_limiter_release(r.round());
                     }
+                }
                 }
             }
         });
@@ -3423,7 +3450,7 @@ impl eframe::App for App {
         let delay = if self.show_help { 0.5 } else { 1.0e9 };
         ui.ctx().global_style_mut(|st| st.interaction.tooltip_delay = delay);
         let mut images = std::mem::take(&mut self.header_images);
-        if let Some(lang) = player::header::header(ui, &mut images, if self.use_strips(ui.ctx()) { HEADER_SLIM_WIDTH } else { STAGE_BUTTONS_WIDTH }, |ui| self.stage_buttons(ui)) {
+        if let Some(lang) = player::header::header(ui, &mut images, if self.use_strips(ui.ctx()) && self.plan(ui.ctx()).vinyl_tube { HEADER_SLIM_WIDTH } else { STAGE_BUTTONS_WIDTH }, |ui| self.stage_buttons(ui)) {
             i18n::set(lang);
         }
         self.header_images = images;
@@ -3665,6 +3692,7 @@ mod tests {
     use super::*;
 
     /// Die Leisten dürfen von Bild zu Bild nicht wachsen (Fehler: obere Zeile wurde nach dem Start immer höher).
+    /// Schmales Fenster ohne Streifen: dort stehen die Knöpfe oben.
     #[test]
     fn bars_keep_their_height_over_many_frames() {
         let ctx = egui::Context::default();
@@ -3673,7 +3701,7 @@ mod tests {
         let mut bottoms = Vec::new();
         for frame in 0..12 {
             let mut input = egui::RawInput::default();
-            input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 700.0)));
+            input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(580.0, 700.0)));
             input.time = Some(frame as f64 * 0.033);
             let (mut top, mut bottom) = (0.0, 0.0);
             ctx.run_ui(input, |ui| {
@@ -4136,7 +4164,7 @@ mod tests {
                 ctx.run_ui(input, |ui| app.strip_row(ui));
             }
         }
-        assert!(player::strips::ROW_WIDTH > 3.0 * player::strips::WIDE + player::strips::LOUD_WIDTH + 2.0 * player::strips::NARROW);
+        assert!((player::strips::ROW_WIDTH - player::strips::Plan::FULL.row_width()).abs() < 0.01);
     }
 
     /// Tonabnehmer, Last und Phono-Schalter gehören zu den Klangwerten (Presets, Einstellungsdatei) und kommen

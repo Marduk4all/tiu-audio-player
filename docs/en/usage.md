@@ -20,7 +20,7 @@ Keyboard: **Space** = play/pause, **← →** = skip 5 seconds.
 
 From top to bottom:
 
-- **Header.** Name and version on the left, the **overall preset** (vinyl and tube together) in the middle with *Save …*, *Options* and **?** (help texts on/off). On the right the links **Technology**, **Manual** and **Website** and the DE/EN switch. In a narrow window (below 1475 points) the strip controls (transport, switches for vinyl and tube, bypass, CPU meter) move up here instead.
+- **Header.** Name and version on the left, the **overall preset** (vinyl and tube together) in the middle with *Save …*, *Options* and **?** (help texts on/off). On the right the links **Technology**, **Manual** and **Website** and the DE/EN switch. When space gets tight, strips drop out in this order: first the album, then the limiter, then vinyl and tube (their switches and the bypass then move up to the title bar), last loudness and EQ. Transport and volume stay if at all possible, and the queue always keeps its width. If there is not even room for those (narrow window or wide sound panel), the transport and volume controls move up to the top as before.
 - **Source.** Columns to choose from (see [Sources](#sources)).
 - **Queue and strips.** One row made of queue, album, transport, vinyl, tube, volume and limiter.
 - **Graphs** (can be shown). They follow the chosen chain: for the tube transfer curve, frequency response and harmonics; for the vinyl frequency response, tracing distortion and channel separation. Drag the handle above to change the height.
@@ -59,7 +59,7 @@ One row per track with number, title, artist, album, year and length. The column
 
 Like the channel strips of a mixing desk they stand in one row. Each has a heading and, where there is something to switch off, a small **ON/OFF** switch with the power symbol (green when on).
 
-**Album.** Appears to the right of the queue once the window is wide enough (from about 1725 points). It shows the cover (embedded picture, an image file in the folder such as `cover.jpg` or `folder.jpg`, or the server's cover), below it artist, album, year, track count and play time. Two cables connect the album to the transport and swing when you resize the window; they are pure decoration.
+**Album.** Appears to the right of the queue once enough room is left (it is the first strip to drop out). It shows the cover (embedded picture, an image file in the folder such as `cover.jpg` or `folder.jpg`, or the server's cover), below it artist, album, year, track count and play time. Two cables connect the album to the transport and swing when you resize the window; they are pure decoration.
 
 **Transport.** At the top a needle meter for the **CPU load**. Below it the title window: artist and title (a ticker if too long), source, format and bit rate with a symbol for mono (one circle) or stereo (two), time with progress bar. Then previous, play/pause, next, **Repeat** (off, all, one track), **Shuffle** and **Bypass Simulation** (vinyl and tube off together; press again to restore the previous state).
 

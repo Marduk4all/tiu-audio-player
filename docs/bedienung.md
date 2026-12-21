@@ -20,7 +20,7 @@ Tastatur: **Leertaste** = Play/Pause, **← →** = 5 Sekunden springen.
 
 Von oben nach unten:
 
-- **Kopfzeile.** Links Name und Version, in der Mitte das **Gesamt-Preset** (Platte und Röhre zusammen) mit *Speichern …*, *Optionen* und **?** (Hilfetexte an/aus). Rechts die Links **Technik**, **Handbuch** und **Website** und der Sprachschalter DE/EN. Bei schmalem Fenster (unter 1475 Punkt) stehen hier stattdessen die Tasten der Streifen (Transport, Schalter für Platte und Röhre, Bypass, CPU-Anzeige).
+- **Kopfzeile.** Links Name und Version, in der Mitte das **Gesamt-Preset** (Platte und Röhre zusammen) mit *Speichern …*, *Optionen* und **?** (Hilfetexte an/aus). Rechts die Links **Technik**, **Handbuch** und **Website** und der Sprachschalter DE/EN. Wird der Platz knapp, fallen Streifen weg, in dieser Reihenfolge: zuerst das Album, dann der Limiter, dann Vinyl und Röhre (ihre Schalter und der Bypass stehen dann oben in der Titelzeile), zuletzt Loudness und EQ. Transport und Lautstärke bleiben nach Möglichkeit stehen, die Warteschlange behält immer ihre Breite. Reicht der Platz nicht einmal dafür (schmales Fenster oder breites Klang-Panel), stehen die Tasten von Transport und Lautstärke wie früher oben.
 - **Quelle.** Spalten zum Auswählen (siehe [Quellen](#quellen)).
 - **Warteschlange und Streifen.** Eine Reihe aus Warteschlange, Album, Transport, Vinyl, Röhre, Lautstärke und Limiter.
 - **Grafiken** (einblendbar). Sie folgen der gewählten Strecke: bei der Röhre Kennlinie, Frequenzgang und Oberwellen, bei der Platte Frequenzgang, Abtastverzerrung und Kanaltrennung. Die Höhe lässt sich am Griff darüber ziehen.
@@ -59,7 +59,7 @@ Eine Zeile je Titel mit Nummer, Titel, Interpret, Album, Jahr und Dauer. Die Spa
 
 Wie die Kanalzüge eines Mischpults sitzen die Streifen in einer Reihe. Jeder hat oben eine Überschrift und, wo es etwas abzuschalten gibt, einen kleinen **AN/AUS**-Schalter mit dem Ein/Aus-Symbol (grün, wenn an).
 
-**Album.** Erscheint rechts neben der Warteschlange, sobald das Fenster breit genug ist (ab etwa 1725 Punkt). Es zeigt das Cover (eingebettetes Bild, eine Bilddatei im Ordner wie `cover.jpg` oder `folder.jpg`, beim Server das Cover vom Server), darunter Interpret, Album, Jahr, Titelzahl und Spieldauer. Zwei Kabel verbinden das Album mit dem Transport und schwingen nach, wenn man das Fenster in der Größe ändert; sie sind reine Dekoration.
+**Album.** Erscheint rechts neben der Warteschlange, sobald genug Platz bleibt (er fällt als erster Streifen weg). Es zeigt das Cover (eingebettetes Bild, eine Bilddatei im Ordner wie `cover.jpg` oder `folder.jpg`, beim Server das Cover vom Server), darunter Interpret, Album, Jahr, Titelzahl und Spieldauer. Zwei Kabel verbinden das Album mit dem Transport und schwingen nach, wenn man das Fenster in der Größe ändert; sie sind reine Dekoration.
 
 **Transport.** Oben ein Zeigerinstrument für die **CPU-Last**. Darunter das Titelfenster: Interpret und Titel (zu lang = Lauftext), Quelle, Format und Datenrate mit einem Symbol für Mono (ein Kreis) oder Stereo (zwei), Zeit mit Fortschrittsbalken. Darunter Zurück, Play/Pause, Weiter, **Repeat** (aus, alle, ein Titel), **Shuffle** und **Bypass Simulation** (Platte und Röhre zusammen aus; noch einmal drücken stellt den Zustand von vorher wieder her).
 

@@ -18,8 +18,70 @@ pub const NARROW: f32 = 78.0;
 /// Abstand zwischen den Streifen.
 pub const GAP: f32 = 3.0;
 
-/// Gesamtbreite der Reihe: drei breite (Transport, Vinyl, Röhre), Loudness, zwei schmale Streifen (Lautstärke, Limiter) und die Abstände.
+/// Gesamtbreite der vollen Reihe: drei breite (Transport, Vinyl, Röhre), Loudness, EQ, Lautstärke, Limiter und die Abstände.
 pub const ROW_WIDTH: f32 = 3.0 * WIDE + LOUD_WIDTH + crate::fader::WIDTH + 2.0 * NARROW + 6.0 * GAP;
+
+/// Mindestbreite der Warteschlange: sie bleibt immer sichtbar, die Streifen weichen ihr.
+pub const QUEUE_MIN_WIDTH: f32 = 340.0;
+
+/// Welche Streifen bei der verfügbaren Breite zu sehen sind. Transport und Lautstärke bleiben nach Möglichkeit immer;
+/// zuerst fällt das Album weg, dann der Limiter, dann Vinyl und Röhre, zuletzt Loudness und EQ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plan {
+    /// Überhaupt Streifen (Transport und Lautstärke passen neben die Warteschlange); sonst die Knöpfe oben.
+    pub strips: bool,
+    pub album: bool,
+    pub limiter: bool,
+    pub vinyl_tube: bool,
+    pub loud_eq: bool,
+}
+
+impl Plan {
+    /// Alles sichtbar.
+    pub const FULL: Plan = Plan { strips: true, album: true, limiter: true, vinyl_tube: true, loud_eq: true };
+
+    /// Plan für die Breite des Bereichs unten (Warteschlange und Streifen zusammen).
+    pub fn for_width(avail: f32) -> Plan {
+        // Ränder und Trenner des Bereichs
+        let mut free = avail - QUEUE_MIN_WIDTH - 12.0;
+        let base = WIDE + crate::fader::WIDTH + GAP + 2.0;
+        if free < base {
+            return Plan { strips: false, album: false, limiter: false, vinyl_tube: false, loud_eq: false };
+        }
+        free -= base;
+        let mut plan = Plan { strips: true, album: false, limiter: false, vinyl_tube: false, loud_eq: false };
+        // In der Reihenfolge, in der sie zuletzt verschwinden; sobald einer nicht mehr passt, fallen auch die übrigen weg
+        let steps = [LOUD_WIDTH + NARROW + 2.0 * GAP, 2.0 * WIDE + 2.0 * GAP, NARROW + GAP, ALBUM_WIDTH + GAP];
+        for (i, w) in steps.into_iter().enumerate() {
+            if free < w {
+                break;
+            }
+            free -= w;
+            match i {
+                0 => plan.loud_eq = true,
+                1 => plan.vinyl_tube = true,
+                2 => plan.limiter = true,
+                _ => plan.album = true,
+            }
+        }
+        plan
+    }
+
+    /// Breite der Streifenreihe (ohne Album) in Punkt.
+    pub fn row_width(&self) -> f32 {
+        let mut widths = vec![WIDE, crate::fader::WIDTH];
+        if self.vinyl_tube {
+            widths.extend([WIDE, WIDE]);
+        }
+        if self.loud_eq {
+            widths.extend([LOUD_WIDTH, NARROW]);
+        }
+        if self.limiter {
+            widths.push(NARROW);
+        }
+        widths.iter().sum::<f32>() + (widths.len() - 1) as f32 * GAP
+    }
+}
 
 /// Breite des Album-Streifens: das Cover ist quadratisch und nimmt rund zwei Drittel der Höhe ein.
 pub const ALBUM_WIDTH: f32 = 240.0;
@@ -1110,6 +1172,32 @@ pub fn eq(ui: &mut Ui, height: f32, v: &EqView) -> EqOut {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_strips_disappear_in_the_agreed_order_and_the_queue_keeps_its_room() {
+        // Von breit nach schmal: Album, Limiter, Vinyl und Röhre, Loudness und EQ fallen der Reihe nach weg
+        let mut last = Plan::FULL;
+        let mut order = Vec::new();
+        let mut w = 2000.0;
+        while w >= 300.0 {
+            let p = Plan::for_width(w);
+            for (name, before, after) in [("album", last.album, p.album), ("limiter", last.limiter, p.limiter), ("vinyl_tube", last.vinyl_tube, p.vinyl_tube), ("loud_eq", last.loud_eq, p.loud_eq), ("strips", last.strips, p.strips)] {
+                assert!(!(after && !before), "{name} kommt bei {w} wieder");
+                if before && !after {
+                    order.push(name);
+                }
+            }
+            // Warteschlange behält mindestens ihre Breite
+            if p.strips {
+                let used = p.row_width() + 2.0 + if p.album { ALBUM_WIDTH + GAP } else { 0.0 };
+                assert!(w - used >= QUEUE_MIN_WIDTH, "{w}: Warteschlange nur {}", w - used);
+            }
+            last = p;
+            w -= 5.0;
+        }
+        assert_eq!(order, ["album", "limiter", "vinyl_tube", "loud_eq", "strips"]);
+        assert!(Plan::for_width(2000.0) == Plan::FULL);
+    }
 
     #[test]
     fn repeat_cycles_through_all_modes() {
