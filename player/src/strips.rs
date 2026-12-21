@@ -146,7 +146,12 @@ fn window(painter: &egui::Painter, rect: Rect) {
 /// Drehregler mit Skala. `norm` 0 bis 1; Ziehen dreht, Doppelklick stellt `default_norm` ein. Gibt den neuen Wert zurück.
 #[allow(clippy::too_many_arguments)]
 fn knob(ui: &mut Ui, painter: &egui::Painter, center: Pos2, id: egui::Id, label: &str, value_text: &str, norm: f32, default_norm: f32, enabled: bool, compact: bool, tip: &str) -> Option<f32> {
-    let radius = 14.0;
+    knob_sized(ui, painter, center, 14.0, id, label, value_text, norm, default_norm, enabled, compact, tip)
+}
+
+/// Wie [`knob`], mit wählbarem Radius (kleine Regler: 9 Punkt).
+#[allow(clippy::too_many_arguments)]
+fn knob_sized(ui: &mut Ui, painter: &egui::Painter, center: Pos2, radius: f32, id: egui::Id, label: &str, value_text: &str, norm: f32, default_norm: f32, enabled: bool, compact: bool, tip: &str) -> Option<f32> {
     for i in 0..=10 {
         let a = (-135.0 + i as f32 * 27.0).to_radians();
         let dir = vec2(a.sin(), -a.cos());
@@ -978,6 +983,7 @@ pub struct EqOut {
     pub edit: bool,
     pub bass: Option<f32>,
     pub treble: Option<f32>,
+    pub air: Option<f32>,
 }
 
 /// EQ-Streifen: Kurve im Fenster, darunter Bass und Höhen als zwei Regler übereinander. Sehr schmal.
@@ -1068,16 +1074,27 @@ pub fn eq(ui: &mut Ui, height: f32, v: &EqView) -> EqOut {
         out.treble = Some(if db.abs() < 0.25 { 0.0 } else { db });
     }
 
-    // Anzeige: Eckfrequenzen, in der Höhe der Shuffle-Taste des Transports
-    let lcd_rect = Rect::from_min_size(at(8.0, height - 62.0), vec2(NARROW - 16.0, 24.0));
-    lcd(&painter, lcd_rect);
-    painter.text(lcd_rect.center(), Align2::CENTER_CENTER, format!("{:.0}·{:.0}k", s.bass_hz, s.treble_hz / 1000.0), FontId::monospace(10.0), pal().teal_dark);
-    ui.interact(lcd_rect, id.with("lcd"), Sense::hover()).on_hover_text(tf!(
-        "Eckfrequenzen: Bass {:.0} Hz, Höhen {:.1} kHz. Einstellbar im Reiter EQ des Klang-Panels.",
-        "Corner frequencies: bass {:.0} Hz, treble {:.1} kHz. Adjustable in the EQ tab of the sound panel.",
-        s.bass_hz,
-        s.treble_hz / 1000.0
-    ));
+    // Mini-Regler Air (nach dem Air Band des Maag EQ4): nur Anhebung, 0 bis +17 dB; die Taste unten wählt die Eckfrequenz
+    if let Some(n) = knob_sized(
+        ui,
+        &painter,
+        at(NARROW / 2.0, KNOB_Y + KNOB_STEP),
+        9.0,
+        id.with("air"),
+        "Air",
+        &format!("{:+.1}", s.air_db),
+        (s.air_db / crate::eq::AIR_MAX_DB).clamp(0.0, 1.0),
+        0.0,
+        enabled,
+        true,
+        t(
+            "Air: sehr flache Höhenanhebung nach dem Vorbild des Air Bands vom Maag EQ4, 0 bis +17 dB. Die Eckfrequenz stellst du im Reiter EQ des Klang-Panels ein. Doppelklick: 0 dB",
+            "Air: very gentle treble lift modelled on the Air Band of the Maag EQ4, 0 to +17 dB. Set the corner frequency in the EQ tab of the sound panel. Double-click: 0 dB",
+        ),
+    ) {
+        let db = n * crate::eq::AIR_MAX_DB;
+        out.air = Some(if db < 0.3 { 0.0 } else { db });
+    }
 
     // EDIT: öffnet im Klang-Panel den Reiter EQ
     let edit = Rect::from_min_size(at(6.0, height - 32.0), vec2(NARROW - 12.0, 24.0));

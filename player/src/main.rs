@@ -803,6 +803,8 @@ impl App {
         if let Some(x) = v.num("eq_treble") { engine.set_eq_treble(x as f32); }
         if let Some(x) = v.num("eq_bass_hz") { engine.set_eq_bass_hz(x as f32); }
         if let Some(x) = v.num("eq_treble_hz") { engine.set_eq_treble_hz(x as f32); }
+        if let Some(x) = v.num("eq_air") { engine.set_eq_air(x as f32); }
+        if let Some(x) = v.num("eq_air_hz") { engine.set_eq_air_hz(x as f32); }
         if let Some(x) = v.flag("loudness_on") { engine.set_loudness_on(x); }
         if let Some(x) = v.num("loudness_strength") { engine.set_loudness_strength(x as f32); }
         if let Some(x) = v.num("loudness_cap") { engine.set_loudness_cap(x as f32); }
@@ -1126,6 +1128,8 @@ impl App {
             ("eq_treble", engine.eq().settings.treble_db.to_string()),
             ("eq_bass_hz", engine.eq().settings.bass_hz.to_string()),
             ("eq_treble_hz", engine.eq().settings.treble_hz.to_string()),
+            ("eq_air", engine.eq().settings.air_db.to_string()),
+            ("eq_air_hz", engine.eq().settings.air_hz.to_string()),
             ("loudness_on", engine.loudness_on().to_string()),
             ("loudness_strength", engine.loudness().strength.to_string()),
             ("loudness_cap", engine.loudness().cap_db.to_string()),
@@ -1949,6 +1953,9 @@ impl App {
                     if let Some(x) = out.treble {
                         engine.set_eq_treble(x);
                     }
+                    if let Some(x) = out.air {
+                        engine.set_eq_air(x);
+                    }
                     if out.edit {
                         edit = Some(Route::Eq);
                     }
@@ -2207,6 +2214,26 @@ impl App {
         if wide_slider(ui, egui::Slider::new(&mut treble, -player::eq::RANGE_DB..=player::eq::RANGE_DB).suffix(" dB").fixed_decimals(1)).on_hover_text(t("Höhen anheben oder absenken. 0 dB: gerade", "Raise or lower the highs. 0 dB: flat")).changed() {
             engine.set_eq_treble(treble);
         }
+        ui.label("Air");
+        let mut air = e.air_db;
+        if wide_slider(ui, egui::Slider::new(&mut air, 0.0..=player::eq::AIR_MAX_DB).suffix(" dB").fixed_decimals(1))
+            .on_hover_text(t("Sehr flache Höhenanhebung nach dem Vorbild des Air Bands vom Maag EQ4, nur anheben, bis +17 dB. 0 dB: aus", "Very gentle treble lift modelled on the Air Band of the Maag EQ4, boost only, up to +17 dB. 0 dB: off"))
+            .changed()
+        {
+            engine.set_eq_air(air);
+        }
+        ui.horizontal(|ui| {
+            ui.label(t("Air-Ecke", "Air corner"));
+            egui::ComboBox::from_id_salt("air_corner")
+                .selected_text(format!("{} kHz", e.air_hz / 1000.0))
+                .show_ui(ui, |ui| {
+                    for c in player::eq::AIR_CORNERS {
+                        if ui.selectable_label(c == e.air_hz, format!("{} kHz", c / 1000.0)).clicked() {
+                            engine.set_eq_air_hz(c);
+                        }
+                    }
+                });
+        });
         ui.add_space(8.0);
         player::theme::heading(ui, t("Eckfrequenzen", "Corner frequencies"));
         hint(ui, t(
@@ -2224,9 +2251,11 @@ impl App {
             engine.set_eq_treble_hz(treble_hz);
         }
         ui.add_space(6.0);
-        if ui.button(t("Zurücksetzen", "Reset")).on_hover_text(t("Bass und Höhen auf 0 dB, Eckfrequenzen auf 200 Hz und 6 kHz", "Bass and treble to 0 dB, corner frequencies to 200 Hz and 6 kHz")).clicked() {
+        if ui.button(t("Zurücksetzen", "Reset")).on_hover_text(t("Bass, Höhen und Air auf 0 dB, Eckfrequenzen auf 200 Hz, 6 kHz und 40 kHz (Air)", "Bass, treble and air to 0 dB, corner frequencies to 200 Hz, 6 kHz and 40 kHz (air)")).clicked() {
             engine.set_eq_bass(0.0);
             engine.set_eq_treble(0.0);
+            engine.set_eq_air(0.0);
+            engine.set_eq_air_hz(player::eq::DEFAULT_AIR_HZ);
             engine.set_eq_bass_hz(player::eq::DEFAULT_BASS_HZ);
             engine.set_eq_treble_hz(player::eq::DEFAULT_TREBLE_HZ);
         }
@@ -2245,8 +2274,8 @@ impl App {
         }
         ui.add_space(6.0);
         hint(ui, &tf!(
-            "Filter: Tiefen-Shelf {} Hz ({} dB), Höhen-Shelf {} Hz ({} dB), Güte 0,5.",
-            "Filters: low shelf {} Hz ({} dB), high shelf {} Hz ({} dB), Q 0.5.",
+            "Filter: Tiefen-Shelf {} Hz ({} dB), Höhen-Shelf {} Hz ({} dB), Güte 0,5. Air: vier flache Höhenfilter, zusammen eine sehr sanfte Anhebung bis zur Ecke.",
+            "Filters: low shelf {} Hz ({} dB), high shelf {} Hz ({} dB), Q 0.5. Air: four gentle high shelves, together a very soft lift up to the corner.",
             format!("{:.0}", e.bass_hz),
             format!("{:+.1}", e.bass_db).replace('-', "−"),
             format!("{:.0}", e.treble_hz),
@@ -4079,10 +4108,10 @@ mod tests {
         let mut app = App::new(None);
         let Ok(engine) = &app.engine else { return };
         assert!(!engine.eq().settings.on, "startet aus");
-        app.apply_settings(&Values::parse("eq_on = true\neq_bass = 5\neq_treble = -3\neq_bass_hz = 300\neq_treble_hz = 4000\nroute = eq\n"));
+        app.apply_settings(&Values::parse("eq_on = true\neq_bass = 5\neq_treble = -3\neq_bass_hz = 300\neq_treble_hz = 4000\neq_air = 6\neq_air_hz = 20000\nroute = eq\n"));
         let Ok(engine) = &app.engine else { return };
         let e = engine.eq().settings;
-        assert!(e.on && e.bass_db == 5.0 && e.treble_db == -3.0 && e.bass_hz == 300.0 && e.treble_hz == 4000.0);
+        assert!(e.on && e.bass_db == 5.0 && e.treble_db == -3.0 && e.bass_hz == 300.0 && e.treble_hz == 4000.0 && e.air_db == 6.0 && e.air_hz == 20000.0);
         assert!(app.route == Route::Eq);
         // Werte außerhalb des Bereichs werden begrenzt
         app.apply_settings(&Values::parse("eq_bass = 99\neq_bass_hz = 5\n"));

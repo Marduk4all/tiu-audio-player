@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Entwurf: EQ mit Mini-Poti Air (nach dem Maag Air Band)</title>
+<style>
+  :root{
+    --panel:#FAFAFD; --edge:#CFCDE6; --slot:#DAD9EA; --slotedge:#B7B5D3; --well:#E3E2F0; --key:#EFEEF8;
+    --knobedge:#8E8BB0; --tick:#9A98B5; --text:#444; --soft:#6B6990;
+    --purple:#7F77DD; --purple-d:#534AB7; --purple-deep:#3C3489; --teal:#0F6E56; --green:#1D9E75;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#F1F0F8;font-family:-apple-system,"Segoe UI",Ubuntu,sans-serif;color:var(--text);padding:28px}
+  h1{font-size:15px;font-weight:600;margin:0 0 4px;color:var(--purple-deep)}
+  p.sub{margin:0 0 18px;font-size:12px;color:var(--soft);max-width:860px;line-height:1.5}
+  .rack{display:flex;gap:3px;align-items:stretch;width:max-content}
+  .strip{width:78px;height:372px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;position:relative;display:flex;flex-direction:column;align-items:center}
+  .strip::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--purple);border-radius:6px 6px 0 0}
+  .strip.dim{opacity:.5;width:104px}
+  .head{width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 6px 6px 10px}
+  .title{font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--purple-d)}
+  .power{width:26px;height:20px;border:1px solid var(--knobedge);background:var(--key);border-radius:4px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--soft)}
+  .power.on{color:var(--green);border-color:var(--green);background:#1D9E7a2e}
+  .rib{width:calc(100% - 20px);height:1px;background:var(--edge);margin:2px 0 6px}
+  .win{width:calc(100% - 16px);height:56px;background:#FBF7EC;border:1px solid #E2D8B8;border-radius:4px;position:relative}
+  .lcd{width:calc(100% - 16px);height:22px;margin-top:6px;background:#E8F3EF;border:1px solid #B9D8CE;border-radius:3px;color:var(--teal);text-align:center;font:10px ui-monospace,Menlo,monospace;line-height:20px;white-space:nowrap}
+  .knobs{display:flex;flex-direction:column;align-items:center;width:100%;margin-top:10px;gap:8px}
+  .k{display:flex;flex-direction:column;align-items:center;gap:0;font-size:10px;color:var(--soft)}
+  .k b{font:10.5px ui-monospace,Menlo,monospace;color:var(--teal);font-weight:400}
+  .spacer{flex:1} .k.mini{margin-top:-2px}
+  .key{width:calc(100% - 12px);height:24px;border:1px solid var(--knobedge);background:var(--key);border-radius:4px;font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--soft);display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+  .key.edit{background:var(--purple);border-color:var(--purple-deep);color:#fff;height:28px;margin-bottom:8px;font-size:10px;letter-spacing:.04em}
+  .note{margin-top:16px;font-size:12px;line-height:1.55;color:var(--soft);max-width:860px}
+  .note b{color:var(--purple-deep)} .note li{margin-bottom:4px}
+  .demo{margin:0 0 16px;display:flex;flex-wrap:wrap;gap:12px 22px;font-size:12px;color:var(--soft);align-items:center}
+  .demo input{width:200px;accent-color:var(--purple-d)}
+</style>
+</head>
+<body>
+<h1>Entwurf – EQ-Streifen mit drittem Mini-Poti „Air“ (nach dem Air Band des Maag EQ4)</h1>
+<p class="sub">Der EQ-Streifen aus dem Player (78 Punkt breit) mit einem dritten, kleinen Regler <b>Air</b>: eine sehr flache Höhenanhebung nach dem Vorbild des Air Bands vom Maag EQ4. Die Regler unten simulieren das Drehen; die Kurve ist schematisch.</p>
+
+<div class="demo">
+  <label>Bass <input id="b" type="range" min="-10" max="10" step="0.5" value="4"></label>
+  <label>Höhen <input id="t" type="range" min="-10" max="10" step="0.5" value="-2"></label>
+  <label>Air <input id="a" type="range" min="0" max="10" step="0.5" value="5"></label>
+  <label>Air-Ecke <select id="fa"><option>2500</option><option>5000</option><option>10000</option><option>15000</option><option>20000</option><option selected>40000</option></select> Hz</label>
+</div>
+
+<div class="rack">
+  <section class="strip dim"><div class="head"><span class="title">RÖHRE</span></div><div class="rib"></div></section>
+
+  <section class="strip">
+    <div class="head"><span class="title">EQ</span>
+      <span class="power on" id="pw" title="Ein/Aus (Aus = Defeat, Signal unverändert)">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4.1 3.2A5 5 0 1 0 9.9 3.2"/><path d="M7 1.2V6.4"/></svg>
+      </span></div>
+    <div class="rib"></div>
+    <div class="win"><svg id="cv" width="100%" height="100%" viewBox="0 0 112 54" preserveAspectRatio="none"></svg></div>
+    <div class="lcd" id="lcd"></div>
+    <div class="knobs">
+      <div class="k"><svg id="kb" width="52" height="52" viewBox="-26 -26 52 52"></svg><span>Bass <b id="vb"></b></span></div>
+      <div class="k"><svg id="kt" width="52" height="52" viewBox="-26 -26 52 52"></svg><span>Höhen <b id="vt"></b></span></div>
+      <div class="k mini"><svg id="ka" width="36" height="36" viewBox="-18 -18 36 36"></svg><span>Air <b id="va"></b></span></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="key edit">EDIT ▸ EQ</div>
+  </section>
+
+  <section class="strip dim" style="width:78px;opacity:.5"><div class="head" style="padding-left:6px"><span class="title" style="font-size:9px">LAUTSTÄRKE</span></div><div class="rib"></div></section>
+</div>
+
+<div class="note"><b>Was ich online gefunden habe</b>
+<ul>
+  <li><b>Daten (belegt):</b> Der Air Band des Maag EQ4 hebt nur an, mit wählbarer Eckfrequenz 2,5 / 5 / 10 / 20 / 40 kHz (beim EQ4M zusätzlich 15 kHz). Der Regler ist 0 bis 10 beschriftet und liefert höchstens +17 dB. Dabei steigt der Pegel insgesamt um etwa 4 dB; unterhalb der Stellung 5 ändert sich unter dem Shelf weniger als 1 dB (<a href="https://www.soundonsound.com/reviews/maag-audio-eq4m">Sound on Sound, EQ4M</a>). Die Schaltung (fünf NE5532 je Kanal) ist beschrieben, das Air-Netzwerk selbst nicht.</li>
+  <li><b>Flanke (nur Herstellerangabe):</b> „etwa 2 dB je Oktave“, also sehr flach (<a href="https://www.milkaudiostore.com/gb/articles/recording-and-mix/maag-audio-and-the-air-band/">Milk Audio</a>). Genaue Messkurven je Eckfrequenz habe ich nicht gefunden; die Plots stehen in Bildern, die ich nicht lesen konnte.</li>
+  <li><b>Nachbau-Ansätze:</b> Ein Anwender ersetzt die Stellung 40 kHz durch „Höhenfilter bei 10,6 kHz, +3,5 dB, kleine Güte“ (<a href="https://www.sageaudio.com/articles/recreating-analogs-most-elusive-secrets">Sage Audio</a>, nach Gehör, ohne Messung). Im KVR-Forum (<a href="https://www.kvraudio.com/forum/viewtopic.php?t=549501&start=15">Thread</a>) wird gezeigt: Eine Ecke bei 40 kHz liegt über der halben Abtastrate (22,05 oder 24 kHz). Ein normaler digitaler Shelf kann dort nicht sitzen; bei 44,1 kHz sieht der Verlauf aus wie eine Glocke nahe Nyquist. Das kostenlose Plugin Luftikus soll dieselben Kurven bis etwa 20 kHz auf ±0,1 dB treffen (Angabe des Entwicklers, nicht überprüft).</li>
+</ul>
+<b>Mein Vorschlag für den Player</b>
+<ul>
+  <li><b>Mini-Poti „Air“</b> als dritter, kleinerer Regler im EQ-Streifen (Radius 9 statt 14 Punkt), unter Bass und Höhen, auf der Höhe des Limiter-Releases. Wert 0 bis +17 dB (Anzeige in dB), Doppelklick = 0. Der Streifen bleibt 78 Punkt breit.</li>
+  <li><b>Eckfrequenz:</b> Ein Klick auf die Anzeige unten schaltet sie weiter (2,5 · 5 · 10 · 15 · 20 · 40 kHz, Standard 40 kHz); auch im Reiter EQ des Klang-Panels wählbar. Die Anzeige zeigt dann „40k Air“.</li>
+  <li><b>Filter:</b> Eine sehr flache Anhebung nach der Form g / (1 + (Eck/f)^0,6), also halbe Anhebung bei der Eckfrequenz und weit davor schon spürbar. Das ist meine Annahme, die zu „flach, kaum Phasendrehung“ und „etwa +4 dB insgesamt bei Maximum“ passt, nicht ein Messwert. Digital angepasst mit zwei Biquad-Shelf-Filtern (wie bei der Loudness, Kleinste-Quadrate-Anpassung an die Wunschkurve bis 20 kHz). Bei 40 kHz endet die Kurve bei der halben Abtastrate noch im Anstieg, wie beim Vorbild.</li>
+  <li><b>Offen:</b> Die Flankenform ist geschätzt. Wenn du Zugang zu einem Gerät, einem Plugin oder Messkurven hast, lässt sie sich genau anpassen. Der EQ4 klirrt laut Test kaum (0,001 %), deshalb ist keine Verzerrung eingeplant.</li>
+</ul></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const fc={b:200,t:6000};
+const shelf=(f,b,t)=>b/(1+(f/fc.b)**2)+t*(f/fc.t)**2/(1+(f/fc.t)**2);
+const AIRK=0.6;
+const airdb=(f,g,fa)=>g/(1+Math.pow(fa/f,AIRK));
+function knob(el,v,r=14,tick=18){
+  let s='';
+  for(let i=0;i<=10;i++){const a=(-135+i*27)*Math.PI/180,c=Math.cos(a),n=Math.sin(a),r1=tick,r2=tick+(i%5?4.5:6);
+    s+=`<line x1="${n*r1}" y1="${-c*r1}" x2="${n*r2}" y2="${-c*r2}" stroke="#9A98B5" stroke-width="1.1"/>`;}
+  const a=v*Math.PI/180;
+  s+=`<circle r="${r}" fill="#EFEEF8" stroke="#8E8BB0"/><line x1="0" y1="0" x2="${Math.sin(a)*(r-2)}" y2="${-Math.cos(a)*(r-2)}" stroke="#534AB7" stroke-width="2.5" stroke-linecap="round"/>`;
+  el.innerHTML=s;
+}
+const fmtA=v=>'+'+v.toFixed(1);
+const fmt=v=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(1);
+function draw(){
+  const b=+$('b').value,t=+$('t').value;
+  const air=+$('a').value, fa=+$('fa').value, ga=air*1.7;
+  knob($('kb'),b*13.5);knob($('kt'),t*13.5);knob($('ka'),-135+air*27,9,11);
+  $('va').textContent=fmtA(ga);
+  $('vb').textContent=fmt(b);$('vt').textContent=fmt(t);
+  $('lcd').textContent=(+$('fa').value/1000)+'k Air';
+  let p='',lo=Math.log10(20),hi=Math.log10(20000);
+  for(let i=0;i<=100;i++){const f=Math.pow(10,lo+(hi-lo)*i/100);
+    p+=(i?'L':'M')+(i*1.12)+' '+(27-Math.min(10,(shelf(f,b,t)+airdb(f,ga,fa)))*2.3)+' ';}
+  let grid='';for(const f of [100,1000,10000]){const x=(Math.log10(f)-lo)/(hi-lo)*112;grid+=`<line x1="${x}" y1="0" x2="${x}" y2="54" stroke="#E2D8B8"/>`;}
+  grid+='<line x1="0" y1="27" x2="112" y2="27" stroke="#CDBE8C" stroke-dasharray="3 3"/>';
+  $('cv').innerHTML=grid+`<path d="${p}" fill="none" stroke="#534AB7" stroke-width="2"/>`;
+}
+$('b').oninput=$('t').oninput=$('a').oninput=$('fa').onchange=draw;
+$('pw').onclick=()=>{$('pw').classList.toggle('on');$('cv').style.opacity=$('pw').classList.contains('on')?1:.3};
+draw();
+</script>
+</body>
+</html>

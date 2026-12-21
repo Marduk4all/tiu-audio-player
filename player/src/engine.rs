@@ -139,6 +139,8 @@ struct Shared {
     eq_treble: AtomicU32,
     eq_bass_hz: AtomicU32,
     eq_treble_hz: AtomicU32,
+    eq_air: AtomicU32,
+    eq_air_hz: AtomicU32,
     /// Zeitstempel (ms) des letzten hörbaren Eingriffs des Limiters, 0 = noch nie.
     limit_stamp: AtomicU32,
     /// Größte Absenkung des Limiters in dB seit dem letzten Abholen (f32-Bits, nicht negativ).
@@ -471,6 +473,8 @@ impl Dsp {
             eq_treble: AtomicU32::new(0f32.to_bits()),
             eq_bass_hz: AtomicU32::new(crate::eq::DEFAULT_BASS_HZ.to_bits()),
             eq_treble_hz: AtomicU32::new(crate::eq::DEFAULT_TREBLE_HZ.to_bits()),
+            eq_air: AtomicU32::new(0f32.to_bits()),
+            eq_air_hz: AtomicU32::new(crate::eq::DEFAULT_AIR_HZ.to_bits()),
             limit_stamp: AtomicU32::new(0),
             limit_db: AtomicU32::new(0),
             peak_pos: AtomicU32::new(0),
@@ -731,6 +735,8 @@ impl Dsp {
             treble_db: f32::from_bits(self.shared.eq_treble.load(Ordering::Relaxed)),
             bass_hz: f32::from_bits(self.shared.eq_bass_hz.load(Ordering::Relaxed)),
             treble_hz: f32::from_bits(self.shared.eq_treble_hz.load(Ordering::Relaxed)),
+            air_db: f32::from_bits(self.shared.eq_air.load(Ordering::Relaxed)),
+            air_hz: f32::from_bits(self.shared.eq_air_hz.load(Ordering::Relaxed)),
         };
         self.eq.process(&mut self.scratch, &eq_cfg);
         // Fader, Mute und Balance: sanft nachgeführt, damit es nicht knackt
@@ -938,6 +944,8 @@ impl Engine {
             eq_treble: AtomicU32::new(0f32.to_bits()),
             eq_bass_hz: AtomicU32::new(crate::eq::DEFAULT_BASS_HZ.to_bits()),
             eq_treble_hz: AtomicU32::new(crate::eq::DEFAULT_TREBLE_HZ.to_bits()),
+            eq_air: AtomicU32::new(0f32.to_bits()),
+            eq_air_hz: AtomicU32::new(crate::eq::DEFAULT_AIR_HZ.to_bits()),
             limit_stamp: AtomicU32::new(0),
             limit_db: AtomicU32::new(0),
             peak_pos: AtomicU32::new(0),
@@ -1114,6 +1122,16 @@ impl Engine {
         self.shared.eq_treble.store(db.clamp(-eq::RANGE_DB, eq::RANGE_DB).to_bits(), Ordering::Relaxed);
     }
 
+    /// Air in dB (0 bis +17).
+    pub fn set_eq_air(&self, db: f32) {
+        self.shared.eq_air.store(db.clamp(0.0, eq::AIR_MAX_DB).to_bits(), Ordering::Relaxed);
+    }
+
+    /// Eckfrequenz von Air in Hz (rastet auf die nächste Wahl 2,5 bis 40 kHz).
+    pub fn set_eq_air_hz(&self, hz: f32) {
+        self.shared.eq_air_hz.store(eq::snap_air_hz(hz).to_bits(), Ordering::Relaxed);
+    }
+
     /// Eckfrequenzen in Hz.
     pub fn set_eq_bass_hz(&self, hz: f32) {
         self.shared.eq_bass_hz.store(hz.clamp(eq::BASS_HZ_RANGE.0, eq::BASS_HZ_RANGE.1).to_bits(), Ordering::Relaxed);
@@ -1133,6 +1151,8 @@ impl Engine {
                 treble_db: f(&self.shared.eq_treble),
                 bass_hz: f(&self.shared.eq_bass_hz),
                 treble_hz: f(&self.shared.eq_treble_hz),
+                air_db: f(&self.shared.eq_air),
+                air_hz: f(&self.shared.eq_air_hz),
             },
             rate: self.out_rate as f32,
         }
