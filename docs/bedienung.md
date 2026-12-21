@@ -20,7 +20,7 @@ Tastatur: **Leertaste** = Play/Pause, **← →** = 5 Sekunden springen.
 
 Von oben nach unten:
 
-- **Kopfzeile.** Links Name und Version, in der Mitte das **Gesamt-Preset** (Platte und Röhre zusammen) mit *Speichern …*, *Optionen* und **?** (Hilfetexte an/aus). Rechts die Links **Technik**, **Handbuch** und **Website** und der Sprachschalter DE/EN. Bei schmalem Fenster (unter 1320 Punkt) stehen hier stattdessen die Tasten der Streifen (Transport, Schalter für Platte und Röhre, Bypass, CPU-Anzeige).
+- **Kopfzeile.** Links Name und Version, in der Mitte das **Gesamt-Preset** (Platte und Röhre zusammen) mit *Speichern …*, *Optionen* und **?** (Hilfetexte an/aus). Rechts die Links **Technik**, **Handbuch** und **Website** und der Sprachschalter DE/EN. Bei schmalem Fenster (unter 1395 Punkt) stehen hier stattdessen die Tasten der Streifen (Transport, Schalter für Platte und Röhre, Bypass, CPU-Anzeige).
 - **Quelle.** Spalten zum Auswählen (siehe [Quellen](#quellen)).
 - **Warteschlange und Streifen.** Eine Reihe aus Warteschlange, Album, Transport, Vinyl, Röhre, Lautstärke und Limiter.
 - **Grafiken** (einblendbar). Sie folgen der gewählten Strecke: bei der Röhre Kennlinie, Frequenzgang und Oberwellen, bei der Platte Frequenzgang, Abtastverzerrung und Kanaltrennung. Die Höhe lässt sich am Griff darüber ziehen.
@@ -57,9 +57,9 @@ Eine Zeile je Titel mit Nummer, Titel, Interpret, Album, Jahr und Dauer. Die Spa
 
 ![Warteschlange, Album, Transport, Vinyl, Röhre, Lautstärke und Limiter](images/strips-de.png)
 
-Wie die Kanalzüge eines Mischpults sitzen die Streifen in einer Reihe. Jeder hat oben eine Überschrift und, wo es etwas abzuschalten gibt, einen kleinen **AN/AUS**-Schalter.
+Wie die Kanalzüge eines Mischpults sitzen die Streifen in einer Reihe. Jeder hat oben eine Überschrift und, wo es etwas abzuschalten gibt, einen kleinen **AN/AUS**-Schalter mit dem Ein/Aus-Symbol (grün, wenn an).
 
-**Album.** Erscheint rechts neben der Warteschlange, sobald das Fenster breit genug ist (ab etwa 1570 Punkt). Es zeigt das Cover (eingebettetes Bild, eine Bilddatei im Ordner wie `cover.jpg` oder `folder.jpg`, beim Server das Cover vom Server), darunter Interpret, Album, Jahr, Titelzahl und Spieldauer. Zwei Kabel verbinden das Album mit dem Transport und schwingen nach, wenn man das Fenster in der Größe ändert; sie sind reine Dekoration.
+**Album.** Erscheint rechts neben der Warteschlange, sobald das Fenster breit genug ist (ab etwa 1645 Punkt). Es zeigt das Cover (eingebettetes Bild, eine Bilddatei im Ordner wie `cover.jpg` oder `folder.jpg`, beim Server das Cover vom Server), darunter Interpret, Album, Jahr, Titelzahl und Spieldauer. Zwei Kabel verbinden das Album mit dem Transport und schwingen nach, wenn man das Fenster in der Größe ändert; sie sind reine Dekoration.
 
 **Transport.** Oben ein Zeigerinstrument für die **CPU-Last**. Darunter das Titelfenster: Interpret und Titel (zu lang = Lauftext), Quelle, Format und Datenrate mit einem Symbol für Mono (ein Kreis) oder Stereo (zwei), Zeit mit Fortschrittsbalken. Darunter Zurück, Play/Pause, Weiter, **Repeat** (aus, alle, ein Titel), **Shuffle** und **Bypass Simulation** (Platte und Röhre zusammen aus; noch einmal drücken stellt den Zustand von vorher wieder her).
 
@@ -67,7 +67,9 @@ Wie die Kanalzüge eines Mischpults sitzen die Streifen in einer Reihe. Jeder ha
 
 **Röhre.** Die zwei Röhren glühen mit dem Pegel. Dazu das Röhren-Preset, die Regler **Vorstufe** und **Endstufe**, der aktuelle **Klirrfaktor (THD)** mit den Oberwellen H2 bis H6 und **EDIT ▸ Röhre**.
 
-**Lautstärke.** Ein Fader von +10 dB bis −∞ mit Stereo-Pegelanzeige und Spitzenmarke, dazu **Mute** und **Balance**. Ziehen oder Mausrad ändern, Doppelklick setzt auf 0 dB bzw. Mitte. Eine Lampe zeigt Übersteuerung. Der Fader wirkt gleich auf Platte, Röhre und Bypass.
+**Lautstärke.** Ein Fader von +10 dB bis −∞ mit Stereo-Pegelanzeige und Spitzenmarke, dazu **Mute** und **Balance** (ein kleiner waagerechter Fader oben). Ziehen oder Mausrad ändern, Doppelklick setzt auf 0 dB bzw. Mitte. Eine Lampe zeigt Übersteuerung. Der Fader wirkt gleich auf Platte, Röhre und Bypass.
+
+**Loudness.** Eine adaptive Loudness hinter der Lautstärke, standardmäßig aus. Sie misst den Pegel, der hinter dem Fader ankommt, und hebt bei leiserer Wiedergabe Bass und hohe Höhen an, so wie das Ohr sie dann schwächer hört (Kurven gleicher Lautstärke, ISO 226). Das Fenster zeigt die Kurve von 20 Hz bis 20 kHz: durchgezogen, was wirkt, gestrichelt, was die Kurven ohne Grenze verlangen; oben rechts die Anhebung bei 100 Hz und 10 kHz. Darunter steht der geschätzte Pegel **am Ohr** in phon. Regler **Stärke** (0 bis 150 %) und **Grenze** (größte Basswinkung, +6 bis +18 dB). **REF. SETZEN**: Stell die Lautstärke ein, bei der es für dich richtig klingt, und drück die Taste, während Musik läuft; dieser Pegel gilt als 80 phon, dort tut die Stufe nichts. Die Taste blinkt dabei kurz grün. **EDIT ▸ Loudness** öffnet den Reiter *Loudness* im Klang-Panel (Referenz, Stärke, Grenze und Glättung der Messung, im Reiter Feinheiten der Schalter). Während eines Blindtests ist der Schalter gesperrt.
 
 **Limiter.** Ein True-Peak-Begrenzer am Ende der Kette: links die Absenkung, rechts der Spitzenpegel beider Kanäle, dazu **Ceiling** (−6 bis 0 dBTP) und **Release** (10 bis 1000 ms).
 

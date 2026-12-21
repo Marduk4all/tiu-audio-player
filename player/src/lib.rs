@@ -13,6 +13,7 @@ pub mod header;
 pub mod i18n;
 pub mod index;
 pub mod library;
+pub mod loudness;
 pub mod presets;
 pub mod queue_monitor;
 pub mod settings;

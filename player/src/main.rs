@@ -25,9 +25,9 @@ use player::waveform::{self, Waveform};
 
 /// Breite der Schalterreihe in der Titelzeile (Platte, Röhre, Bypass, Hilfe, CPU, Limiter).
 const STAGE_BUTTONS_WIDTH: f32 = 740.0;
-/// Ab dieser Fensterbreite stehen Transport, Vinyl, Röhre und Limiter als Streifen neben der Warteschlange;
+/// Ab dieser Fensterbreite stehen Transport, Vinyl, Röhre, Loudness und Limiter als Streifen neben der Warteschlange;
 /// schmaler bleiben die Knöpfe oben.
-const STRIPS_MIN_WIDTH: f32 = 1320.0;
+const STRIPS_MIN_WIDTH: f32 = 1395.0;
 /// Breite der Mitte der Kopfzeile, wenn die Streifen die Schalter ersetzen (Gesamt-Preset, Optionen, Hilfe).
 const HEADER_SLIM_WIDTH: f32 = 700.0;
 
@@ -133,6 +133,8 @@ struct App {
     /// Oberwellen für die Klirranzeige der Röhre: (Schlüssel, Oberwellen, Klirrfaktor).
     strip_harmonics: Option<(String, [f64; 8], f64)>,
     limiter_over_at: Option<std::time::Instant>,
+    /// Wann „Referenz setzen“ zuletzt gedrückt wurde (die Taste blinkt grün auf).
+    loud_flash_at: Option<std::time::Instant>,
     rng: u64,
     /// Oberkante der Warteschlangen-Zeile (letztes Bild) und gewünschte Höhe nach Doppelklick auf den Trenner.
     queue_top: f32,
@@ -167,6 +169,7 @@ struct App {
 enum Route {
     Phono,
     Tube,
+    Loudness,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -379,6 +382,7 @@ impl App {
             limiter_gr: 0.0,
             strip_harmonics: None,
             limiter_over_at: None,
+            loud_flash_at: None,
             rng: abx_seed() | 1,
             queue_top: f32::NAN,
             queue_reset: None,
@@ -793,6 +797,11 @@ impl App {
         if let Some(x) = v.num("eco") { engine.set_eco(x as u32); }
         if let Some(x) = v.num("oversampling") { engine.set_oversampling(x as usize); }
         if let Some(x) = v.flag("out_limiter") { engine.set_out_limiter(x); }
+        if let Some(x) = v.flag("loudness_on") { engine.set_loudness_on(x); }
+        if let Some(x) = v.num("loudness_strength") { engine.set_loudness_strength(x as f32); }
+        if let Some(x) = v.num("loudness_cap") { engine.set_loudness_cap(x as f32); }
+        if let Some(x) = v.num("loudness_ref") { engine.set_loudness_ref(x as f32); }
+        if let Some(x) = v.num("loudness_smooth") { engine.set_loudness_smooth(x as f32); }
         if let Some(x) = v.num("out_trim_db") { engine.set_out_trim_db(x as f32); }
         if let Some(x) = v.num("mains_hz") { self.mains_hz = (x as f32).clamp(40.0, 70.0); }
         if let Some(x) = v.num("integration_s") { self.integration_s = x.clamp(0.05, 10.0); }
@@ -823,6 +832,7 @@ impl App {
         match v.text("route") {
             Some("phono") => self.route = Route::Phono,
             Some("tube") => self.route = Route::Tube,
+            Some("loudness") => self.route = Route::Loudness,
             _ => {}
         }
         match v.text("tab") {
@@ -1095,7 +1105,7 @@ impl App {
         let Ok(engine) = &self.engine else { return };
         // Läuft gerade ein Blindtest, gilt die Einstellung von vorher.
         let (phono_bypass, bypass) = self.abx.as_ref().map_or_else(|| (engine.phono_bypass(), engine.tube_bypass()), |a| a.restore);
-        let route = match self.route { Route::Phono => "phono", Route::Tube => "tube" };
+        let route = match self.route { Route::Phono => "phono", Route::Tube => "tube", Route::Loudness => "loudness" };
         let tab = match self.tab { Tab::Sound => "sound", Tab::Details => "details", Tab::Test => "test" };
         let mut pairs = self.sound_pairs(engine);
         pairs.push(("source", self.source.key().to_string()));
@@ -1104,6 +1114,11 @@ impl App {
             ("eco", engine.eco().to_string()),
             ("oversampling", engine.oversampling().to_string()),
             ("out_limiter", engine.out_limiter().to_string()),
+            ("loudness_on", engine.loudness_on().to_string()),
+            ("loudness_strength", engine.loudness().strength.to_string()),
+            ("loudness_cap", engine.loudness().cap_db.to_string()),
+            ("loudness_ref", engine.loudness().ref_db.to_string()),
+            ("loudness_smooth", engine.loudness().smooth_s.to_string()),
             ("out_trim_db", engine.out_trim_db().to_string()),
             ("mains_hz", self.mains_hz.to_string()),
             ("integration_s", self.integration_s.to_string()),
@@ -1750,12 +1765,12 @@ impl App {
         self.use_strips(ctx) && ctx.content_rect().width() >= STRIPS_MIN_WIDTH + player::strips::ALBUM_WIDTH + player::strips::GAP
     }
 
-    /// Breite der Streifenreihe: drei breite, zwei schmale und die Abstände.
+    /// Breite der Streifenreihe: drei breite, der Loudness-Streifen, zwei schmale und die Abstände.
     fn strips_width(&self) -> f32 {
         player::strips::ROW_WIDTH + 2.0
     }
 
-    /// Transport, Vinyl, Röhre, Lautstärke und Limiter nebeneinander, in der Höhe der Warteschlange.
+    /// Transport, Vinyl, Röhre, Lautstärke, Loudness und Limiter nebeneinander, in der Höhe der Warteschlange.
     fn strip_row(&mut self, ui: &mut egui::Ui) {
         use player::strips::{self as strips, Kind, KnobView, StageView, TransportAct, TransportView};
         let height = strips::HEIGHT;
@@ -1909,7 +1924,43 @@ impl App {
                     }
                 }
                 // Lautstärke (wie bisher)
-                self.volume_strip(&mut slot(ui, player::strips::NARROW));
+                self.volume_strip(&mut slot(ui, player::fader::WIDTH));
+                // Loudness hinter der Lautstärke
+                if let Ok(engine) = &self.engine {
+                    let l = engine.loudness();
+                    let view = strips::LoudView {
+                        on: l.on,
+                        enabled: !blind,
+                        level_db: l.level_db,
+                        ref_db: l.ref_db,
+                        strength: l.strength,
+                        cap_db: l.cap_db,
+                        gains: l.gains,
+                        rate: l.rate,
+                        flash: self.loud_flash_at.is_some_and(|t| t.elapsed().as_secs_f32() < 0.6),
+                        editing: self.show_side && self.route == Route::Loudness,
+                    };
+                    let out = strips::loudness(&mut slot(ui, player::strips::LOUD_WIDTH), height, &view);
+                    if out.toggled && !blind {
+                        engine.set_loudness_on(!l.on);
+                    }
+                    if let Some(x) = out.strength {
+                        engine.set_loudness_strength(x);
+                    }
+                    if let Some(x) = out.cap {
+                        engine.set_loudness_cap(x);
+                    }
+                    if out.reference {
+                        engine.request_loudness_reference();
+                        self.loud_flash_at = Some(std::time::Instant::now());
+                    }
+                    if self.loud_flash_at.is_some_and(|t| t.elapsed().as_secs_f32() < 0.6) {
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+                    }
+                    if out.edit {
+                        edit = Some(Route::Loudness);
+                    }
+                }
                 // Limiter hinter der Lautstärke
                 if let Ok(engine) = &self.engine {
                     let on = engine.out_limiter();
@@ -2042,8 +2093,9 @@ impl App {
         let entries = [
             (Route::Phono, t("Platte", "Vinyl"), !engine.phono_bypass(), player::theme::teal()),
             (Route::Tube, t("Röhre", "Tube"), !engine.tube_bypass(), player::theme::accent()),
+            (Route::Loudness, "Loudness", engine.loudness_on(), player::theme::gold()),
         ];
-        let width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+        let width = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0;
         ui.horizontal(|ui| {
             for (route, label, on, color) in entries {
                 let selected = self.route == route;
@@ -2056,6 +2108,7 @@ impl App {
                 let tip = match route {
                     Route::Phono => t("Einstellungen der Phonostrecke (Schallplatte). Sie sitzt im Signalweg vor der Röhre. Der Punkt: an oder aus.", "Settings of the phono chain (vinyl record). It sits ahead of the tube in the signal path. The dot: on or off."),
                     Route::Tube => t("Einstellungen der Röhrenstrecke: Vorstufe, Endstufe, Lautsprecher. Der Punkt: an oder aus.", "Settings of the tube chain: preamp, output stage, speaker. The dot: on or off."),
+                    Route::Loudness => t("Adaptive Loudness hinter der Lautstärke: hebt Bass und Höhen an, wenn es leiser ist als bei der Referenz. Der Punkt: an oder aus.", "Adaptive loudness after the volume: raises bass and treble when it is quieter than at the reference. The dot: on or off."),
                 };
                 let mut button = egui::Button::new(job).selected(selected);
                 if selected {
@@ -2067,17 +2120,22 @@ impl App {
             }
         });
         ui.add_space(2.0);
-        let color = if self.route == Route::Phono { player::theme::teal() } else { player::theme::accent() };
+        let color = match self.route { Route::Phono => player::theme::teal(), Route::Tube => player::theme::accent(), Route::Loudness => player::theme::gold() };
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 2.0), egui::Sense::hover());
         ui.painter().rect_filled(rect, 1.0, color);
     }
 
     /// Reiter Klang: Preset-Block der gewählten Strecke, darunter die Regler.
     fn tab_sound(&mut self, ui: &mut egui::Ui) {
-        self.preset_block(ui, if self.route == Route::Phono { PresetKind::Phono } else { PresetKind::Tube });
+        match self.route {
+            Route::Phono => self.preset_block(ui, PresetKind::Phono),
+            Route::Tube => self.preset_block(ui, PresetKind::Tube),
+            Route::Loudness => {}
+        }
         match self.route {
             Route::Tube => self.tab_sound_tube(ui),
             Route::Phono => self.tab_sound_phono(ui),
+            Route::Loudness => self.tab_sound_loudness(ui),
         }
     }
 
@@ -2086,7 +2144,99 @@ impl App {
         match self.route {
             Route::Tube => self.tab_details_tube(ui),
             Route::Phono => self.tab_details_phono(ui),
+            Route::Loudness => self.tab_details_loudness(ui),
         }
+    }
+
+    /// Loudness, Reiter Klang: Referenz, Stärke, Grenze und Glättung.
+    fn tab_sound_loudness(&mut self, ui: &mut egui::Ui) {
+        let Ok(engine) = &self.engine else { return };
+        let l = engine.loudness();
+        ui.add_space(6.0);
+        if !l.on {
+            ui.colored_label(ui.visuals().warn_fg_color, t("Loudness ist aus. Oben im Streifen einschalten.", "Loudness is off. Switch it on in the strip."));
+            ui.add_space(4.0);
+        }
+        hint(ui, t(
+            "Bei leiser Wiedergabe hört das Ohr Bass und hohe Höhen schwächer. Diese Stufe misst den Pegel hinter der Lautstärke und hebt beides gerade so an, dass der Klang wie bei der Referenz bleibt (Kurven gleicher Lautstärke, ISO 226). Lauter als die Referenz bleibt sie neutral.",
+            "At low volume the ear hears bass and high treble weaker. This stage measures the level after the volume and raises both just enough that the sound stays as it is at the reference (equal-loudness contours, ISO 226). Louder than the reference it stays neutral.",
+        ));
+        ui.add_space(6.0);
+        player::theme::heading(ui, t("Referenz", "Reference"));
+        hint(ui, t(
+            "Stell die Lautstärke ein, bei der es für dich richtig klingt, und drück den Knopf, während Musik läuft. Dieser Pegel gilt als 80 phon.",
+            "Set the volume where it sounds right to you and press the button while music is playing. That level counts as 80 phon.",
+        ));
+        ui.horizontal(|ui| {
+            if ui.add_enabled(l.level_db.is_some(), egui::Button::new(t("Referenz setzen", "Set reference"))).on_hover_text(t("Der jetzt gemessene Pegel wird zur Referenz", "The level measured now becomes the reference")).clicked() {
+                engine.request_loudness_reference();
+                self.loud_flash_at = Some(std::time::Instant::now());
+            }
+            if ui.button(t("Zurücksetzen", "Reset")).on_hover_text(t("Referenz auf −24 dBFS (Standard)", "Reference to −24 dBFS (default)")).clicked() {
+                engine.set_loudness_ref(player::loudness::DEFAULT_REF_DB);
+            }
+        });
+        let measured = l.level_db.map_or("–".to_string(), |x| format!("{x:.1}").replace('-', "−"));
+        let phon = l.level_db.map_or("–".to_string(), |x| format!("{:.0}", (player::loudness::REF_PHON + (x - l.ref_db).min(0.0)).max(player::loudness::MIN_PHON)));
+        ui.label(tf!(
+            "Referenz {} dBFS · gemessen {} dBFS · am Ohr {} phon",
+            "Reference {} dBFS · measured {} dBFS · at the ear {} phon",
+            format!("{:.1}", l.ref_db).replace('-', "−"),
+            measured,
+            phon
+        ));
+        ui.add_space(8.0);
+        player::theme::heading(ui, t("Wirkung", "Effect"));
+        ui.label(t("Stärke", "Strength"));
+        let mut strength = l.strength * 100.0;
+        if wide_slider(ui, egui::Slider::new(&mut strength, 0.0..=150.0).suffix(" %").fixed_decimals(0))
+            .on_hover_text(t("100 % folgt den Kurven gleicher Lautstärke ganz. Für Musik sind sie nur eine Näherung; darunter wirkt es dezenter, darüber kräftiger.", "100 % follows the equal-loudness contours fully. For music they are only an approximation; below it acts more subtly, above it more strongly."))
+            .changed()
+        {
+            engine.set_loudness_strength(strength / 100.0);
+        }
+        ui.label(t("Grenze der Basswinkung", "Limit of the bass boost"));
+        let mut cap = l.cap_db;
+        if wide_slider(ui, egui::Slider::new(&mut cap, player::loudness::CAP_RANGE.0..=player::loudness::CAP_RANGE.1).suffix(" dB").fixed_decimals(0))
+            .on_hover_text(t("Die Kurven verlangen bei sehr leisem Pegel sehr viel Bass. Hier wird die Anhebung gedeckelt; die Höhen bekommen höchstens knapp die Hälfte.", "At very low levels the contours ask for a lot of bass. The boost is capped here; the treble gets at most about half."))
+            .changed()
+        {
+            engine.set_loudness_cap(cap);
+        }
+        ui.label(t("Glättung der Pegelmessung", "Smoothing of the level measurement"));
+        let mut smooth = l.smooth_s;
+        if wide_slider(ui, egui::Slider::new(&mut smooth, player::loudness::SMOOTH_RANGE.0..=player::loudness::SMOOTH_RANGE.1).logarithmic(true).suffix(" s").fixed_decimals(0))
+            .on_hover_text(t("Zeitkonstante der Messung. Kurz: folgt schnell, kann bei leisen Stellen pumpen. Lang: ruhig, braucht nach einem Titelwechsel länger.", "Time constant of the measurement. Short: follows quickly, may pump on quiet passages. Long: calm, takes longer after a track change."))
+            .changed()
+        {
+            engine.set_loudness_smooth(smooth);
+        }
+        ui.add_space(6.0);
+        hint(ui, t(
+            "Die Kurven gelten für reine Töne und junge Hörer; für Musik sind sie eine Näherung, im Bass streuen die Messungen stark. Darum gibt es Stärke und Grenze. Ob es dir besser gefällt, zeigt der Vergleich: Stufe an und aus bei gleicher Lautstärke.",
+            "The contours apply to pure tones and young listeners; for music they are an approximation, and the measurements scatter strongly in the bass. That is why there are strength and limit. Whether you like it better shows in the comparison: stage on and off at the same volume.",
+        ));
+    }
+
+    /// Loudness, Reiter Feinheiten: Schalter in Signalreihenfolge.
+    fn tab_details_loudness(&mut self, ui: &mut egui::Ui) {
+        let Ok(engine) = &self.engine else { return };
+        let l = engine.loudness();
+        hint(ui, t("Die Loudness sitzt am Ende der Kette: hinter Platte, Röhre, Lautsprecher und Lautstärke, vor dem Limiter.", "The loudness sits at the end of the chain: after vinyl, tube, speaker and volume, ahead of the limiter."));
+        ui.add_space(6.0);
+        player::theme::heading(ui, t("Ausgang", "Output"));
+        let mut on = l.on;
+        if ui.checkbox(&mut on, t("Adaptive Loudness", "Adaptive loudness")).on_hover_text(t("Tiefen- und Höhenanhebung nach dem gemessenen Pegel. Aus: unverändert.", "Bass and treble boost according to the measured level. Off: unchanged.")).changed() {
+            engine.set_loudness_on(on);
+        }
+        ui.add_space(6.0);
+        hint(ui, &tf!(
+            "Filter: Tiefen-Shelf 120 Hz ({} dB), Glocke 3,5 kHz ({} dB), Höhen-Shelf 7 kHz ({} dB).",
+            "Filters: low shelf 120 Hz ({} dB), bell 3.5 kHz ({} dB), high shelf 7 kHz ({} dB).",
+            format!("{:+.1}", l.gains.low).replace('-', "−"),
+            format!("{:+.1}", l.gains.mid).replace('-', "−"),
+            format!("{:+.1}", l.gains.high).replace('-', "−")
+        ));
     }
 
     /// Phonostrecke, Reiter Klang: Tonabnehmer und sein Abschluss (Last).
@@ -3466,7 +3616,7 @@ mod tests {
         for lang in [i18n::Lang::De, i18n::Lang::En] {
             i18n::set(lang);
             for tab in [Tab::Sound, Tab::Details, Tab::Test] {
-                for (route, preamp) in [(Route::Tube, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::TubeFeedback), (Route::Phono, PhonoPreamp::Transistor), (Route::Tube, PhonoPreamp::Ideal)] {
+                for (route, preamp) in [(Route::Loudness, PhonoPreamp::Ideal), (Route::Tube, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::TubeFeedback), (Route::Phono, PhonoPreamp::Transistor), (Route::Tube, PhonoPreamp::Ideal)] {
                     if let Ok(engine) = &app.engine {
                         engine.set_phono_preamp(preamp);
                         if preamp == PhonoPreamp::TubeFeedback {
@@ -3795,6 +3945,45 @@ mod tests {
         let Ok(engine) = &app.engine else { return };
         assert!(engine.phono_bypass());
         assert!(app.route == Route::Phono, "ungültiger Wert ändert nichts");
+    }
+
+    /// Die Loudness-Einstellungen und der Reiter bleiben über die Einstellungsdatei erhalten; ungültige Werte werden begrenzt.
+    #[test]
+    fn loudness_settings_survive_the_settings_file() {
+        let mut app = App::new(None);
+        let Ok(engine) = &app.engine else { return };
+        assert!(!engine.loudness_on(), "startet aus");
+        app.apply_settings(&Values::parse("loudness_on = true\nloudness_strength = 0.8\nloudness_cap = 15\nloudness_ref = -30\nloudness_smooth = 6\nroute = loudness\n"));
+        let Ok(engine) = &app.engine else { return };
+        let l = engine.loudness();
+        assert!(l.on && (l.strength - 0.8).abs() < 1e-6 && l.cap_db == 15.0 && l.ref_db == -30.0 && l.smooth_s == 6.0);
+        assert!(app.route == Route::Loudness);
+        app.apply_settings(&Values::parse("loudness_strength = 9\nloudness_cap = 99\nloudness_ref = 5\nloudness_smooth = 0\n"));
+        let Ok(engine) = &app.engine else { return };
+        let l = engine.loudness();
+        assert_eq!(l.strength, player::loudness::STRENGTH_MAX);
+        assert_eq!(l.cap_db, player::loudness::CAP_RANGE.1);
+        assert_eq!(l.ref_db, 0.0);
+        assert_eq!(l.smooth_s, player::loudness::SMOOTH_RANGE.0);
+    }
+
+    /// Die Streifenreihe mit der Loudness zeichnet ohne Absturz, auch eingeschaltet und mit den Tasten.
+    #[test]
+    fn the_strip_row_with_loudness_renders() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(None);
+        let Ok(engine) = &app.engine else { return };
+        engine.set_loudness_on(true);
+        for lang in [i18n::Lang::De, i18n::Lang::En] {
+            i18n::set(lang);
+            for frame in 0..3 {
+                let mut input = egui::RawInput::default();
+                input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1700.0, 700.0)));
+                input.time = Some(frame as f64 * 0.033);
+                ctx.run_ui(input, |ui| app.strip_row(ui));
+            }
+        }
+        assert!(player::strips::ROW_WIDTH > 3.0 * player::strips::WIDE + player::strips::LOUD_WIDTH);
     }
 
     /// Tonabnehmer, Last und Phono-Schalter gehören zu den Klangwerten (Presets, Einstellungsdatei) und kommen

@@ -20,7 +20,7 @@ Keyboard: **Space** = play/pause, **← →** = skip 5 seconds.
 
 From top to bottom:
 
-- **Header.** Name and version on the left, the **overall preset** (vinyl and tube together) in the middle with *Save …*, *Options* and **?** (help texts on/off). On the right the links **Technology**, **Manual** and **Website** and the DE/EN switch. In a narrow window (below 1320 points) the strip controls (transport, switches for vinyl and tube, bypass, CPU meter) move up here instead.
+- **Header.** Name and version on the left, the **overall preset** (vinyl and tube together) in the middle with *Save …*, *Options* and **?** (help texts on/off). On the right the links **Technology**, **Manual** and **Website** and the DE/EN switch. In a narrow window (below 1395 points) the strip controls (transport, switches for vinyl and tube, bypass, CPU meter) move up here instead.
 - **Source.** Columns to choose from (see [Sources](#sources)).
 - **Queue and strips.** One row made of queue, album, transport, vinyl, tube, volume and limiter.
 - **Graphs** (can be shown). They follow the chosen chain: for the tube transfer curve, frequency response and harmonics; for the vinyl frequency response, tracing distortion and channel separation. Drag the handle above to change the height.
@@ -57,9 +57,9 @@ One row per track with number, title, artist, album, year and length. The column
 
 ![Queue, album, transport, vinyl, tube, volume and limiter](../images/strips-en.png)
 
-Like the channel strips of a mixing desk they stand in one row. Each has a heading and, where there is something to switch off, a small **ON/OFF** switch.
+Like the channel strips of a mixing desk they stand in one row. Each has a heading and, where there is something to switch off, a small **ON/OFF** switch with the power symbol (green when on).
 
-**Album.** Appears to the right of the queue once the window is wide enough (from about 1570 points). It shows the cover (embedded picture, an image file in the folder such as `cover.jpg` or `folder.jpg`, or the server's cover), below it artist, album, year, track count and play time. Two cables connect the album to the transport and swing when you resize the window; they are pure decoration.
+**Album.** Appears to the right of the queue once the window is wide enough (from about 1645 points). It shows the cover (embedded picture, an image file in the folder such as `cover.jpg` or `folder.jpg`, or the server's cover), below it artist, album, year, track count and play time. Two cables connect the album to the transport and swing when you resize the window; they are pure decoration.
 
 **Transport.** At the top a needle meter for the **CPU load**. Below it the title window: artist and title (a ticker if too long), source, format and bit rate with a symbol for mono (one circle) or stereo (two), time with progress bar. Then previous, play/pause, next, **Repeat** (off, all, one track), **Shuffle** and **Bypass Simulation** (vinyl and tube off together; press again to restore the previous state).
 
@@ -67,7 +67,9 @@ Like the channel strips of a mixing desk they stand in one row. Each has a headi
 
 **Tube.** The two tubes glow with the level. Also the tube preset, the knobs **Preamp** and **Amp**, the live **distortion (THD)** with harmonics H2 to H6, and **EDIT ▸ Tube**.
 
-**Volume.** A fader from +10 dB to −∞ with stereo meter and peak mark, plus **Mute** and **Balance**. Drag or use the mouse wheel; a double-click resets to 0 dB or centre. A lamp shows clipping. The fader acts the same on vinyl, tube and bypass.
+**Volume.** A fader from +10 dB to −∞ with stereo meter and peak mark, plus **Mute** and **Balance** (a small horizontal fader at the top). Drag or use the mouse wheel; a double-click resets to 0 dB or centre. A lamp shows clipping. The fader acts the same on vinyl, tube and bypass.
+
+**Loudness.** An adaptive loudness after the volume, off by default. It measures the level that arrives after the fader and, when playback is quieter, raises bass and high treble the way the ear hears them weaker at low levels (equal-loudness contours, ISO 226). The window shows the curve from 20 Hz to 20 kHz: solid what is applied, dashed what the contours ask for without the limit; top right the boost at 100 Hz and 10 kHz. Below it the estimated level **at the ear** in phon. Knobs **Strength** (0 to 150 %) and **Limit** (largest bass boost, +6 to +18 dB). **SET REFERENCE**: set the volume where it sounds right to you and press it while music plays; that level counts as 80 phon, where the stage does nothing. The button flashes green briefly. **EDIT ▸ Loudness** opens the *Loudness* tab in the sound panel (reference, strength, limit and smoothing of the measurement, the switch in the Details tab). The switch is locked during a blind test.
 
 **Limiter.** A true-peak limiter at the end of the chain: gain reduction on the left, peak level of both channels on the right, plus **Ceiling** (−6 to 0 dBTP) and **Release** (10 to 1000 ms).
 

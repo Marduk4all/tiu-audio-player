@@ -1,6 +1,6 @@
 //! Der Lautstärke-Streifen: vertikaler Fader im Stil einer Mischpultkonsole mit Stereo-Pegelanzeige, Mute und
-//! Balance. Die Höhe richtet sich nach dem verfügbaren Platz, die Breite ist fest. Doppelklick auf Fader oder
-//! Balance setzt auf die Grundwerte zurück.
+//! Balance (waagerechter Fader). Die Höhe richtet sich nach dem verfügbaren Platz, die Breite ist fest. Doppelklick
+//! auf Fader oder Balance setzt auf die Grundwerte zurück.
 
 use egui::{pos2, vec2, Color32, CursorIcon, Mesh, Rect, Sense, Shape, Stroke, StrokeKind, Ui};
 
@@ -9,7 +9,7 @@ use crate::i18n::t;
 use crate::theme::{on_fill, pal};
 
 /// Breite des Streifens in Punkten.
-pub const WIDTH: f32 = 104.0;
+pub const WIDTH: f32 = 78.0;
 /// Höhe, unter der Skalenzahlen und Beschriftungen wegfallen.
 const COMPACT: f32 = 230.0;
 
@@ -159,50 +159,45 @@ pub fn show(ui: &mut Ui, state: &mut State, meter: &Meter) -> bool {
     let compact = height < COMPACT;
     let before = *state;
     let id = ui.id().with("fader_strip");
-    // Oben steht die Überschrift; alles andere rückt um `dy` nach unten
-    let dy = 16.0;
-    let at = |x: f32, y: f32| pos2(rect.left() + x, rect.top() + y + dy);
+    let at = |x: f32, y: f32| pos2(rect.left() + x, rect.top() + y);
 
-    painter.rect(rect.shrink(0.5), 6.0, pal().panel, Stroke::new(1.0, pal().edge), StrokeKind::Inside);
-    painter.rect_filled(Rect::from_min_size(rect.min + vec2(6.0, 6.0), vec2(WIDTH - 12.0, 3.0)), 1.5, pal().purple);
-    crate::strips::bold_text(&painter, rect.min + vec2(10.0, 22.0), egui::Align2::LEFT_CENTER, t("LAUTSTÄRKE", "VOLUME"), 12.0, pal().purple_dark);
-
-    // Balance: Drehregler oben. Ziehen (waagerecht oder senkrecht) dreht, Doppelklick stellt die Mitte ein.
-    let knob = at(52.0, if compact { 30.0 } else { 40.0 });
-    let radius = if compact { 12.0 } else { 15.0 };
-    for i in 0..=10 {
-        let a = (-135.0 + i as f32 * 27.0).to_radians();
-        let (r1, r2) = (radius + 5.0, radius + if i % 5 == 0 { 10.0 } else { 8.0 });
-        let dir = vec2(a.sin(), -a.cos());
-        painter.line_segment([knob + dir * r1, knob + dir * r2], Stroke::new(1.2, if i == 5 { pal().purple_dark } else { pal().tick }));
+    // Rahmen, Titel und Trennlinie wie bei den anderen Streifen; der Titel wird nur so weit verkleinert, wie der schmale Streifen verlangt
+    crate::strips::frame(&painter, rect, true);
+    let label = t("LAUTSTÄRKE", "VOLUME");
+    let mut size = 12.0;
+    while size > 8.0 && painter.layout_no_wrap(label.to_string(), egui::FontId::proportional(size), Color32::BLACK).size().x > WIDTH - 18.0 {
+        size -= 0.5;
     }
-    let knob_hit = Rect::from_center_size(knob, vec2(radius * 2.0 + 20.0, radius * 2.0 + 20.0));
-    let response = ui.interact(knob_hit, id.with("balance"), Sense::click_and_drag()).on_hover_text(t("Balance. Ziehen zum Drehen, Doppelklick: Mitte", "Balance. Drag to turn, double-click: centre"));
+    crate::strips::bold_text(&painter, rect.min + vec2(10.0, 22.0), egui::Align2::LEFT_CENTER, label, size, pal().purple_dark);
+    crate::strips::rib(&painter, rect, 36.0);
+
+    // Balance: waagerechter Fader, braucht nur wenig Höhe. Ziehen setzt die Stellung, Doppelklick die Mitte.
+    let track = Rect::from_min_max(at(18.0, 50.0), at(WIDTH - 18.0, 56.0));
+    let font = egui::FontId::proportional(10.5);
+    painter.text(at(8.0, 53.0), egui::Align2::LEFT_CENTER, "L", font.clone(), pal().text);
+    painter.text(at(WIDTH - 8.0, 53.0), egui::Align2::RIGHT_CENTER, "R", font, pal().text);
+    painter.rect(track, 3.0, pal().slot, Stroke::new(1.0, pal().slot_edge), StrokeKind::Inside);
+    painter.line_segment([pos2(track.center().x, track.bottom() + 2.0), pos2(track.center().x, track.bottom() + 6.0)], Stroke::new(1.2, pal().purple_dark));
+    let hit = track.expand2(vec2(10.0, 9.0));
+    let response = ui.interact(hit, id.with("balance"), Sense::click_and_drag()).on_hover_text(t("Balance. Ziehen, Doppelklick: Mitte", "Balance. Drag, double-click: centre"));
     if response.hovered() || response.dragged() {
-        ui.ctx().set_cursor_icon(CursorIcon::Grab);
+        ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
     }
     if response.double_clicked() {
         state.balance = 0.0;
     } else if response.dragged() {
-        let d = response.drag_delta();
-        state.balance = (state.balance + (d.x - d.y) / 70.0).clamp(-1.0, 1.0);
-        if state.balance.abs() < 0.02 {
-            state.balance = 0.0;
+        if let Some(p) = response.interact_pointer_pos() {
+            let b = ((p.x - track.left()) / track.width() * 2.0 - 1.0).clamp(-1.0, 1.0);
+            state.balance = if b.abs() < 0.06 { 0.0 } else { b };
         }
     }
-    painter.circle(knob, radius, pal().key, Stroke::new(1.0, pal().knob_edge));
-    let a = (state.balance * 135.0).to_radians();
-    painter.line_segment([knob, knob + vec2(a.sin(), -a.cos()) * (radius - 2.0)], Stroke::new(2.5, pal().purple_dark));
-    if !compact {
-        let font = egui::FontId::proportional(11.0);
-        painter.text(at(12.0, 66.0), egui::Align2::LEFT_CENTER, "L", font.clone(), pal().text);
-        painter.text(at(92.0, 66.0), egui::Align2::RIGHT_CENTER, "R", font.clone(), pal().text);
-        painter.text(at(52.0, 68.0), egui::Align2::CENTER_CENTER, "BAL", font, pal().text_soft);
-    }
+    let bx = track.left() + (state.balance + 1.0) / 2.0 * track.width();
+    let handle = Rect::from_center_size(pos2(bx, track.center().y), vec2(9.0, 16.0));
+    painter.rect(handle, 3.0, pal().cap, Stroke::new(1.0, pal().knob_edge), StrokeKind::Inside);
+    painter.line_segment([pos2(bx, handle.top() + 2.0), pos2(bx, handle.bottom() - 2.0)], Stroke::new(1.5, pal().purple_dark));
 
     // Mute
-    let mute_y = if compact { 56.0 } else { 78.0 };
-    let mute = Rect::from_min_size(at(22.0, mute_y + 3.0), vec2(60.0, 20.0));
+    let mute = Rect::from_min_size(at(9.0, 66.0), vec2(WIDTH - 18.0, 20.0));
     let response = ui.interact(mute, id.with("mute"), Sense::click()).on_hover_text(t("Stumm schalten (der Fader bleibt stehen)", "Mute (the fader stays where it is)"));
     if response.clicked() {
         state.muted = !state.muted;
@@ -212,14 +207,14 @@ pub fn show(ui: &mut Ui, state: &mut State, meter: &Meter) -> bool {
     painter.circle_filled(mute.left_center() + vec2(10.0, 0.0), 3.3, if on { on_fill() } else { pal().rib });
     painter.text(mute.center() + vec2(5.0, 0.0), egui::Align2::CENTER_CENTER, "MUTE", egui::FontId::proportional(10.5), if on { on_fill() } else { pal().text });
 
-    // Anzeige unten
-    let display = Rect::from_min_size(at(16.0, height - 32.0 - dy), vec2(72.0, 24.0));
+    // Anzeige unten, in der Höhe der unteren Tasten der anderen Streifen
+    let display = Rect::from_min_size(at(6.0, height - 32.0), vec2(WIDTH - 12.0, 24.0));
     painter.rect(display, 3.0, pal().display, Stroke::new(1.0, pal().edge), StrokeKind::Inside);
     let shown = db_text(state.db);
-    painter.text(display.center(), egui::Align2::CENTER_CENTER, shown, egui::FontId::monospace(13.0), if on || state.db <= VOLUME_MIN_DB { Color32::from_rgb(0x87, 0x87, 0x87) } else { pal().teal_dark });
+    painter.text(display.center(), egui::Align2::CENTER_CENTER, shown, egui::FontId::monospace(12.0), if on || state.db <= VOLUME_MIN_DB { Color32::from_rgb(0x87, 0x87, 0x87) } else { pal().teal_dark });
 
     // Fahrstrecke
-    let top = rect.top() + mute_y + 40.0 + dy;
+    let top = rect.top() + 112.0;
     let bottom = rect.bottom() - 46.0;
     let travel = (bottom - top).max(20.0);
     let y_of = |f: f32| top + f * travel;
@@ -255,23 +250,23 @@ pub fn show(ui: &mut Ui, state: &mut State, meter: &Meter) -> bool {
 
     // Skala
     if !compact {
-        let font = egui::FontId::proportional(11.0);
+        let font = egui::FontId::proportional(10.0);
         for (label, db) in MARKS {
             let y = y_of(fraction_of_db(db));
-            painter.line_segment([pos2(rect.left() + 31.0, y), pos2(rect.left() + 36.0, y)], Stroke::new(1.0, pal().tick));
+            painter.line_segment([pos2(rect.left() + 29.0, y), pos2(rect.left() + 33.0, y)], Stroke::new(1.0, pal().tick));
             let zero = label == "0";
-            painter.text(pos2(rect.left() + 39.0, y), egui::Align2::LEFT_CENTER, label, font.clone(), if zero { pal().purple_deep } else { pal().text_soft });
+            painter.text(pos2(rect.left() + 35.0, y), egui::Align2::LEFT_CENTER, label, font.clone(), if zero { pal().purple_deep } else { pal().text_soft });
         }
     } else {
         let y = y_of(fraction_of_db(0.0));
-        painter.line_segment([pos2(rect.left() + 31.0, y), pos2(rect.left() + 38.0, y)], Stroke::new(1.5, pal().purple_deep));
+        painter.line_segment([pos2(rect.left() + 29.0, y), pos2(rect.left() + 36.0, y)], Stroke::new(1.5, pal().purple_deep));
     }
 
     // Fader: Schlitz und Kappe
-    let slot = Rect::from_min_max(pos2(rect.left() + 75.0, top - 2.0), pos2(rect.left() + 81.0, top + travel + 2.0));
+    let slot = Rect::from_min_max(pos2(rect.left() + 61.0, top - 2.0), pos2(rect.left() + 67.0, top + travel + 2.0));
     painter.rect(slot, 3.0, pal().slot, Stroke::new(1.0, pal().slot_edge), StrokeKind::Inside);
     let cap_y = y_of(fraction_of_db(state.db));
-    let hit = Rect::from_min_max(pos2(rect.left() + 56.0, top - 24.0), pos2(rect.left() + 100.0, top + travel + 24.0));
+    let hit = Rect::from_min_max(pos2(rect.left() + 48.0, top - 24.0), pos2(rect.right() - 2.0, top + travel + 24.0));
     let response = ui.interact(hit, id.with("fader"), Sense::click_and_drag()).on_hover_text(t("Lautstärke. Ziehen oder Mausrad, Doppelklick: 0 dB", "Volume. Drag or scroll, double-click: 0 dB"));
     if response.hovered() || response.dragged() {
         ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
@@ -289,14 +284,14 @@ pub fn show(ui: &mut Ui, state: &mut State, meter: &Meter) -> bool {
         }
     }
     let cap_y = y_of(fraction_of_db(state.db));
-    let cap = Rect::from_center_size(pos2(rect.left() + 78.0, cap_y), vec2(32.0, 44.0));
+    let cap = Rect::from_center_size(pos2(rect.left() + 64.0, cap_y), vec2(24.0, 44.0));
     painter.rect(cap, 3.0, pal().cap, Stroke::new(1.0, pal().knob_edge), StrokeKind::Inside);
     for i in 0..4 {
         for y in [cap.top() + 4.0 + i as f32 * 4.0, cap.bottom() - 15.0 + i as f32 * 4.0] {
             painter.line_segment([pos2(cap.left() + 3.0, y), pos2(cap.right() - 3.0, y)], Stroke::new(1.5, pal().rib));
         }
     }
-    painter.rect_filled(Rect::from_center_size(cap.center(), vec2(32.0, 8.0)), 0.0, pal().purple);
+    painter.rect_filled(Rect::from_center_size(cap.center(), vec2(24.0, 8.0)), 0.0, pal().purple);
     painter.line_segment([pos2(cap.left(), cap.center().y), pos2(cap.right(), cap.center().y)], Stroke::new(1.5, pal().cap_line));
 
     *state != before

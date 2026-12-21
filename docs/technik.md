@@ -309,6 +309,13 @@ Hinter beiden Strecken sitzt als letzte Stufe ein True-Peak-Limiter, damit nicht
 
 Davor liegt eine feste **Ausgangsreserve** (Grundeinstellung −5 dB, einstellbar von −12 bis 0 dB). Sie wirkt gleich auf Platte, Röhre und Bypass, sodass ein A/B-Vergleich bei gleicher Lautstärke bleibt und der Limiter im Normalfall nicht eingreifen muss. Greift er um mindestens 0,1 dB ein, leuchtet im Streifen die Lampe rot. Ausschalten lässt er sich in den Optionen, etwa um das ungebremste Signal zu messen.
 
+## 3.2  Adaptive Loudness
+
+**Hintergrund.** Bei leiser Wiedergabe hört das Ohr Bass und hohe Höhen schwächer als die Mitten (Fletcher und Munson 1933; heute ISO 226:2023, die gegenüber 2003 nur um höchstens 0,6 dB abweicht). Ein klassischer Loudness-Regler hebt beides fest oder nach Reglerstellung an; Yamaha beschreibt bei der A-S-Serie einen stufenlosen analogen Regler, der vor allem die Mitten absenkt. Die Kurven gelten für reine Töne und junge Hörer; im Bass streuen die Messungen stark. Eine Studie, die zeigt, dass Musik mit solcher Kompensation besser gefällt, haben wir nicht gefunden. Die Arbeit von Fierro, Rämö und Välimäki (SMC 2019) behandelt adaptive Loudness mit Pegelkalibrierung; gelesen wurde nur das Abstract.
+**Modell.** Hinter dem Fader (`player/src/loudness.rs`) misst die Stufe den Effektivwert beider Kanäle (Hochpass 80 Hz, Zeitkonstante 1 bis 15 s, Standard 4 s, Stille unter −70 dBFS hält die Messung an). Absolute Schalldruckpegel kennt der Player nicht: Der Nutzer legt mit „Referenz setzen“ den gemessenen Pegel fest, der als 80 phon gilt; jedes dB darunter zählt als ein phon weniger, lauter bleibt neutral. Die Anhebung bei der Frequenz `f` ist `D(f, Pegel) − D(f, 80 phon)` mit `D = Lp(f, phon) − phon` aus der Formel der Norm (Test: gleiche Werte wie die 40-phon-Kurve bei 20 Hz, 100 Hz, 500 Hz und 2,5 kHz auf 0,1 dB). Umgesetzt wird sie mit drei Biquads (Tiefen-Shelf 120 Hz, Glocke 3,5 kHz, Höhen-Shelf 7 kHz), deren Verstärkungen per Kleinste-Quadrate-Anpassung zur Zielkurve passen (Fehler unter 2,5 dB effektiv bis 20 dB unter der Referenz). **Stärke** skaliert, **Grenze** deckelt (Bass: Grenze, Höhen: 45 % davon, Glocke ±3 dB). Die Verstärkungen folgen dem Ziel in etwa 100 ms.
+**Warum hinter dem Fader.** Nur dort kennt man den Pegel, der ankommt, und die Anhebung entsteht nur bei leisem Pegel, wo genug Reserve ist; der Limiter dahinter fängt den Rest ab.
+**Offen.** Der gemessene Pegel hängt am Titel (laute und leise Aufnahmen) und braucht nach einem Titelwechsel einige Sekunden. Ob die Kompensation für Musik besser klingt, ist nicht belegt; der Maßstab ist das Hören, zum Beispiel Stufe an und aus bei gleicher Lautstärke.
+
 ---
 
 # Architektur und Tests

@@ -8,6 +8,7 @@
 //! Der Puffer ist absichtlich klein (ca. 200 ms), damit später Regler des
 //! Röhrenmodells schnell hörbar wirken.
 
+use crate::loudness::{self, Loudness};
 use crate::truepeak::{TruePeakLimiter, WARN_REDUCTION_DB};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -118,6 +119,19 @@ struct Shared {
     /// Grenze (dBTP) und Freigabezeit (ms) des Limiters, als f32-Bits.
     limiter_ceiling: AtomicU32,
     limiter_release: AtomicU32,
+    /// Adaptive Loudness (hinter dem Fader, vor dem Limiter): ein, Stärke, Grenze (dB), Referenzpegel (dBFS),
+    /// Glättung (s), Messung anhalten, nur den Unterschied hören; `loud_cal` fordert „Referenz setzen“ an.
+    loud_on: AtomicBool,
+    loud_strength: AtomicU32,
+    loud_cap: AtomicU32,
+    loud_ref: AtomicU32,
+    loud_smooth: AtomicU32,
+    loud_hold: AtomicBool,
+    loud_delta: AtomicBool,
+    loud_cal: AtomicBool,
+    /// Vom Audio-Thread gemeldet: gemessener Pegel (dBFS, −200 = noch nichts) und die drei Verstärkungen.
+    loud_level: AtomicU32,
+    loud_gains: [AtomicU32; 3],
     /// Zeitstempel (ms) des letzten hörbaren Eingriffs des Limiters, 0 = noch nie.
     limit_stamp: AtomicU32,
     /// Größte Absenkung des Limiters in dB seit dem letzten Abholen (f32-Bits, nicht negativ).
@@ -152,6 +166,8 @@ struct Dsp {
     scratch_new: Vec<f32>,
     /// Letzte Stufe: True-Peak-Limiter vor der Soundkarte.
     limiter: TruePeakLimiter,
+    /// Adaptive Loudness vor dem Limiter.
+    loud: Loudness,
     /// Zuletzt angewendeter Ausgangsgain (linear), wird weich auf den Sollwert geführt.
     trim_gain: f32,
     /// Aktuelle Verstärkung links und rechts durch Fader, Mute und Balance (wird je Block sanft nachgeführt).
@@ -348,6 +364,7 @@ impl Dsp {
             scratch: Vec::new(),
             scratch_new: Vec::new(),
             limiter: TruePeakLimiter::new(sample_rate),
+            loud: Loudness::new(sample_rate),
             trim_gain: 10f32.powf(f32::from_bits(shared_trim_bits) / 20.0),
             fader_gain,
             fade_pos: 0,
@@ -429,6 +446,16 @@ impl Dsp {
             out_limiter: AtomicBool::new(true),
             limiter_ceiling: AtomicU32::new((crate::truepeak::CEILING_DBTP as f32).to_bits()),
             limiter_release: AtomicU32::new(crate::truepeak::RELEASE_MS_DEFAULT.to_bits()),
+            loud_on: AtomicBool::new(false),
+            loud_strength: AtomicU32::new(crate::loudness::DEFAULT_STRENGTH.to_bits()),
+            loud_cap: AtomicU32::new(crate::loudness::DEFAULT_CAP_DB.to_bits()),
+            loud_ref: AtomicU32::new(crate::loudness::DEFAULT_REF_DB.to_bits()),
+            loud_smooth: AtomicU32::new(crate::loudness::DEFAULT_SMOOTH_S.to_bits()),
+            loud_hold: AtomicBool::new(false),
+            loud_delta: AtomicBool::new(false),
+            loud_cal: AtomicBool::new(false),
+            loud_level: AtomicU32::new(NO_LEVEL.to_bits()),
+            loud_gains: [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)],
             limit_stamp: AtomicU32::new(0),
             limit_db: AtomicU32::new(0),
             peak_pos: AtomicU32::new(0),
@@ -455,6 +482,7 @@ impl Dsp {
     fn reset(&mut self) {
         self.phono.reset();
         self.limiter.reset();
+        self.loud.reset();
         self.model.reset();
         if let Some(m) = self.incoming.as_mut() {
             m.reset();
@@ -691,6 +719,27 @@ impl Dsp {
             }
             self.fader_gain[ch] = goal[ch];
         }
+        // Adaptive Loudness: hinter dem Fader, denn dort kennt man den Pegel, der ankommt; vor dem Limiter
+        let mut loud_cfg = loudness::Settings {
+            on: self.shared.loud_on.load(Ordering::Relaxed),
+            strength: f32::from_bits(self.shared.loud_strength.load(Ordering::Relaxed)),
+            cap_db: f32::from_bits(self.shared.loud_cap.load(Ordering::Relaxed)),
+            ref_db: f32::from_bits(self.shared.loud_ref.load(Ordering::Relaxed)),
+            smooth_s: f32::from_bits(self.shared.loud_smooth.load(Ordering::Relaxed)),
+            hold: self.shared.loud_hold.load(Ordering::Relaxed),
+            delta: self.shared.loud_delta.load(Ordering::Relaxed),
+        };
+        if self.shared.loud_cal.swap(false, Ordering::Relaxed) {
+            if let Some(level) = self.loud.level_db() {
+                loud_cfg.ref_db = level;
+                self.shared.loud_ref.store(level.to_bits(), Ordering::Relaxed);
+            }
+        }
+        let report = self.loud.process(&mut self.scratch, &loud_cfg);
+        self.shared.loud_level.store(report.level_db.unwrap_or(NO_LEVEL).to_bits(), Ordering::Relaxed);
+        for (slot, g) in self.shared.loud_gains.iter().zip([report.gains.low, report.gains.mid, report.gains.high]) {
+            slot.store(g.to_bits(), Ordering::Relaxed);
+        }
         // Letzte Stufe: True-Peak-Limiter. Er läuft auch bei ausgeschalteten Strecken (Schutz vor Übersteuern).
         let limit_on = self.shared.out_limiter.load(Ordering::Relaxed);
         self.limiter.set_params(f32::from_bits(self.shared.limiter_ceiling.load(Ordering::Relaxed)) as f64, f32::from_bits(self.shared.limiter_release.load(Ordering::Relaxed)) as f64);
@@ -719,6 +768,25 @@ impl Dsp {
         self.staged = staged;
         &self.scratch
     }
+}
+
+/// Meldewert „noch kein Pegel gemessen“.
+const NO_LEVEL: f32 = -200.0;
+
+/// Stand der Loudness für die Oberfläche.
+#[derive(Clone, Copy, Debug)]
+pub struct LoudnessView {
+    pub on: bool,
+    pub strength: f32,
+    pub cap_db: f32,
+    pub ref_db: f32,
+    pub smooth_s: f32,
+    pub hold: bool,
+    pub delta: bool,
+    /// Gemessener Pegel (dBFS, Effektivwert hinter dem Fader), `None` solange nichts gespielt wurde.
+    pub level_db: Option<f32>,
+    pub gains: loudness::Gains,
+    pub rate: f32,
 }
 
 /// Unterhalb dieses Werts gilt der Fader als ganz unten (−∞ dB, stumm).
@@ -823,6 +891,16 @@ impl Engine {
             out_limiter: AtomicBool::new(true),
             limiter_ceiling: AtomicU32::new((crate::truepeak::CEILING_DBTP as f32).to_bits()),
             limiter_release: AtomicU32::new(crate::truepeak::RELEASE_MS_DEFAULT.to_bits()),
+            loud_on: AtomicBool::new(false),
+            loud_strength: AtomicU32::new(crate::loudness::DEFAULT_STRENGTH.to_bits()),
+            loud_cap: AtomicU32::new(crate::loudness::DEFAULT_CAP_DB.to_bits()),
+            loud_ref: AtomicU32::new(crate::loudness::DEFAULT_REF_DB.to_bits()),
+            loud_smooth: AtomicU32::new(crate::loudness::DEFAULT_SMOOTH_S.to_bits()),
+            loud_hold: AtomicBool::new(false),
+            loud_delta: AtomicBool::new(false),
+            loud_cal: AtomicBool::new(false),
+            loud_level: AtomicU32::new(NO_LEVEL.to_bits()),
+            loud_gains: [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)],
             limit_stamp: AtomicU32::new(0),
             limit_db: AtomicU32::new(0),
             peak_pos: AtomicU32::new(0),
@@ -982,6 +1060,66 @@ impl Engine {
 
     pub fn limiter_release(&self) -> f32 {
         f32::from_bits(self.shared.limiter_release.load(Ordering::Relaxed))
+    }
+
+    /// Adaptive Loudness ein- oder ausschalten.
+    pub fn set_loudness_on(&self, on: bool) {
+        self.shared.loud_on.store(on, Ordering::Relaxed);
+    }
+
+    pub fn loudness_on(&self) -> bool {
+        self.shared.loud_on.load(Ordering::Relaxed)
+    }
+
+    /// Stärke 0 bis 1,5 (1 = die Kurven gleicher Lautstärke ganz).
+    pub fn set_loudness_strength(&self, x: f32) {
+        self.shared.loud_strength.store(x.clamp(0.0, loudness::STRENGTH_MAX).to_bits(), Ordering::Relaxed);
+    }
+
+    /// Größte Anhebung des Basses in dB (6 bis 18).
+    pub fn set_loudness_cap(&self, db: f32) {
+        self.shared.loud_cap.store(db.clamp(loudness::CAP_RANGE.0, loudness::CAP_RANGE.1).to_bits(), Ordering::Relaxed);
+    }
+
+    /// Zeitkonstante der Pegelmessung in Sekunden.
+    pub fn set_loudness_smooth(&self, s: f32) {
+        self.shared.loud_smooth.store(s.clamp(loudness::SMOOTH_RANGE.0, loudness::SMOOTH_RANGE.1).to_bits(), Ordering::Relaxed);
+    }
+
+    /// Referenzpegel (gemessener Pegel in dBFS, bei dem die Stufe nichts tut) setzen, z. B. aus den Einstellungen.
+    pub fn set_loudness_ref(&self, db: f32) {
+        self.shared.loud_ref.store(db.clamp(-80.0, 0.0).to_bits(), Ordering::Relaxed);
+    }
+
+    /// „Referenz setzen“: der Audio-Thread übernimmt den aktuell gemessenen Pegel als Referenz.
+    pub fn request_loudness_reference(&self) {
+        self.shared.loud_cal.store(true, Ordering::Relaxed);
+    }
+
+    pub fn set_loudness_hold(&self, on: bool) {
+        self.shared.loud_hold.store(on, Ordering::Relaxed);
+    }
+
+    pub fn set_loudness_delta(&self, on: bool) {
+        self.shared.loud_delta.store(on, Ordering::Relaxed);
+    }
+
+    /// Einstellungen und Messwerte der Loudness für die Oberfläche.
+    pub fn loudness(&self) -> LoudnessView {
+        let f = |a: &AtomicU32| f32::from_bits(a.load(Ordering::Relaxed));
+        let level = f(&self.shared.loud_level);
+        LoudnessView {
+            on: self.shared.loud_on.load(Ordering::Relaxed),
+            strength: f(&self.shared.loud_strength),
+            cap_db: f(&self.shared.loud_cap),
+            ref_db: f(&self.shared.loud_ref),
+            smooth_s: f(&self.shared.loud_smooth),
+            hold: self.shared.loud_hold.load(Ordering::Relaxed),
+            delta: self.shared.loud_delta.load(Ordering::Relaxed),
+            level_db: (level > NO_LEVEL + 1.0).then_some(level),
+            gains: loudness::Gains { low: f(&self.shared.loud_gains[0]), mid: f(&self.shared.loud_gains[1]), high: f(&self.shared.loud_gains[2]) },
+            rate: self.out_rate as f32,
+        }
     }
 
     pub fn out_limiter(&self) -> bool {
@@ -2192,6 +2330,53 @@ mod tests {
         };
         let ratio = peak_with(-6.0) / peak_with(0.0);
         assert!((ratio - 0.501).abs() < 0.005, "Verhältnis {ratio}");
+    }
+
+    /// Die adaptive Loudness hebt den Bass nur bei leisem Pegel an, lässt 1 kHz stehen und übernimmt auf Wunsch
+    /// den gemessenen Pegel als Referenz.
+    #[test]
+    fn the_adaptive_loudness_lifts_the_bass_only_when_it_is_quiet() {
+        let tone = |f: f32, amp: f32| -> Vec<f32> { (0..48000 * 4).flat_map(|i| { let x = (i as f32 * 2.0 * std::f32::consts::PI * f / 48000.0).sin() * amp; [x, x] }).collect() };
+        let gain = |f: f32, amp: f32, on: bool| {
+            let (mut dsp, _tx) = Dsp::with(48000, true, 0.0);
+            dsp.shared.loud_on.store(on, Ordering::Relaxed);
+            let mut out = Vec::new();
+            for block in tone(f, amp).chunks(960) {
+                out.extend_from_slice(dsp.process_chunk(block));
+            }
+            let peak = out[out.len() - 9600..].iter().fold(0f32, |a, v| a.max(v.abs()));
+            let level = f32::from_bits(dsp.shared.loud_level.load(Ordering::Relaxed));
+            (20.0 * (peak / amp).log10(), level)
+        };
+        let (off_bass, _) = gain(100.0, 0.004, false);
+        let (on_bass, level) = gain(100.0, 0.004, true);
+        let (off_mid, _) = gain(1000.0, 0.004, false);
+        let (on_mid, _) = gain(1000.0, 0.004, true);
+        assert!(level < -50.0 && level > -90.0, "gemessen {level}");
+        assert!(on_bass - off_bass > 3.0, "Bass nur {} dB mehr", on_bass - off_bass);
+        assert!((on_mid - off_mid).abs() < 1.0, "1 kHz ändert sich um {} dB", on_mid - off_mid);
+        // Laut: nichts
+        let (off_loud, _) = gain(100.0, 0.5, false);
+        let (on_loud, _) = gain(100.0, 0.5, true);
+        assert!((on_loud - off_loud).abs() < 0.3, "{}", on_loud - off_loud);
+        // Referenz setzen: der gemessene Pegel wird übernommen, danach wirkt es dort nicht mehr
+        let (mut dsp, _tx) = Dsp::with(48000, true, 0.0);
+        dsp.shared.loud_on.store(true, Ordering::Relaxed);
+        let t = tone(100.0, 0.004);
+        for block in t.chunks(960).take(100) {
+            dsp.process_chunk(block);
+        }
+        dsp.shared.loud_cal.store(true, Ordering::Relaxed);
+        dsp.process_chunk(&t[..1920]);
+        let measured = f32::from_bits(dsp.shared.loud_level.load(Ordering::Relaxed));
+        let reference = f32::from_bits(dsp.shared.loud_ref.load(Ordering::Relaxed));
+        assert!((measured - reference).abs() < 0.5, "Messung {measured}, Referenz {reference}");
+        assert!(!dsp.shared.loud_cal.load(Ordering::Relaxed));
+        for block in t.chunks(960).take(60) {
+            dsp.process_chunk(block);
+        }
+        let g = f32::from_bits(dsp.shared.loud_gains[0].load(Ordering::Relaxed));
+        assert!(g < 0.5, "bei der Referenz kaum Anhebung, ist {g}");
     }
 
     /// Mit der Phonostrecke an und einem Tonabnehmer mit Resonanz klingt es anders; im Bypass nicht.

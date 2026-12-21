@@ -1,5 +1,5 @@
 //! Die Streifen neben der Warteschlange, im Stil des Lautstärke-Streifens (`fader.rs`):
-//! Transport, Vinyl, Röhre und der True-Peak-Limiter hinter der Lautstärke. Alles ist gemalt; die Streifen
+//! Transport, Vinyl, Röhre, die Loudness hinter der Lautstärke und der True-Peak-Limiter. Alles ist gemalt; die Streifen
 //! halten keinen Zustand außer der Glättung der Anzeigen. Sie bekommen die Werte und melden Eingaben zurück.
 
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui};
@@ -11,13 +11,15 @@ use crate::theme::{on_fill, pal};
 
 /// Breite von Transport, Vinyl und Röhre.
 pub const WIDE: f32 = 176.0;
-/// Breite des Limiters (wie der Lautstärke-Streifen).
-pub const NARROW: f32 = crate::fader::WIDTH;
+/// Breite des Loudness-Streifens: drei Viertel der breiten Streifen.
+pub const LOUD_WIDTH: f32 = WIDE * 0.75;
+/// Breite des Limiters.
+pub const NARROW: f32 = 78.0;
 /// Abstand zwischen den Streifen.
-pub const GAP: f32 = 6.0;
+pub const GAP: f32 = 3.0;
 
-/// Gesamtbreite der Reihe: drei breite, zwei schmale Streifen und die Abstände.
-pub const ROW_WIDTH: f32 = 3.0 * WIDE + 2.0 * NARROW + 4.0 * GAP;
+/// Gesamtbreite der Reihe: drei breite (Transport, Vinyl, Röhre), Loudness, zwei schmale Streifen (Lautstärke, Limiter) und die Abstände.
+pub const ROW_WIDTH: f32 = 3.0 * WIDE + LOUD_WIDTH + crate::fader::WIDTH + NARROW + 5.0 * GAP;
 
 /// Breite des Album-Streifens: das Cover ist quadratisch und nimmt rund zwei Drittel der Höhe ein.
 pub const ALBUM_WIDTH: f32 = 240.0;
@@ -49,9 +51,29 @@ pub(crate) fn title(painter: &egui::Painter, rect: Rect, text: &str) {
 }
 
 /// Größe und Lage des Ein/Aus-Schalters oben rechts; bei allen Streifen gleich.
-const POWER: egui::Vec2 = vec2(40.0, 18.0);
+const POWER: egui::Vec2 = vec2(26.0, 20.0);
 fn power_rect(rect: Rect) -> Rect {
     Rect::from_min_size(pos2(rect.right() - POWER.x - 6.0, rect.top() + 13.0), POWER)
+}
+
+/// Ein/Aus-Schalter mit dem Ein/Aus-Symbol (Kreisbogen mit Strich), grün, wenn an. Ohne Text.
+fn power_key(ui: &mut Ui, painter: &egui::Painter, rect: Rect, id: egui::Id, on: bool, enabled: bool, tip: &str) -> bool {
+    let response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() }).on_hover_text(tip);
+    let hot = enabled && response.hovered();
+    let green = pal().green;
+    let (fill, stroke, ink) = if on { (green.gamma_multiply(0.18), green, green) } else { (if hot { pal().hot } else { pal().key }, if hot { pal().purple_dark } else { pal().knob_edge }, pal().text_soft) };
+    painter.rect(rect, 4.0, fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
+    let ink = if enabled { ink } else { pal().tick };
+    let c = rect.center() + vec2(0.0, 0.5);
+    let r = 5.0;
+    // Bogen von oben rechts (35°) im Uhrzeigersinn über unten bis oben links (325°); oben bleibt die Lücke für den Strich
+    let pts: Vec<Pos2> = (0..=20).map(|i| {
+        let a = (35.0 + 290.0 * i as f32 / 20.0).to_radians();
+        c + vec2(a.sin(), -a.cos()) * r
+    }).collect();
+    painter.add(egui::Shape::line(pts, Stroke::new(1.6, ink)));
+    painter.line_segment([c + vec2(0.0, -r - 1.0), c + vec2(0.0, -1.0)], Stroke::new(1.6, ink));
+    enabled && response.clicked()
 }
 
 pub(crate) fn rib(painter: &egui::Painter, rect: Rect, y: f32) {
@@ -117,11 +139,15 @@ fn knob(ui: &mut Ui, painter: &egui::Painter, center: Pos2, id: egui::Id, label:
     let a = ((shown - 0.5) * 270.0).to_radians();
     painter.line_segment([center, center + vec2(a.sin(), -a.cos()) * (radius - 2.0)], Stroke::new(2.5, if enabled { pal().purple_dark } else { pal().tick }));
     if compact {
-        // Beschriftung und Wert in einer Zeile (schmaler Streifen)
-        let label_w = painter.text(center + vec2(0.0, radius + 15.0), Align2::RIGHT_CENTER, "", FontId::proportional(10.0), pal().text_soft).width();
-        let _ = label_w;
-        painter.text(center + vec2(-2.0, radius + 15.0), Align2::RIGHT_CENTER, label, FontId::proportional(10.0), pal().text_soft);
-        painter.text(center + vec2(2.0, radius + 15.0), Align2::LEFT_CENTER, value_text, FontId::monospace(10.0), if enabled { pal().teal_dark } else { pal().tick });
+        // Beschriftung und Wert in einer Zeile (schmaler Streifen), als Ganzes unter dem Regler zentriert
+        let lf = FontId::proportional(10.0);
+        let vf = FontId::monospace(10.0);
+        let lw = painter.layout_no_wrap(label.to_string(), lf.clone(), pal().text_soft).size().x;
+        let vw = painter.layout_no_wrap(value_text.to_string(), vf.clone(), pal().text_soft).size().x;
+        let left = center.x - (lw + 4.0 + vw) / 2.0;
+        let y = center.y + radius + 15.0;
+        painter.text(pos2(left, y), Align2::LEFT_CENTER, label, lf, pal().text_soft);
+        painter.text(pos2(left + lw + 4.0, y), Align2::LEFT_CENTER, value_text, vf, if enabled { pal().teal_dark } else { pal().tick });
     } else {
         painter.text(center + vec2(0.0, radius + 14.0), Align2::CENTER_CENTER, label, FontId::proportional(10.0), pal().text_soft);
         painter.text(center + vec2(0.0, radius + 26.0), Align2::CENTER_CENTER, value_text, FontId::monospace(10.5), if enabled { pal().teal_dark } else { pal().tick });
@@ -444,16 +470,13 @@ pub fn stage(ui: &mut Ui, height: f32, v: &StageView) -> StageOut {
     let mut out = StageOut::default();
     frame(&painter, rect, v.on);
     title(&painter, rect, if vinyl { "VINYL" } else { t("RÖHRE", "TUBE") });
-    let green = (pal().green, pal().green);
-    if key(
+    if power_key(
         ui,
         &painter,
         power_rect(rect),
         key_id.with("power"),
-        if v.on { t("AN", "ON") } else { t("AUS", "OFF") },
         v.on,
         v.enabled,
-        green,
         if vinyl {
             t("Ein: Das Signal läuft durch die Phonostrecke (Schallplatte), noch vor dem Röhrenmodell. Aus: unverändert. Während eines Blindtests gesperrt.", "On: the signal runs through the phono chain (vinyl record), ahead of the tube model. Off: unchanged. Locked during a blind test.")
         } else {
@@ -633,17 +656,20 @@ pub fn limiter(ui: &mut Ui, height: f32, v: &LimiterView) -> LimiterOut {
     let at = |x: f32, y: f32| pos2(rect.left() + x, rect.top() + y);
     let mut out = LimiterOut::default();
     frame(&painter, rect, v.on);
-    bold_text(&painter, rect.min + vec2(8.0, 22.0), Align2::LEFT_CENTER, "LIMITER", 10.5, pal().purple_dark);
-    let green = (pal().green, pal().green);
-    if key(
+    // Im schmalen Streifen bleibt für den Titel wenig Platz: Er wird bei Bedarf kleiner
+    let power = power_rect(rect);
+    let mut size = 10.5;
+    while size > 8.0 && painter.layout_no_wrap("LIMITER".to_string(), FontId::proportional(size), Color32::BLACK).size().x > power.left() - rect.left() - 11.0 {
+        size -= 0.5;
+    }
+    bold_text(&painter, rect.min + vec2(8.0, 22.0), Align2::LEFT_CENTER, "LIMITER", size, pal().purple_dark);
+    if power_key(
         ui,
         &painter,
-        power_rect(rect),
+        power,
         id.with("power"),
-        if v.on { t("AN", "ON") } else { t("AUS", "OFF") },
         v.on,
         true,
-        green,
         t("True-Peak-Limiter am Ausgang, hinter der Lautstärke. Er hält auch hohe Pegel unter der Grenze, damit Wandler und Lautsprecher nicht übersteuern.", "True-peak limiter at the output, after the volume. It keeps even high levels under the ceiling so converters and speakers are not overdriven."),
     ) {
         out.toggled = true;
@@ -653,7 +679,7 @@ pub fn limiter(ui: &mut Ui, height: f32, v: &LimiterView) -> LimiterOut {
     // Meter
     let top = rect.top() + 54.0;
     let h = 96.0;
-    let gr = Rect::from_min_max(pos2(rect.left() + 9.0, top), pos2(rect.left() + 19.0, top + h));
+    let gr = Rect::from_min_max(pos2(rect.left() + 7.0, top), pos2(rect.left() + 15.0, top + h));
     painter.rect(gr, 2.0, pal().well, Stroke::new(1.0, pal().edge), StrokeKind::Inside);
     if v.on && v.reduction > 0.05 {
         let hh = h * (v.reduction / GR_RANGE).clamp(0.0, 1.0);
@@ -663,12 +689,12 @@ pub fn limiter(ui: &mut Ui, height: f32, v: &LimiterView) -> LimiterOut {
     }
     for (i, label) in ["0", "-3", "-6", "-9", "-12"].iter().enumerate() {
         let y = top + h * i as f32 / 4.0;
-        painter.line_segment([pos2(rect.left() + 21.0, y), pos2(rect.left() + 25.0, y)], Stroke::new(1.0, pal().tick));
-        painter.text(pos2(rect.left() + 27.0, y.clamp(top + 4.0, top + h - 4.0)), Align2::LEFT_CENTER, label, FontId::proportional(9.0), pal().text_soft);
+        painter.line_segment([pos2(rect.left() + 17.0, y), pos2(rect.left() + 20.0, y)], Stroke::new(1.0, pal().tick));
+        painter.text(pos2(rect.left() + 22.0, y.clamp(top + 4.0, top + h - 4.0)), Align2::LEFT_CENTER, label, FontId::proportional(9.0), pal().text_soft);
     }
     painter.text(gr.center_bottom() + vec2(0.0, 9.0), Align2::CENTER_CENTER, "GR", FontId::proportional(8.5), pal().text_soft);
     for c in 0..2 {
-        let x = rect.left() + 55.0 + c as f32 * 12.0;
+        let x = rect.left() + 44.0 + c as f32 * 12.0;
         let well = Rect::from_min_max(pos2(x, top), pos2(x + 9.0, top + h));
         painter.rect(well, 2.0, pal().well, Stroke::new(1.0, pal().edge), StrokeKind::Inside);
         let db = v.levels[c];
@@ -679,9 +705,9 @@ pub fn limiter(ui: &mut Ui, height: f32, v: &LimiterView) -> LimiterOut {
             }
         }
     }
-    painter.text(pos2(rect.left() + 71.0, top + h + 9.0), Align2::CENTER_CENTER, "TRUE PEAK", FontId::proportional(8.0), pal().text_soft);
+    painter.text(pos2(rect.left() + 54.5, top + h + 9.0), Align2::CENTER_CENTER, "TRUE PEAK", FontId::proportional(8.0), pal().text_soft);
     // Lampe: Übersteuerung vermieden
-    let lamp = Rect::from_min_size(pos2(rect.left() + 55.0, top - 9.0), vec2(21.0, 5.0));
+    let lamp = Rect::from_min_size(pos2(rect.left() + 44.0, top - 9.0), vec2(21.0, 5.0));
     painter.rect(lamp, 2.0, if v.overs { pal().red } else { pal().well }, Stroke::new(1.0, if v.overs { pal().red_dark } else { pal().edge }), StrokeKind::Inside);
 
     // Regler übereinander
@@ -708,6 +734,195 @@ pub fn limiter(ui: &mut Ui, height: f32, v: &LimiterView) -> LimiterOut {
     painter.text(display.right_center() + vec2(-5.0, -5.0), Align2::RIGHT_CENTER, gr_text, FontId::monospace(9.5), pal().teal_dark);
     painter.text(display.right_center() + vec2(-5.0, 5.0), Align2::RIGHT_CENTER, tp_text, FontId::monospace(9.5), pal().teal_dark);
     ui.interact(display, id.with("display"), Sense::hover()).on_hover_text(t("GR: aktuelle Absenkung in dB. TP: Spitzenpegel am Ausgang in dBFS.", "GR: current gain reduction in dB. TP: output peak level in dBFS."));
+    out
+}
+
+// ------------------------------------------------------------------ Loudness
+
+pub struct LoudView {
+    pub on: bool,
+    pub enabled: bool,
+    /// Gemessener Pegel hinter dem Fader (dBFS, Effektivwert); `None`, solange nichts gespielt wurde.
+    pub level_db: Option<f32>,
+    pub ref_db: f32,
+    pub strength: f32,
+    pub cap_db: f32,
+    /// Aktuell wirkende Verstärkungen der drei Filter.
+    pub gains: crate::loudness::Gains,
+    pub rate: f32,
+    /// Leuchtet grün auf, kurz nachdem die Referenz gesetzt wurde.
+    pub flash: bool,
+    pub editing: bool,
+}
+
+#[derive(Default)]
+pub struct LoudOut {
+    pub toggled: bool,
+    pub edit: bool,
+    pub reference: bool,
+    pub strength: Option<f32>,
+    pub cap: Option<f32>,
+}
+
+/// Schreibt `−` statt `-` und ein Vorzeichen bei positiven Zahlen.
+fn signed(x: f32) -> String {
+    format!("{x:+.1}").replace('-', "−")
+}
+
+/// Loudness-Streifen: Kurve im Fenster, geschätzter Pegel am Ohr, Stärke und Grenze, Referenz setzen.
+/// Die Elemente sitzen wie bei Vinyl und Röhre (Fenster, Anzeige an der Stelle des Presets, Regler, Daten, EDIT).
+pub fn loudness(ui: &mut Ui, height: f32, v: &LoudView) -> LoudOut {
+    use crate::loudness::{curve_db, Fit, MIN_PHON, REF_PHON};
+    let id = egui::Id::new("strip_loudness");
+    let (rect, _) = ui.allocate_exact_size(vec2(LOUD_WIDTH, height), Sense::hover());
+    let painter = ui.painter_at(rect);
+    let at = |x: f32, y: f32| pos2(rect.left() + x, rect.top() + y);
+    let mut out = LoudOut::default();
+    frame(&painter, rect, v.on);
+    title(&painter, rect, "LOUDNESS");
+    let green = (pal().green, pal().green);
+    if power_key(
+        ui,
+        &painter,
+        power_rect(rect),
+        id.with("power"),
+        v.on,
+        v.enabled,
+        t(
+            "Adaptive Loudness hinter der Lautstärke: hebt Bass und Höhen an, wenn es leiser ist als bei der Referenz. Aus: unverändert. Während eines Blindtests gesperrt.",
+            "Adaptive loudness after the volume: raises bass and treble when it is quieter than at the reference. Off: unchanged. Locked during a blind test.",
+        ),
+    ) {
+        out.toggled = true;
+    }
+    rib(&painter, rect, 36.0);
+
+    // Abstand zur Referenz in dB (Messung minus Referenz); ohne Messung null
+    let delta_db = v.level_db.map_or(0.0, |l| l - v.ref_db);
+    let phon = (REF_PHON + delta_db.min(0.0)).max(MIN_PHON);
+
+    // Fenster: Kompensationskurve von 20 Hz bis 20 kHz, durchgezogen die wirkende, gestrichelt die ungebremste
+    let win = Rect::from_min_size(at(10.0, 42.0), vec2(LOUD_WIDTH - 20.0, 84.0));
+    window(&painter, win);
+    let dim: f32 = if v.on { 1.0 } else { 0.35 };
+    {
+        let w = painter.with_clip_rect(win.shrink(1.0));
+        let plot = Rect::from_min_max(win.left_top() + vec2(7.0, 7.0), win.right_bottom() - vec2(7.0, 15.0));
+        let x_of = |f: f32| plot.left() + (f.log10() - 20f32.log10()) / 3.0 * plot.width();
+        let y_of = |db: f32| plot.top() + (15.0 - db.clamp(-5.0, 15.0)) / 20.0 * plot.height();
+        let grid = Stroke::new(1.0, pal().cream_edge);
+        for (f, label) in [(100.0, "100"), (1000.0, "1k"), (10000.0, "10k")] {
+            w.line_segment([pos2(x_of(f), plot.top()), pos2(x_of(f), plot.bottom())], grid);
+            w.text(pos2(x_of(f), win.bottom() - 6.0), Align2::CENTER_CENTER, label, FontId::monospace(8.0), pal().text_soft);
+        }
+        w.line_segment([pos2(plot.left(), y_of(10.0)), pos2(plot.right(), y_of(10.0))], Stroke::new(1.0, pal().cream_edge.gamma_multiply(0.5)));
+        w.add(Shape::dashed_line(&[pos2(plot.left(), y_of(0.0)), pos2(plot.right(), y_of(0.0))], Stroke::new(1.0, pal().tick), 3.0, 3.0));
+        let freqs: Vec<f32> = (0..=64).map(|i| 20.0 * 1000f32.powf(i as f32 / 64.0)).collect();
+        let strength = v.strength;
+        let ideal: Vec<Pos2> = freqs.iter().map(|&f| pos2(x_of(f), y_of(Fit::ideal_db(delta_db, strength, f)))).collect();
+        w.extend(Shape::dashed_line(&ideal, Stroke::new(1.0, pal().knob_edge), 2.5, 2.5));
+        let real: Vec<Pos2> = freqs.iter().map(|&f| pos2(x_of(f), y_of(curve_db(v.gains, f, v.rate)))).collect();
+        let step = plot.width() / 64.0;
+        for p in &real {
+            w.rect_filled(Rect::from_min_max(pos2(p.x - step / 2.0, p.y.min(y_of(0.0))), pos2(p.x + step / 2.0, p.y.max(y_of(0.0)))), 0.0, pal().purple.gamma_multiply(0.16 * dim));
+        }
+        w.add(Shape::line(real, Stroke::new(1.8, pal().purple_dark.gamma_multiply(0.35 + 0.65 * dim))));
+        w.text(plot.left_top() + vec2(0.0, -1.0), Align2::LEFT_TOP, "+15", FontId::monospace(8.0), pal().text_soft);
+        w.text(pos2(plot.left(), y_of(0.0) + 5.0), Align2::LEFT_CENTER, "0", FontId::monospace(8.0), pal().text_soft);
+        let (bass, treble) = (curve_db(v.gains, 100.0, v.rate), curve_db(v.gains, 10_000.0, v.rate));
+        w.text(win.right_top() + vec2(-6.0, 5.0), Align2::RIGHT_CENTER, format!("100 Hz {}", signed(bass)), FontId::monospace(8.5), pal().teal_dark);
+        w.text(win.right_top() + vec2(-6.0, 15.0), Align2::RIGHT_CENTER, format!("10 kHz {}", signed(treble)), FontId::monospace(8.5), pal().teal_dark);
+    }
+    ui.interact(win, id.with("curve"), Sense::hover()).on_hover_text(t(
+        "Kompensation von 20 Hz bis 20 kHz. Durchgezogen: was wirkt (mit Stärke und Grenze). Gestrichelt: was die Kurven gleicher Lautstärke (ISO 226) ohne Grenze verlangen.",
+        "Compensation from 20 Hz to 20 kHz. Solid: what is applied (with strength and limit). Dashed: what the equal-loudness contours (ISO 226) ask for without the limit.",
+    ));
+
+    // Anzeige an der Stelle des Presets: geschätzter Pegel am Ohr
+    let lcd_rect = Rect::from_min_size(at(10.0, 132.0), vec2(LOUD_WIDTH - 20.0, 22.0));
+    lcd(&painter, lcd_rect);
+    painter.text(lcd_rect.left_center() + vec2(7.0, 0.0), Align2::LEFT_CENTER, t("AM OHR", "AT EAR"), FontId::proportional(8.5), pal().text_soft);
+    let shown = match v.level_db {
+        Some(_) => format!("{:.0} phon", phon),
+        None => "– phon".to_string(),
+    };
+    painter.text(lcd_rect.right_center() + vec2(-7.0, 0.0), Align2::RIGHT_CENTER, shown, FontId::monospace(12.0), pal().teal_dark);
+    ui.interact(lcd_rect, id.with("lcd"), Sense::hover()).on_hover_text(match v.level_db {
+        Some(l) => tf!(
+            "Geschätzter Pegel am Ohr: {:.0} phon. Gemessen {:.1} dBFS (Effektivwert hinter der Lautstärke, langsam geglättet), Referenz {:.1} dBFS = 80 phon. Jedes dB darunter zählt als ein phon weniger.",
+            "Estimated level at the ear: {:.0} phon. Measured {:.1} dBFS (RMS after the volume, slowly smoothed), reference {:.1} dBFS = 80 phon. Each dB below counts as one phon less.",
+            phon,
+            l,
+            v.ref_db
+        ),
+        None => t("Noch nichts gemessen: Die Stufe wartet auf Musik.", "Nothing measured yet: the stage is waiting for music.").to_string(),
+    });
+
+    // Regler: Stärke und Grenze
+    let strength_norm = (v.strength / crate::loudness::STRENGTH_MAX).clamp(0.0, 1.0);
+    let (cmin, cmax) = crate::loudness::CAP_RANGE;
+    let cap_norm = ((v.cap_db - cmin) / (cmax - cmin)).clamp(0.0, 1.0);
+    if let Some(n) = knob(
+        ui,
+        &painter,
+        at(LOUD_WIDTH * 0.26, 184.0),
+        id.with("strength"),
+        t("Stärke", "Strength"),
+        &format!("{:.0} %", v.strength * 100.0),
+        strength_norm,
+        1.0 / crate::loudness::STRENGTH_MAX,
+        v.enabled && v.on,
+        false,
+        t("Stärke: 100 % folgt den Kurven gleicher Lautstärke ganz, darunter weniger, darüber mehr. Doppelklick: 100 %", "Strength: 100 % follows the equal-loudness contours fully, less below, more above. Double-click: 100 %"),
+    ) {
+        // Nicht runden: sonst gehen kleine Ziehschritte verloren und der Regler hakt
+        out.strength = Some(n * crate::loudness::STRENGTH_MAX);
+    }
+    if let Some(n) = knob(
+        ui,
+        &painter,
+        at(LOUD_WIDTH * 0.74, 184.0),
+        id.with("cap"),
+        t("Grenze", "Limit"),
+        &format!("+{:.0} dB", v.cap_db),
+        cap_norm,
+        (crate::loudness::DEFAULT_CAP_DB - cmin) / (cmax - cmin),
+        v.enabled && v.on,
+        false,
+        t("Grenze: größte Anhebung des Basses in dB (Höhen höchstens knapp die Hälfte). Doppelklick: +12 dB", "Limit: largest bass boost in dB (treble at most about half). Double-click: +12 dB"),
+    ) {
+        out.cap = Some(cmin + n * (cmax - cmin));
+    }
+
+    // Unten: Referenz setzen; grün aufblinken, solange `flash` gilt. Die Taste sitzt in der Höhe der Shuffle-Taste des Transports.
+    let info = Rect::from_min_size(at(10.0, height - 94.0), vec2(LOUD_WIDTH - 20.0, 58.0));
+    let purple = (pal().purple_dark, pal().purple);
+    let lamp = if v.flash { green } else { purple };
+    if key(
+        ui,
+        &painter,
+        Rect::from_min_size(at(10.0, height - 62.0), vec2(info.width(), 24.0)),
+        id.with("ref"),
+        t("REF. SETZEN", "SET REFERENCE"),
+        v.flash,
+        v.enabled && v.level_db.is_some(),
+        lamp,
+        t(
+            "Stell die Lautstärke ein, bei der es für dich richtig klingt, und drück hier. Der jetzt gemessene Pegel gilt als Referenz (80 phon): Dort wirkt die Stufe nicht, leiser wird angehoben. Braucht laufende Musik.",
+            "Set the volume where it sounds right to you and press here. The level measured now becomes the reference (80 phon): the stage does nothing there and raises bass and treble when quieter. Needs music playing.",
+        ),
+    ) {
+        out.reference = true;
+    }
+
+    // EDIT: öffnet im Klang-Panel den Reiter Loudness
+    let edit = Rect::from_min_size(at(10.0, height - 32.0), vec2(LOUD_WIDTH - 20.0, 24.0));
+    let resp = ui.interact(edit, id.with("edit"), Sense::click()).on_hover_text(t("Zeigt im Klang-Panel die Einstellungen der Loudness", "Shows the loudness settings in the sound panel"));
+    painter.rect(edit, 4.0, if v.editing { pal().purple_deep } else if resp.hovered() { pal().purple_dark } else { pal().purple }, Stroke::new(1.0, pal().purple_deep), StrokeKind::Inside);
+    painter.text(edit.center(), Align2::CENTER_CENTER, t("EDIT ▸ Loudness", "EDIT ▸ Loudness"), FontId::proportional(11.0), if crate::theme::is_dark() && !v.editing && resp.hovered() { Color32::BLACK } else { Color32::WHITE });
+    if resp.clicked() {
+        out.edit = true;
+    }
     out
 }
 

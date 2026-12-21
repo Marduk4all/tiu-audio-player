@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Entwurf: Streifen Loudness (adaptiv)</title>
+<style>
+  :root{
+    --panel:#FAFAFD; --edge:#CFCDE6; --slot:#DAD9EA; --slotedge:#B7B5D3; --well:#E3E2F0; --key:#EFEEF8;
+    --knobedge:#8E8BB0; --tick:#9A98B5; --text:#444; --soft:#6B6990;
+    --purple:#7F77DD; --purple-d:#534AB7; --purple-deep:#3C3489; --teal:#0F6E56; --teal-l:#1D9E75; --red:#E24B4A; --pink:#ED93B1;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#F1F0F8;font-family:-apple-system,"Segoe UI",Ubuntu,sans-serif;color:var(--text);padding:28px}
+  h1{font-size:15px;font-weight:600;margin:0 0 4px;color:var(--purple-deep)}
+  p.sub{margin:0 0 18px;font-size:12px;color:var(--soft);max-width:860px;line-height:1.5}
+  .rack{display:flex;gap:10px;align-items:stretch;width:max-content}
+  .strip{width:196px;height:372px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;
+         position:relative;display:flex;flex-direction:column;align-items:center;padding:0 0 8px}
+  .strip::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--purple);border-radius:6px 6px 0 0}
+  .strip.vol{width:128px}
+  .strip.dim{opacity:.55}
+  .head{width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 10px 6px}
+  .title{font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--purple-d)}
+  .rib{width:calc(100% - 20px);height:1px;background:var(--edge);margin:2px 0 8px}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .well{background:var(--well);border:1px solid var(--slotedge);border-radius:4px}
+  .lcd{background:#E8F3EF;border:1px solid #B9D8CE;border-radius:3px;color:var(--teal);text-align:center}
+  .power{display:flex;align-items:center;gap:6px;cursor:pointer;border:1px solid var(--knobedge);background:var(--key);
+         border-radius:4px;padding:3px 7px 3px 6px;font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--soft)}
+  .power i{width:9px;height:9px;border-radius:50%;background:var(--slot);border:1px solid var(--slotedge)}
+  .power.on{color:var(--teal)} .power.on i{background:var(--teal-l);border-color:var(--teal);box-shadow:0 0 6px #1D9E75aa}
+  .key{border:1px solid var(--knobedge);background:linear-gradient(#FBFBFE,var(--key));border-radius:4px;font-size:10px;
+       font-weight:700;letter-spacing:.06em;color:var(--soft);display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;height:24px}
+  .key .led{width:6px;height:6px;border-radius:50%;background:var(--slot);border:1px solid var(--slotedge)}
+  .key.on{color:var(--purple-d);background:#E6E3F8;border-color:var(--purple-d)}
+  .key.on .led{background:var(--purple);border-color:var(--purple-d);box-shadow:0 0 5px #7F77DDaa}
+  .key.edit{background:var(--purple);border-color:var(--purple-deep);color:#fff;width:100%;height:28px;font-size:11px;letter-spacing:.1em}
+  .row{display:flex;gap:6px;width:calc(100% - 20px)}
+  .row>*{flex:1}
+  .lab{font-size:9px;letter-spacing:.1em;color:var(--soft);text-transform:uppercase;text-align:center}
+  .spacer{flex:1}
+  .note{margin-top:16px;font-size:12px;line-height:1.55;color:var(--soft);max-width:860px}
+  .note b{color:var(--purple-deep)}
+  .note li{margin-bottom:4px}
+  .demo{margin:0 0 16px;display:flex;align-items:center;gap:14px;font-size:12px;color:var(--soft)}
+  .demo input{width:300px;accent-color:var(--purple-d)}
+</style>
+</head>
+<body>
+<h1>Entwurf – Streifen LOUDNESS (adaptiv), zwischen Lautstärke und Limiter</h1>
+<p class="sub">Reine Darstellung. Der Regler unten verschiebt die Lautstärke und zeigt, wie sich die Kurve im Streifen anpasst. Die Kurven sind <b>schematisch</b> (ein Shelf-Paar nach dem Verlauf der ISO-226-Kurven, mit Obergrenze), nicht die endgültigen Zahlen. Gleiche Farben und Maße wie <span class="mono">strips.rs</span>.</p>
+
+<div class="demo">
+  <label for="fad">Fader (Lautstärke-Streifen)</label>
+  <input id="fad" type="range" min="-50" max="6" step="0.5" value="-24">
+  <span class="mono" id="fadv"></span>
+</div>
+
+<div class="rack">
+
+  <!-- ============ LAUTSTÄRKE (wie bisher, vereinfacht) ============ -->
+  <section class="strip vol dim">
+    <div class="head" style="justify-content:center"><span class="title">LAUTSTÄRKE</span></div>
+    <div class="rib"></div>
+    <div style="display:flex;gap:6px;margin-top:6px;height:170px;position:relative">
+      <div class="mono" style="font-size:8.5px;color:var(--soft);display:flex;flex-direction:column;justify-content:space-between;text-align:right;width:24px"><span>+10</span><span>0</span><span>-10</span><span>-20</span><span>-30</span><span>-40</span><span>-∞</span></div>
+      <div style="width:22px;position:relative"><div class="well" style="width:6px;height:100%;margin:0 auto;background:var(--slot)"></div>
+        <div id="cap" style="position:absolute;left:0;right:0;top:80px;height:26px;border-radius:3px;border:1px solid var(--knobedge);background:repeating-linear-gradient(#F4F3FA 0 3px,#DAD9EA 3px 4px)"></div></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="lcd mono" id="fadlcd" style="width:90px;padding:3px 0;font-size:13px">−24.0 dB</div>
+  </section>
+
+  <!-- ============ LOUDNESS ============ -->
+  <section class="strip" id="loud">
+    <div class="head"><span class="title">LOUDNESS</span>
+      <span class="power on"><i></i>AN</span></div>
+    <div class="rib"></div>
+
+    <!-- Fenster: Kompensationskurve -->
+    <div class="well" style="width:calc(100% - 20px);height:96px;position:relative;overflow:hidden;background:#F4F1E4;border-color:#C9C3A4">
+      <svg viewBox="0 0 176 96" width="100%" height="100%" id="curve">
+        <g id="grid" stroke="#C9C3A4" stroke-width="1"></g>
+        <line x1="0" x2="176" y1="64" y2="64" stroke="#9A98B5" stroke-width="1" stroke-dasharray="3 3"/>
+        <path id="ideal" fill="none" stroke="#8E8BB0" stroke-width="1" stroke-dasharray="2 2"/>
+        <path id="area" fill="#7F77DD" fill-opacity=".14"/>
+        <path id="line" fill="none" stroke="#534AB7" stroke-width="1.8" stroke-linejoin="round"/>
+        <g font-size="7.5" fill="#6B6990" font-family="ui-monospace,Menlo,monospace">
+          <text x="29" y="93" text-anchor="middle">100</text><text x="90" y="93" text-anchor="middle">1k</text><text x="150" y="93" text-anchor="middle">10k</text>
+          <text x="3" y="19">+15</text><text x="3" y="62">0</text>
+        </g>
+      </svg>
+      <div class="mono" style="position:absolute;right:6px;top:3px;font-size:8.5px;color:#0F6E56;text-align:right;line-height:1.35">100 Hz <b id="rb">+7.4 dB</b><br>10 kHz <b id="rt">+2.7 dB</b></div>
+    </div>
+
+    <!-- Anzeige: geschätzter Pegel am Ohr -->
+    <div class="lcd" style="width:calc(100% - 20px);margin-top:8px;padding:4px 6px 3px;cursor:pointer">
+      <div style="display:flex;justify-content:space-between;align-items:baseline">
+        <span class="lab" style="letter-spacing:.06em">am Ohr</span>
+        <span class="mono" style="font-size:14px" id="phon">62 phon</span>
+        <span style="font-size:10px">▾</span></div>
+      <div class="mono" style="font-size:8.5px;opacity:.75;margin-top:1px" id="refline">Ref 80 phon · Δ −18</div>
+    </div>
+
+    <!-- Regler -->
+    <div style="display:flex;justify-content:space-around;width:100%;margin-top:8px" id="loudKnobs"></div>
+
+    <div class="spacer"></div>
+
+    <div style="width:calc(100% - 20px);display:flex;flex-direction:column;gap:6px">
+      <div class="key on" title="Aktuellen Fader-Wert als Referenz setzen: Hier klingt es richtig, die Kompensation ist null"><span class="led"></span>REFERENZ = JETZT</div>
+      <div class="row">
+        <div class="key" title="Nur den Unterschied hören"><span class="led"></span>Δ HÖREN</div>
+        <div class="key" title="Stufe kurz an/aus vergleichen, auf gleiche Lautheit abgeglichen"><span class="led"></span>A / B</div>
+      </div>
+      <div class="key edit">EDIT&nbsp;▸ <span style="font-weight:400;opacity:.85;letter-spacing:0">Loudness</span></div>
+    </div>
+  </section>
+
+  <!-- ============ LIMITER (wie bisher, vereinfacht) ============ -->
+  <section class="strip vol dim">
+    <div class="head" style="padding:10px 8px 6px"><span class="title" style="letter-spacing:.08em">LIMITER</span>
+      <span class="power on" style="padding:3px 5px"><i></i>AN</span></div>
+    <div class="rib"></div>
+    <div style="display:flex;gap:6px;height:110px;position:relative">
+      <div class="well" style="width:14px;position:relative"><div style="position:absolute;top:0;left:0;right:0;height:10%;background:linear-gradient(180deg,#ED93B1,#7F77DD)"></div></div>
+      <div class="well" style="width:14px;margin-left:30px;position:relative"><div style="position:absolute;bottom:0;left:0;right:0;height:60%;background:linear-gradient(0deg,#1D9E75,#5DCAA5 60%,#7F77DD)"></div></div>
+      <div class="well" style="width:14px;position:relative"><div style="position:absolute;bottom:0;left:0;right:0;height:56%;background:linear-gradient(0deg,#1D9E75,#5DCAA5 60%,#7F77DD)"></div></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="lcd mono" style="width:104px;padding:3px 0;font-size:10.5px;line-height:1.35">GR −0.4 dB<br>TP −5.1 dBTP</div>
+  </section>
+</div>
+
+<div class="note">
+  <b>Aufbau und Zusammenspiel</b>
+  <ul>
+    <li><b>Platz in der Kette:</b> hinter der Lautstärke, vor dem Limiter. Nur dort kennt die Stufe den Pegel am Ohr. Der Limiter fängt die Anhebung ab, falls sie Spitzen über die Grenze schiebt.</li>
+    <li><b>Fenster:</b> die Kompensationskurve von 20 Hz bis 20 kHz, durchgezogen die tatsächlich wirkende (mit Obergrenze und Stärke), gestrichelt das, was die Kurven gleicher Lautstärke ungebremst verlangten. Wo beides auseinanderläuft, greift die Grenze (die Anzeige darunter meldet „gedeckelt“). Oben rechts im Fenster stehen die Anhebungen bei 100 Hz und 10 kHz.</li>
+    <li><b>Anzeige „am Ohr“:</b> geschätzter Pegel in phon aus Fader, Titel-Lautheit und dem festen Ausgangs-Trim, darunter die Referenz und der Abstand. Das Menü (▾) wählt die Quelle der Schätzung: <i>Fader + Titel-Lautheit</i> (Standard, adaptiv), <i>nur Fader</i> oder <i>fester Pegel</i> (dann wie ein klassischer Loudness-Regler).</li>
+    <li><b>REFERENZ = JETZT:</b> Der Nutzer stellt die Lautstärke ein, bei der es „richtig“ klingt, und drückt die Taste. Dieser Wert ist Referenz, dort wirkt die Stufe nicht. Leiser wird Bass und Höhe angehoben, lauter passiert nichts (Anhebung nur nach oben).</li>
+    <li><b>Regler Stärke</b> (0 bis 150 %): skaliert die Kompensation nach Geschmack, weil die Kurven für Musik nur eine Näherung sind. <b>Grenze</b> (+6 bis +18 dB): größte erlaubte Basswinkung.</li>
+    <li><b>Unten:</b> <b>Δ HÖREN</b> spielt nur das, was die Stufe hinzufügt. <b>A / B</b> vergleicht auf gleiche Lautheit abgeglichen, wie beim Bypass.</li>
+    <li><b>Glättung:</b> Die Kurve folgt dem Pegel mit etwa 2 s Zeitkonstante, damit nichts pumpt. Einstellbar im Klang-Panel (Reiter „Loudness“), wo auch die Eckfrequenzen und die Zielkurve (ISO 226:2023 oder Yamaha-artig mit Mittenabsenkung) stehen.</li>
+    <li><b>Feinheiten:</b> Schalter „Loudness“ in Signalreihenfolge hinter dem Lautsprecher-Block, wie bei allen anderen Funktionen einzeln abschaltbar.</li>
+  </ul>
+</div>
+
+<script>
+  // Schematische Kompensation: Shelf-Paar, Anhebung wächst mit dem Abstand zum Referenzpegel.
+  const REF = 80, REF_FADER = -12;      // Referenz: 80 phon bei −12 dB Fader
+  const STRENGTH = 1.0, CAP_BASS = 12, CAP_TREB = 5;
+  function comp(f, d, cap) {            // d = Abstand in phon (≥ 0); cap: true = Grenze anwenden
+    let gb = 0.42 * d, gt = 0.15 * d;
+    if (cap) { gb = Math.min(gb, CAP_BASS); gt = Math.min(gt, CAP_TREB); }
+    const lo = gb / (1 + Math.pow(f / 150, 1.6));
+    const hi = gt * Math.pow(f / 6000, 2) / (1 + Math.pow(f / 6000, 2));
+    return STRENGTH * (lo + hi);
+  }
+  const X = f => 8 + (Math.log10(f) - Math.log10(20)) / 3 * 160;
+  const Y = db => 14 + (15 - db) / 21 * 70;
+  function path(d, cap) {
+    let s = '';
+    for (let i = 0; i <= 120; i++) { const f = 20 * Math.pow(1000, i / 120); s += (i ? 'L' : 'M') + X(f).toFixed(1) + ' ' + Y(comp(f, d, cap)).toFixed(1); }
+    return s;
+  }
+  // Raster
+  let g = '';
+  [100, 1000, 10000].forEach(f => g += `<line x1="${X(f).toFixed(1)}" x2="${X(f).toFixed(1)}" y1="8" y2="86"/>`);
+  [10, 5].forEach(db => g += `<line x1="0" x2="176" y1="${Y(db).toFixed(1)}" y2="${Y(db).toFixed(1)}" stroke-opacity=".45"/>`);
+  document.getElementById('grid').innerHTML = g;
+
+  function knob(label, txt, pos, z) {
+    z = z || 1; const a = -135 + pos * 270;
+    let ticks = ''; for (let i = 0; i <= 6; i++) ticks += `<line y1="-21" y2="-18" transform="rotate(${-135 + i * 45})"/>`;
+    return `<div style="text-align:center"><svg width="${62 * z}" height="${58 * z}" viewBox="-31 -29 62 58">
+      <g stroke="#9A98B5" stroke-width="1">${ticks}</g>
+      <circle r="15" fill="#FAFAFD" stroke="#534AB7" stroke-width="2"/>
+      <line y1="-3" y2="-13" stroke="#3C3489" stroke-width="2.4" stroke-linecap="round" transform="rotate(${a})"/></svg>
+      <div class="lab" style="margin-top:-3px">${label}</div>
+      <div class="mono" style="font-size:10px;color:var(--teal)">${txt}</div></div>`;
+  }
+  document.getElementById('loudKnobs').innerHTML = knob('Stärke', '100 %', 0.67, .85) + knob('Grenze', '+12 dB', 0.5, .85);
+
+  const fad = document.getElementById('fad');
+  function update() {
+    const fader = parseFloat(fad.value);
+    const level = REF + (fader - REF_FADER);          // 1 dB Fader = 1 phon (schematisch)
+    const d = Math.max(0, REF - level);
+    const fmt = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1) + ' dB';
+    document.getElementById('fadv').textContent = fader.toFixed(1).replace('-', '−') + ' dB';
+    document.getElementById('fadlcd').textContent = fader.toFixed(1).replace('-', '−') + ' dB';
+    document.getElementById('cap').style.top = (170 - 26) * (1 - (fader + 50) / 60) + 'px';
+    document.getElementById('phon').textContent = Math.round(level) + ' phon';
+    document.getElementById('refline').textContent = 'Ref ' + REF + ' phon · Δ ' + (level - REF >= 0 ? '+' : '−') + Math.abs(Math.round(level - REF)) + (0.42 * d > CAP_BASS ? ' · gedeckelt' : '');
+    document.getElementById('line').setAttribute('d', path(d, true));
+    const p = path(d, true);
+    document.getElementById('area').setAttribute('d', p + `L${X(20000).toFixed(1)} ${Y(0)}L${X(20).toFixed(1)} ${Y(0)}Z`);
+    document.getElementById('ideal').setAttribute('d', path(d, false));
+    document.getElementById('rb').textContent = fmt(comp(100, d, true));
+    document.getElementById('rt').textContent = fmt(comp(10000, d, true));
+  }
+  fad.addEventListener('input', update); update();
+</script>
+</body>
+</html>
