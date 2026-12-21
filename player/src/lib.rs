@@ -6,6 +6,7 @@ pub mod cover;
 pub mod cd_sys;
 pub mod curves;
 pub mod engine;
+pub mod eq;
 pub mod fader;
 pub mod strips;
 pub mod flags;

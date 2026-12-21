@@ -41,6 +41,10 @@ pub fn teal() -> Color32 {
 pub fn gold() -> Color32 {
     if is_dark() { DARK_GOLD } else { GOLD }
 }
+/// Farbe der EQ-Strecke (Rosa).
+pub fn coral() -> Color32 {
+    if is_dark() { Color32::from_rgb(0xED, 0x93, 0xB1) } else { Color32::from_rgb(0xD4, 0x53, 0x7E) }
+}
 pub fn warn() -> Color32 {
     if is_dark() { DARK_WARN } else { WARN }
 }

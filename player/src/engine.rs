@@ -8,6 +8,7 @@
 //! Der Puffer ist absichtlich klein (ca. 200 ms), damit später Regler des
 //! Röhrenmodells schnell hörbar wirken.
 
+use crate::eq::{self, Eq};
 use crate::loudness::{self, Loudness};
 use crate::truepeak::{TruePeakLimiter, WARN_REDUCTION_DB};
 use std::cell::{Cell, RefCell};
@@ -132,6 +133,12 @@ struct Shared {
     /// Vom Audio-Thread gemeldet: gemessener Pegel (dBFS, −200 = noch nichts) und die drei Verstärkungen.
     loud_level: AtomicU32,
     loud_gains: [AtomicU32; 3],
+    /// EQ (Bass und Höhen, vor dem Fader): ein, Bass und Höhen in dB, Eckfrequenzen in Hz.
+    eq_on: AtomicBool,
+    eq_bass: AtomicU32,
+    eq_treble: AtomicU32,
+    eq_bass_hz: AtomicU32,
+    eq_treble_hz: AtomicU32,
     /// Zeitstempel (ms) des letzten hörbaren Eingriffs des Limiters, 0 = noch nie.
     limit_stamp: AtomicU32,
     /// Größte Absenkung des Limiters in dB seit dem letzten Abholen (f32-Bits, nicht negativ).
@@ -168,6 +175,8 @@ struct Dsp {
     limiter: TruePeakLimiter,
     /// Adaptive Loudness vor dem Limiter.
     loud: Loudness,
+    /// EQ vor dem Fader.
+    eq: Eq,
     /// Zuletzt angewendeter Ausgangsgain (linear), wird weich auf den Sollwert geführt.
     trim_gain: f32,
     /// Aktuelle Verstärkung links und rechts durch Fader, Mute und Balance (wird je Block sanft nachgeführt).
@@ -365,6 +374,7 @@ impl Dsp {
             scratch_new: Vec::new(),
             limiter: TruePeakLimiter::new(sample_rate),
             loud: Loudness::new(sample_rate),
+            eq: Eq::new(sample_rate),
             trim_gain: 10f32.powf(f32::from_bits(shared_trim_bits) / 20.0),
             fader_gain,
             fade_pos: 0,
@@ -456,6 +466,11 @@ impl Dsp {
             loud_cal: AtomicBool::new(false),
             loud_level: AtomicU32::new(NO_LEVEL.to_bits()),
             loud_gains: [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)],
+            eq_on: AtomicBool::new(false),
+            eq_bass: AtomicU32::new(0f32.to_bits()),
+            eq_treble: AtomicU32::new(0f32.to_bits()),
+            eq_bass_hz: AtomicU32::new(crate::eq::DEFAULT_BASS_HZ.to_bits()),
+            eq_treble_hz: AtomicU32::new(crate::eq::DEFAULT_TREBLE_HZ.to_bits()),
             limit_stamp: AtomicU32::new(0),
             limit_db: AtomicU32::new(0),
             peak_pos: AtomicU32::new(0),
@@ -483,6 +498,7 @@ impl Dsp {
         self.phono.reset();
         self.limiter.reset();
         self.loud.reset();
+        self.eq.reset();
         self.model.reset();
         if let Some(m) = self.incoming.as_mut() {
             m.reset();
@@ -708,6 +724,15 @@ impl Dsp {
             frame[1] *= self.trim_gain;
         }
         self.trim_gain = target;
+        // EQ (Bass und Höhen): wie der Klangregler eines Verstärkers hinter der Röhre und vor dem Lautstärkesteller
+        let eq_cfg = eq::Settings {
+            on: self.shared.eq_on.load(Ordering::Relaxed),
+            bass_db: f32::from_bits(self.shared.eq_bass.load(Ordering::Relaxed)),
+            treble_db: f32::from_bits(self.shared.eq_treble.load(Ordering::Relaxed)),
+            bass_hz: f32::from_bits(self.shared.eq_bass_hz.load(Ordering::Relaxed)),
+            treble_hz: f32::from_bits(self.shared.eq_treble_hz.load(Ordering::Relaxed)),
+        };
+        self.eq.process(&mut self.scratch, &eq_cfg);
         // Fader, Mute und Balance: sanft nachgeführt, damit es nicht knackt
         let goal = fader_target(&self.shared);
         for ch in 0..2 {
@@ -772,6 +797,13 @@ impl Dsp {
 
 /// Meldewert „noch kein Pegel gemessen“.
 const NO_LEVEL: f32 = -200.0;
+
+/// Stand des EQ für die Oberfläche.
+#[derive(Clone, Copy, Debug)]
+pub struct EqView {
+    pub settings: eq::Settings,
+    pub rate: f32,
+}
 
 /// Stand der Loudness für die Oberfläche.
 #[derive(Clone, Copy, Debug)]
@@ -901,6 +933,11 @@ impl Engine {
             loud_cal: AtomicBool::new(false),
             loud_level: AtomicU32::new(NO_LEVEL.to_bits()),
             loud_gains: [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)],
+            eq_on: AtomicBool::new(false),
+            eq_bass: AtomicU32::new(0f32.to_bits()),
+            eq_treble: AtomicU32::new(0f32.to_bits()),
+            eq_bass_hz: AtomicU32::new(crate::eq::DEFAULT_BASS_HZ.to_bits()),
+            eq_treble_hz: AtomicU32::new(crate::eq::DEFAULT_TREBLE_HZ.to_bits()),
             limit_stamp: AtomicU32::new(0),
             limit_db: AtomicU32::new(0),
             peak_pos: AtomicU32::new(0),
@@ -1060,6 +1097,45 @@ impl Engine {
 
     pub fn limiter_release(&self) -> f32 {
         f32::from_bits(self.shared.limiter_release.load(Ordering::Relaxed))
+    }
+
+    /// EQ ein- oder ausschalten.
+    pub fn set_eq_on(&self, on: bool) {
+        self.shared.eq_on.store(on, Ordering::Relaxed);
+    }
+
+    /// Bass in dB (−10 bis +10).
+    pub fn set_eq_bass(&self, db: f32) {
+        self.shared.eq_bass.store(db.clamp(-eq::RANGE_DB, eq::RANGE_DB).to_bits(), Ordering::Relaxed);
+    }
+
+    /// Höhen in dB (−10 bis +10).
+    pub fn set_eq_treble(&self, db: f32) {
+        self.shared.eq_treble.store(db.clamp(-eq::RANGE_DB, eq::RANGE_DB).to_bits(), Ordering::Relaxed);
+    }
+
+    /// Eckfrequenzen in Hz.
+    pub fn set_eq_bass_hz(&self, hz: f32) {
+        self.shared.eq_bass_hz.store(hz.clamp(eq::BASS_HZ_RANGE.0, eq::BASS_HZ_RANGE.1).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn set_eq_treble_hz(&self, hz: f32) {
+        self.shared.eq_treble_hz.store(hz.clamp(eq::TREBLE_HZ_RANGE.0, eq::TREBLE_HZ_RANGE.1).to_bits(), Ordering::Relaxed);
+    }
+
+    /// Einstellungen des EQ für die Oberfläche.
+    pub fn eq(&self) -> EqView {
+        let f = |a: &AtomicU32| f32::from_bits(a.load(Ordering::Relaxed));
+        EqView {
+            settings: eq::Settings {
+                on: self.shared.eq_on.load(Ordering::Relaxed),
+                bass_db: f(&self.shared.eq_bass),
+                treble_db: f(&self.shared.eq_treble),
+                bass_hz: f(&self.shared.eq_bass_hz),
+                treble_hz: f(&self.shared.eq_treble_hz),
+            },
+            rate: self.out_rate as f32,
+        }
     }
 
     /// Adaptive Loudness ein- oder ausschalten.

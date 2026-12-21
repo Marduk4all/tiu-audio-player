@@ -104,7 +104,7 @@ impl Gains {
 }
 
 #[derive(Clone, Copy)]
-enum Shape {
+pub(crate) enum Shape {
     LowShelf,
     Peak,
     HighShelf,
@@ -115,16 +115,16 @@ const SHAPES: [(Shape, f64, f64); 3] = [(Shape::LowShelf, 120.0, 0.7), (Shape::P
 
 /// Koeffizienten eines Biquads, auf `a0 = 1` normiert.
 #[derive(Clone, Copy, Debug)]
-struct Coef {
-    b: [f64; 3],
-    a: [f64; 2],
+pub(crate) struct Coef {
+    pub(crate) b: [f64; 3],
+    pub(crate) a: [f64; 2],
 }
 
 impl Coef {
-    const IDENTITY: Coef = Coef { b: [1.0, 0.0, 0.0], a: [0.0, 0.0] };
+    pub(crate) const IDENTITY: Coef = Coef { b: [1.0, 0.0, 0.0], a: [0.0, 0.0] };
 
     /// Entwurf nach dem Audio-EQ-Kochbuch (RBJ).
-    fn design(shape: Shape, f: f64, q: f64, gain_db: f64, fs: f64) -> Coef {
+    pub(crate) fn design(shape: Shape, f: f64, q: f64, gain_db: f64, fs: f64) -> Coef {
         let a = 10f64.powf(gain_db / 40.0);
         let w = 2.0 * PI * f / fs;
         let (cw, alpha) = (w.cos(), w.sin() / (2.0 * q));
@@ -144,7 +144,7 @@ impl Coef {
     }
 
     /// Betrag des Frequenzgangs in dB.
-    fn magnitude_db(&self, f: f64, fs: f64) -> f64 {
+    pub(crate) fn magnitude_db(&self, f: f64, fs: f64) -> f64 {
         let w = 2.0 * PI * f / fs;
         let (c1, s1, c2, s2) = (w.cos(), w.sin(), (2.0 * w).cos(), (2.0 * w).sin());
         let num = (self.b[0] + self.b[1] * c1 + self.b[2] * c2).powi(2) + (self.b[1] * s1 + self.b[2] * s2).powi(2);
@@ -250,13 +250,13 @@ impl Default for Settings {
 }
 
 #[derive(Clone, Copy, Default)]
-struct State {
+pub(crate) struct State {
     z: [f64; 2],
 }
 
 impl State {
     #[inline]
-    fn run(&mut self, c: &Coef, x: f64) -> f64 {
+    pub(crate) fn run(&mut self, c: &Coef, x: f64) -> f64 {
         let y = c.b[0] * x + self.z[0];
         self.z[0] = c.b[1] * x - c.a[0] * y + self.z[1];
         self.z[1] = c.b[2] * x - c.a[1] * y;

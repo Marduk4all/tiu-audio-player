@@ -27,7 +27,7 @@ use player::waveform::{self, Waveform};
 const STAGE_BUTTONS_WIDTH: f32 = 740.0;
 /// Ab dieser Fensterbreite stehen Transport, Vinyl, Röhre, Loudness und Limiter als Streifen neben der Warteschlange;
 /// schmaler bleiben die Knöpfe oben.
-const STRIPS_MIN_WIDTH: f32 = 1395.0;
+const STRIPS_MIN_WIDTH: f32 = 1475.0;
 /// Breite der Mitte der Kopfzeile, wenn die Streifen die Schalter ersetzen (Gesamt-Preset, Optionen, Hilfe).
 const HEADER_SLIM_WIDTH: f32 = 700.0;
 
@@ -169,6 +169,7 @@ struct App {
 enum Route {
     Phono,
     Tube,
+    Eq,
     Loudness,
 }
 
@@ -797,6 +798,11 @@ impl App {
         if let Some(x) = v.num("eco") { engine.set_eco(x as u32); }
         if let Some(x) = v.num("oversampling") { engine.set_oversampling(x as usize); }
         if let Some(x) = v.flag("out_limiter") { engine.set_out_limiter(x); }
+        if let Some(x) = v.flag("eq_on") { engine.set_eq_on(x); }
+        if let Some(x) = v.num("eq_bass") { engine.set_eq_bass(x as f32); }
+        if let Some(x) = v.num("eq_treble") { engine.set_eq_treble(x as f32); }
+        if let Some(x) = v.num("eq_bass_hz") { engine.set_eq_bass_hz(x as f32); }
+        if let Some(x) = v.num("eq_treble_hz") { engine.set_eq_treble_hz(x as f32); }
         if let Some(x) = v.flag("loudness_on") { engine.set_loudness_on(x); }
         if let Some(x) = v.num("loudness_strength") { engine.set_loudness_strength(x as f32); }
         if let Some(x) = v.num("loudness_cap") { engine.set_loudness_cap(x as f32); }
@@ -832,6 +838,7 @@ impl App {
         match v.text("route") {
             Some("phono") => self.route = Route::Phono,
             Some("tube") => self.route = Route::Tube,
+            Some("eq") => self.route = Route::Eq,
             Some("loudness") => self.route = Route::Loudness,
             _ => {}
         }
@@ -1105,7 +1112,7 @@ impl App {
         let Ok(engine) = &self.engine else { return };
         // Läuft gerade ein Blindtest, gilt die Einstellung von vorher.
         let (phono_bypass, bypass) = self.abx.as_ref().map_or_else(|| (engine.phono_bypass(), engine.tube_bypass()), |a| a.restore);
-        let route = match self.route { Route::Phono => "phono", Route::Tube => "tube", Route::Loudness => "loudness" };
+        let route = match self.route { Route::Phono => "phono", Route::Tube => "tube", Route::Eq => "eq", Route::Loudness => "loudness" };
         let tab = match self.tab { Tab::Sound => "sound", Tab::Details => "details", Tab::Test => "test" };
         let mut pairs = self.sound_pairs(engine);
         pairs.push(("source", self.source.key().to_string()));
@@ -1114,6 +1121,11 @@ impl App {
             ("eco", engine.eco().to_string()),
             ("oversampling", engine.oversampling().to_string()),
             ("out_limiter", engine.out_limiter().to_string()),
+            ("eq_on", engine.eq().settings.on.to_string()),
+            ("eq_bass", engine.eq().settings.bass_db.to_string()),
+            ("eq_treble", engine.eq().settings.treble_db.to_string()),
+            ("eq_bass_hz", engine.eq().settings.bass_hz.to_string()),
+            ("eq_treble_hz", engine.eq().settings.treble_hz.to_string()),
             ("loudness_on", engine.loudness_on().to_string()),
             ("loudness_strength", engine.loudness().strength.to_string()),
             ("loudness_cap", engine.loudness().cap_db.to_string()),
@@ -1923,6 +1935,24 @@ impl App {
                         self.load_preset(PresetKind::Tube, &name);
                     }
                 }
+                // EQ (Bass und Höhen) hinter der Röhre, vor der Lautstärke
+                if let Ok(engine) = &self.engine {
+                    let e = engine.eq();
+                    let view = strips::EqView { settings: e.settings, enabled: !blind, rate: e.rate, editing: self.show_side && self.route == Route::Eq };
+                    let out = strips::eq(&mut slot(ui, player::strips::NARROW), height, &view);
+                    if out.toggled && !blind {
+                        engine.set_eq_on(!e.settings.on);
+                    }
+                    if let Some(x) = out.bass {
+                        engine.set_eq_bass(x);
+                    }
+                    if let Some(x) = out.treble {
+                        engine.set_eq_treble(x);
+                    }
+                    if out.edit {
+                        edit = Some(Route::Eq);
+                    }
+                }
                 // Lautstärke (wie bisher)
                 self.volume_strip(&mut slot(ui, player::fader::WIDTH));
                 // Loudness hinter der Lautstärke
@@ -2093,9 +2123,10 @@ impl App {
         let entries = [
             (Route::Phono, t("Platte", "Vinyl"), !engine.phono_bypass(), player::theme::teal()),
             (Route::Tube, t("Röhre", "Tube"), !engine.tube_bypass(), player::theme::accent()),
+            (Route::Eq, "EQ", engine.eq().settings.on, player::theme::coral()),
             (Route::Loudness, "Loudness", engine.loudness_on(), player::theme::gold()),
         ];
-        let width = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0;
+        let width = (ui.available_width() - 3.0 * ui.spacing().item_spacing.x) / 4.0;
         ui.horizontal(|ui| {
             for (route, label, on, color) in entries {
                 let selected = self.route == route;
@@ -2108,6 +2139,7 @@ impl App {
                 let tip = match route {
                     Route::Phono => t("Einstellungen der Phonostrecke (Schallplatte). Sie sitzt im Signalweg vor der Röhre. Der Punkt: an oder aus.", "Settings of the phono chain (vinyl record). It sits ahead of the tube in the signal path. The dot: on or off."),
                     Route::Tube => t("Einstellungen der Röhrenstrecke: Vorstufe, Endstufe, Lautsprecher. Der Punkt: an oder aus.", "Settings of the tube chain: preamp, output stage, speaker. The dot: on or off."),
+                    Route::Eq => t("Klangregler mit Bass und Höhen, hinter der Röhre und vor der Lautstärke. Der Punkt: an oder aus.", "Tone control with bass and treble, after the tube and before the volume. The dot: on or off."),
                     Route::Loudness => t("Adaptive Loudness hinter der Lautstärke: hebt Bass und Höhen an, wenn es leiser ist als bei der Referenz. Der Punkt: an oder aus.", "Adaptive loudness after the volume: raises bass and treble when it is quieter than at the reference. The dot: on or off."),
                 };
                 let mut button = egui::Button::new(job).selected(selected);
@@ -2120,7 +2152,7 @@ impl App {
             }
         });
         ui.add_space(2.0);
-        let color = match self.route { Route::Phono => player::theme::teal(), Route::Tube => player::theme::accent(), Route::Loudness => player::theme::gold() };
+        let color = match self.route { Route::Phono => player::theme::teal(), Route::Tube => player::theme::accent(), Route::Eq => player::theme::coral(), Route::Loudness => player::theme::gold() };
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 2.0), egui::Sense::hover());
         ui.painter().rect_filled(rect, 1.0, color);
     }
@@ -2130,11 +2162,12 @@ impl App {
         match self.route {
             Route::Phono => self.preset_block(ui, PresetKind::Phono),
             Route::Tube => self.preset_block(ui, PresetKind::Tube),
-            Route::Loudness => {}
+            Route::Eq | Route::Loudness => {}
         }
         match self.route {
             Route::Tube => self.tab_sound_tube(ui),
             Route::Phono => self.tab_sound_phono(ui),
+            Route::Eq => self.tab_sound_eq(ui),
             Route::Loudness => self.tab_sound_loudness(ui),
         }
     }
@@ -2144,8 +2177,81 @@ impl App {
         match self.route {
             Route::Tube => self.tab_details_tube(ui),
             Route::Phono => self.tab_details_phono(ui),
+            Route::Eq => self.tab_details_eq(ui),
             Route::Loudness => self.tab_details_loudness(ui),
         }
+    }
+
+    /// EQ, Reiter Klang: Bass, Höhen und die Eckfrequenzen.
+    fn tab_sound_eq(&mut self, ui: &mut egui::Ui) {
+        let Ok(engine) = &self.engine else { return };
+        let e = engine.eq().settings;
+        ui.add_space(6.0);
+        if !e.on {
+            ui.colored_label(ui.visuals().warn_fg_color, t("Der EQ ist aus. Oben im Streifen einschalten.", "The EQ is off. Switch it on in the strip."));
+            ui.add_space(4.0);
+        }
+        hint(ui, t(
+            "Ein einfacher Klangregler wie bei einem Stereo-Vollverstärker: Bass und Höhen, jeweils bis ±10 dB mit sanfter Flanke. In der Mitte oder bei Aus geht das Signal unverändert durch.",
+            "A simple tone control like on a stereo integrated amplifier: bass and treble, each up to ±10 dB with a gentle slope. At the centre or when off the signal passes unchanged.",
+        ));
+        ui.add_space(6.0);
+        player::theme::heading(ui, t("Regler", "Controls"));
+        ui.label(t("Bass", "Bass"));
+        let mut bass = e.bass_db;
+        if wide_slider(ui, egui::Slider::new(&mut bass, -player::eq::RANGE_DB..=player::eq::RANGE_DB).suffix(" dB").fixed_decimals(1)).on_hover_text(t("Tiefen anheben oder absenken. 0 dB: gerade", "Raise or lower the lows. 0 dB: flat")).changed() {
+            engine.set_eq_bass(bass);
+        }
+        ui.label(t("Höhen", "Treble"));
+        let mut treble = e.treble_db;
+        if wide_slider(ui, egui::Slider::new(&mut treble, -player::eq::RANGE_DB..=player::eq::RANGE_DB).suffix(" dB").fixed_decimals(1)).on_hover_text(t("Höhen anheben oder absenken. 0 dB: gerade", "Raise or lower the highs. 0 dB: flat")).changed() {
+            engine.set_eq_treble(treble);
+        }
+        ui.add_space(8.0);
+        player::theme::heading(ui, t("Eckfrequenzen", "Corner frequencies"));
+        hint(ui, t(
+            "Ab wo der Bass anhebt oder absenkt, und ab wo die Höhen. Vorbild sind die Angaben der Harman-Kardon-Verstärker (Bass 200 oder 400 Hz, Höhen 2 oder 6 kHz); hier stufenlos.",
+            "From where the bass lifts or cuts, and from where the treble does. The figures of Harman Kardon amplifiers (bass 200 or 400 Hz, treble 2 or 6 kHz) are the model; here continuously adjustable.",
+        ));
+        ui.label(t("Bass ab", "Bass from"));
+        let mut bass_hz = e.bass_hz;
+        if wide_slider(ui, egui::Slider::new(&mut bass_hz, player::eq::BASS_HZ_RANGE.0..=player::eq::BASS_HZ_RANGE.1).suffix(" Hz").fixed_decimals(0)).on_hover_text(t("Eckfrequenz des Basses. Standard 200 Hz", "Corner frequency of the bass. Default 200 Hz")).changed() {
+            engine.set_eq_bass_hz(bass_hz);
+        }
+        ui.label(t("Höhen ab", "Treble from"));
+        let mut treble_hz = e.treble_hz;
+        if wide_slider(ui, egui::Slider::new(&mut treble_hz, player::eq::TREBLE_HZ_RANGE.0..=player::eq::TREBLE_HZ_RANGE.1).suffix(" Hz").fixed_decimals(0)).on_hover_text(t("Eckfrequenz der Höhen. Standard 6000 Hz", "Corner frequency of the treble. Default 6000 Hz")).changed() {
+            engine.set_eq_treble_hz(treble_hz);
+        }
+        ui.add_space(6.0);
+        if ui.button(t("Zurücksetzen", "Reset")).on_hover_text(t("Bass und Höhen auf 0 dB, Eckfrequenzen auf 200 Hz und 6 kHz", "Bass and treble to 0 dB, corner frequencies to 200 Hz and 6 kHz")).clicked() {
+            engine.set_eq_bass(0.0);
+            engine.set_eq_treble(0.0);
+            engine.set_eq_bass_hz(player::eq::DEFAULT_BASS_HZ);
+            engine.set_eq_treble_hz(player::eq::DEFAULT_TREBLE_HZ);
+        }
+    }
+
+    /// EQ, Reiter Feinheiten.
+    fn tab_details_eq(&mut self, ui: &mut egui::Ui) {
+        let Ok(engine) = &self.engine else { return };
+        let e = engine.eq().settings;
+        hint(ui, t("Der EQ sitzt hinter der Röhre und vor der Lautstärke, wie der Klangregler eines Verstärkers.", "The EQ sits after the tube and before the volume, like the tone control of an amplifier."));
+        ui.add_space(6.0);
+        player::theme::heading(ui, t("Ausgang", "Output"));
+        let mut on = e.on;
+        if ui.checkbox(&mut on, "EQ").on_hover_text(t("Bass und Höhen. Aus: unverändert.", "Bass and treble. Off: unchanged.")).changed() {
+            engine.set_eq_on(on);
+        }
+        ui.add_space(6.0);
+        hint(ui, &tf!(
+            "Filter: Tiefen-Shelf {} Hz ({} dB), Höhen-Shelf {} Hz ({} dB), Güte 0,5.",
+            "Filters: low shelf {} Hz ({} dB), high shelf {} Hz ({} dB), Q 0.5.",
+            format!("{:.0}", e.bass_hz),
+            format!("{:+.1}", e.bass_db).replace('-', "−"),
+            format!("{:.0}", e.treble_hz),
+            format!("{:+.1}", e.treble_db).replace('-', "−")
+        ));
     }
 
     /// Loudness, Reiter Klang: Referenz, Stärke, Grenze und Glättung.
@@ -3616,7 +3722,7 @@ mod tests {
         for lang in [i18n::Lang::De, i18n::Lang::En] {
             i18n::set(lang);
             for tab in [Tab::Sound, Tab::Details, Tab::Test] {
-                for (route, preamp) in [(Route::Loudness, PhonoPreamp::Ideal), (Route::Tube, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::TubeFeedback), (Route::Phono, PhonoPreamp::Transistor), (Route::Tube, PhonoPreamp::Ideal)] {
+                for (route, preamp) in [(Route::Eq, PhonoPreamp::Ideal), (Route::Loudness, PhonoPreamp::Ideal), (Route::Tube, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::TubeFeedback), (Route::Phono, PhonoPreamp::Transistor), (Route::Tube, PhonoPreamp::Ideal)] {
                     if let Ok(engine) = &app.engine {
                         engine.set_phono_preamp(preamp);
                         if preamp == PhonoPreamp::TubeFeedback {
@@ -3969,11 +4075,29 @@ mod tests {
 
     /// Die Streifenreihe mit der Loudness zeichnet ohne Absturz, auch eingeschaltet und mit den Tasten.
     #[test]
+    fn eq_settings_survive_the_settings_file() {
+        let mut app = App::new(None);
+        let Ok(engine) = &app.engine else { return };
+        assert!(!engine.eq().settings.on, "startet aus");
+        app.apply_settings(&Values::parse("eq_on = true\neq_bass = 5\neq_treble = -3\neq_bass_hz = 300\neq_treble_hz = 4000\nroute = eq\n"));
+        let Ok(engine) = &app.engine else { return };
+        let e = engine.eq().settings;
+        assert!(e.on && e.bass_db == 5.0 && e.treble_db == -3.0 && e.bass_hz == 300.0 && e.treble_hz == 4000.0);
+        assert!(app.route == Route::Eq);
+        // Werte außerhalb des Bereichs werden begrenzt
+        app.apply_settings(&Values::parse("eq_bass = 99\neq_bass_hz = 5\n"));
+        let Ok(engine) = &app.engine else { return };
+        assert!(engine.eq().settings.bass_db == 10.0 && engine.eq().settings.bass_hz == 100.0);
+    }
+
+    #[test]
     fn the_strip_row_with_loudness_renders() {
         let ctx = egui::Context::default();
         let mut app = App::new(None);
         let Ok(engine) = &app.engine else { return };
         engine.set_loudness_on(true);
+        engine.set_eq_on(true);
+        engine.set_eq_bass(4.0);
         for lang in [i18n::Lang::De, i18n::Lang::En] {
             i18n::set(lang);
             for frame in 0..3 {
@@ -3983,7 +4107,7 @@ mod tests {
                 ctx.run_ui(input, |ui| app.strip_row(ui));
             }
         }
-        assert!(player::strips::ROW_WIDTH > 3.0 * player::strips::WIDE + player::strips::LOUD_WIDTH);
+        assert!(player::strips::ROW_WIDTH > 3.0 * player::strips::WIDE + player::strips::LOUD_WIDTH + 2.0 * player::strips::NARROW);
     }
 
     /// Tonabnehmer, Last und Phono-Schalter gehören zu den Klangwerten (Presets, Einstellungsdatei) und kommen

@@ -19,7 +19,7 @@ pub const NARROW: f32 = 78.0;
 pub const GAP: f32 = 3.0;
 
 /// Gesamtbreite der Reihe: drei breite (Transport, Vinyl, Röhre), Loudness, zwei schmale Streifen (Lautstärke, Limiter) und die Abstände.
-pub const ROW_WIDTH: f32 = 3.0 * WIDE + LOUD_WIDTH + crate::fader::WIDTH + NARROW + 5.0 * GAP;
+pub const ROW_WIDTH: f32 = 3.0 * WIDE + LOUD_WIDTH + crate::fader::WIDTH + 2.0 * NARROW + 6.0 * GAP;
 
 /// Breite des Album-Streifens: das Cover ist quadratisch und nimmt rund zwei Drittel der Höhe ein.
 pub const ALBUM_WIDTH: f32 = 240.0;
@@ -49,6 +49,10 @@ pub(crate) fn bold_text(painter: &egui::Painter, pos: Pos2, align: Align2, text:
 pub(crate) fn title(painter: &egui::Painter, rect: Rect, text: &str) {
     bold_text(painter, rect.min + vec2(10.0, 22.0), Align2::LEFT_CENTER, text, 12.0, pal().purple_dark);
 }
+
+/// Höhe der (oberen) Regler bei allen Streifen, gleich wie beim Treble-Regler des EQ, und Abstand zum zweiten Regler darunter.
+const KNOB_Y: f32 = 190.0;
+const KNOB_STEP: f32 = 60.0;
 
 /// Größe und Lage des Ein/Aus-Schalters oben rechts; bei allen Streifen gleich.
 const POWER: egui::Vec2 = vec2(26.0, 20.0);
@@ -95,7 +99,8 @@ pub(crate) fn clip(ui: &Ui, painter: &egui::Painter, text: &str, font: &FontId, 
 
 /// Taste mit Lampe. `lamp` ist die Farbe bei „an“.
 fn key(ui: &mut Ui, painter: &egui::Painter, rect: Rect, id: egui::Id, label: &str, on: bool, enabled: bool, lamp: (Color32, Color32), tip: &str) -> bool {
-    let response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() }).on_hover_text(tip);
+    let response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
+    let response = if tip.is_empty() { response } else { response.on_hover_text(tip) };
     let hot = enabled && response.hovered();
     let (fill, stroke, text) = if on { (lamp.1.gamma_multiply(0.18), lamp.0, lamp.0) } else { (if hot { pal().hot } else { pal().key }, if hot { pal().purple_dark } else { pal().knob_edge }, pal().text_soft) };
     painter.rect(rect, 4.0, fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
@@ -103,6 +108,31 @@ fn key(ui: &mut Ui, painter: &egui::Painter, rect: Rect, id: egui::Id, label: &s
     painter.circle(lamp_center, 3.3, if on { lamp.0 } else { pal().rib }, Stroke::new(1.0, if on { lamp.0 } else { pal().slot_edge }));
     painter.text(pos2(rect.center().x + 4.0, rect.center().y), Align2::CENTER_CENTER, label, FontId::proportional(10.5), if enabled { text } else { pal().tick });
     enabled && response.clicked()
+}
+
+/// Zeigt `text` als Hinweis am Mauszeiger, wenn die Maus eine Sekunde lang über `rect` verweilt hat.
+/// Unabhängig vom Hilfeschalter (der die übrigen Hinweise steuert).
+fn hover_help(ui: &mut Ui, rect: Rect, id: egui::Id, text: &str) {
+    let now = ui.input(|i| i.time);
+    let inside = ui.rect_contains_pointer(rect);
+    let since = ui.data_mut(|d| {
+        let slot = d.get_temp_mut_or_insert_with::<Option<f64>>(id, || None);
+        if !inside {
+            *slot = None;
+        } else if slot.is_none() {
+            *slot = Some(now);
+        }
+        *slot
+    });
+    let Some(start) = since else { return };
+    if now - start >= 1.0 {
+        egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), id, egui::PopupAnchor::Pointer).show(|ui| {
+            ui.set_max_width(260.0);
+            ui.label(text);
+        });
+    } else {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+    }
 }
 
 pub(crate) fn lcd(painter: &egui::Painter, rect: Rect) {
@@ -575,7 +605,7 @@ pub fn stage(ui: &mut Ui, height: f32, v: &StageView) -> StageOut {
     for (i, kn) in v.knobs.iter().enumerate() {
         let norm = ((kn.value - kn.min) / (kn.max - kn.min)).clamp(0.0, 1.0);
         let default_norm = ((kn.default - kn.min) / (kn.max - kn.min)).clamp(0.0, 1.0);
-        let center = at(if i == 0 { 46.0 } else { 130.0 }, 184.0);
+        let center = at(if i == 0 { 46.0 } else { 130.0 }, KNOB_Y);
         if let Some(n) = knob(ui, &painter, center, key_id.with(("knob", i)), kn.label, &labels[i].replace('-', "−"), norm, default_norm, v.enabled && v.on, false, kn.tip) {
             out.knobs[i] = Some(kn.min + n * (kn.max - kn.min));
         }
@@ -711,8 +741,8 @@ pub fn limiter(ui: &mut Ui, height: f32, v: &LimiterView) -> LimiterOut {
     painter.rect(lamp, 2.0, if v.overs { pal().red } else { pal().well }, Stroke::new(1.0, if v.overs { pal().red_dark } else { pal().edge }), StrokeKind::Inside);
 
     // Regler übereinander
-    let c1 = at(NARROW / 2.0, 190.0);
-    let c2 = at(NARROW / 2.0, 248.0);
+    let c1 = at(NARROW / 2.0, KNOB_Y);
+    let c2 = at(NARROW / 2.0, KNOB_Y + KNOB_STEP);
     let n1 = ((v.ceiling + 6.0) / 6.0).clamp(0.0, 1.0);
     if let Some(n) = knob(ui, &painter, c1, id.with("ceiling"), "Ceiling", &format!("{:.1}", v.ceiling).replace('-', "−"), n1, 5.5 / 6.0, v.on, true, t("Ceiling: Obergrenze der wahren Spitze in dBTP. Doppelklick: −0,5", "Ceiling: upper limit of the true peak in dBTP. Double-click: −0.5")) {
         out.ceiling = Some(-6.0 + n * 6.0);
@@ -865,7 +895,7 @@ pub fn loudness(ui: &mut Ui, height: f32, v: &LoudView) -> LoudOut {
     if let Some(n) = knob(
         ui,
         &painter,
-        at(LOUD_WIDTH * 0.26, 184.0),
+        at(LOUD_WIDTH * 0.26, KNOB_Y),
         id.with("strength"),
         t("Stärke", "Strength"),
         &format!("{:.0} %", v.strength * 100.0),
@@ -881,7 +911,7 @@ pub fn loudness(ui: &mut Ui, height: f32, v: &LoudView) -> LoudOut {
     if let Some(n) = knob(
         ui,
         &painter,
-        at(LOUD_WIDTH * 0.74, 184.0),
+        at(LOUD_WIDTH * 0.74, KNOB_Y),
         id.with("cap"),
         t("Grenze", "Limit"),
         &format!("+{:.0} dB", v.cap_db),
@@ -907,19 +937,153 @@ pub fn loudness(ui: &mut Ui, height: f32, v: &LoudView) -> LoudOut {
         v.flash,
         v.enabled && v.level_db.is_some(),
         lamp,
+        "",
+    ) {
+        out.reference = true;
+    }
+    // Hilfetext nach einer Sekunde Warten, auch bei ausgeschalteter Hilfe
+    hover_help(
+        ui,
+        Rect::from_min_size(at(10.0, height - 62.0), vec2(info.width(), 24.0)),
+        id.with("ref_help"),
         t(
             "Stell die Lautstärke ein, bei der es für dich richtig klingt, und drück hier. Der jetzt gemessene Pegel gilt als Referenz (80 phon): Dort wirkt die Stufe nicht, leiser wird angehoben. Braucht laufende Musik.",
             "Set the volume where it sounds right to you and press here. The level measured now becomes the reference (80 phon): the stage does nothing there and raises bass and treble when quieter. Needs music playing.",
         ),
-    ) {
-        out.reference = true;
-    }
+    );
 
     // EDIT: öffnet im Klang-Panel den Reiter Loudness
     let edit = Rect::from_min_size(at(10.0, height - 32.0), vec2(LOUD_WIDTH - 20.0, 24.0));
     let resp = ui.interact(edit, id.with("edit"), Sense::click()).on_hover_text(t("Zeigt im Klang-Panel die Einstellungen der Loudness", "Shows the loudness settings in the sound panel"));
     painter.rect(edit, 4.0, if v.editing { pal().purple_deep } else if resp.hovered() { pal().purple_dark } else { pal().purple }, Stroke::new(1.0, pal().purple_deep), StrokeKind::Inside);
     painter.text(edit.center(), Align2::CENTER_CENTER, t("EDIT ▸ Loudness", "EDIT ▸ Loudness"), FontId::proportional(11.0), if crate::theme::is_dark() && !v.editing && resp.hovered() { Color32::BLACK } else { Color32::WHITE });
+    if resp.clicked() {
+        out.edit = true;
+    }
+    out
+}
+
+// ------------------------------------------------------------------ EQ
+
+pub struct EqView {
+    pub settings: crate::eq::Settings,
+    pub enabled: bool,
+    pub rate: f32,
+    pub editing: bool,
+}
+
+#[derive(Default)]
+pub struct EqOut {
+    pub toggled: bool,
+    pub edit: bool,
+    pub bass: Option<f32>,
+    pub treble: Option<f32>,
+}
+
+/// EQ-Streifen: Kurve im Fenster, darunter Bass und Höhen als zwei Regler übereinander. Sehr schmal.
+pub fn eq(ui: &mut Ui, height: f32, v: &EqView) -> EqOut {
+    use crate::eq::{curve_db, RANGE_DB};
+    let id = egui::Id::new("strip_eq");
+    let (rect, _) = ui.allocate_exact_size(vec2(NARROW, height), Sense::hover());
+    let painter = ui.painter_at(rect);
+    let at = |x: f32, y: f32| pos2(rect.left() + x, rect.top() + y);
+    let s = &v.settings;
+    let mut out = EqOut::default();
+    frame(&painter, rect, s.on);
+    title(&painter, rect, "EQ");
+    if power_key(
+        ui,
+        &painter,
+        power_rect(rect),
+        id.with("power"),
+        s.on,
+        v.enabled,
+        t(
+            "Klangregler mit Bass und Höhen, hinter der Röhre und vor der Lautstärke. Aus: unverändert. Während eines Blindtests gesperrt.",
+            "Tone control with bass and treble, after the tube and before the volume. Off: unchanged. Locked during a blind test.",
+        ),
+    ) {
+        out.toggled = true;
+    }
+    rib(&painter, rect, 36.0);
+
+    // Fenster: Frequenzgang von 20 Hz bis 20 kHz, ±10 dB
+    let win = Rect::from_min_size(at(8.0, 42.0), vec2(NARROW - 16.0, 56.0));
+    window(&painter, win);
+    {
+        let w = painter.with_clip_rect(win.shrink(1.0));
+        let plot = Rect::from_min_max(win.left_top() + vec2(4.0, 5.0), win.right_bottom() - vec2(4.0, 5.0));
+        let x_of = |f: f32| plot.left() + (f.log10() - 20f32.log10()) / 3.0 * plot.width();
+        let y_of = |db: f32| plot.center().y - db.clamp(-RANGE_DB, RANGE_DB) / (2.0 * RANGE_DB) * plot.height();
+        for f in [100.0, 1000.0, 10000.0] {
+            w.line_segment([pos2(x_of(f), plot.top()), pos2(x_of(f), plot.bottom())], Stroke::new(1.0, pal().cream_edge));
+        }
+        w.add(Shape::dashed_line(&[pos2(plot.left(), y_of(0.0)), pos2(plot.right(), y_of(0.0))], Stroke::new(1.0, pal().tick), 3.0, 3.0));
+        let dim: f32 = if s.on { 1.0 } else { 0.35 };
+        let pts: Vec<Pos2> = (0..=40).map(|i| {
+            let f = 20.0 * 1000f32.powf(i as f32 / 40.0);
+            pos2(x_of(f), y_of(curve_db(s, f, v.rate)))
+        }).collect();
+        w.add(Shape::line(pts, Stroke::new(1.8, pal().purple_dark.gamma_multiply(0.35 + 0.65 * dim))));
+    }
+    ui.interact(win, id.with("curve"), Sense::hover()).on_hover_text(t(
+        "Frequenzgang des EQ von 20 Hz bis 20 kHz (±10 dB). Gestrichelt: gerade.",
+        "Frequency response of the EQ from 20 Hz to 20 kHz (±10 dB). Dashed: flat.",
+    ));
+
+    // Regler übereinander; Mitte ist gerade
+    let enabled = v.enabled && s.on;
+    let norm = |db: f32| ((db + RANGE_DB) / (2.0 * RANGE_DB)).clamp(0.0, 1.0);
+    if let Some(n) = knob(
+        ui,
+        &painter,
+        at(NARROW / 2.0, KNOB_Y - KNOB_STEP),
+        id.with("bass"),
+        t("Bass", "Bass"),
+        &signed(s.bass_db),
+        norm(s.bass_db),
+        0.5,
+        enabled,
+        true,
+        t("Bass: hebt die Tiefen an oder senkt sie, ±10 dB, Mitte = gerade. Doppelklick: 0 dB", "Bass: raises or lowers the lows, ±10 dB, centre = flat. Double-click: 0 dB"),
+    ) {
+        // Nicht runden: sonst hakt der Regler. Nahe der Mitte rastet er auf 0 ein.
+        let db = n * 2.0 * RANGE_DB - RANGE_DB;
+        out.bass = Some(if db.abs() < 0.25 { 0.0 } else { db });
+    }
+    if let Some(n) = knob(
+        ui,
+        &painter,
+        at(NARROW / 2.0, KNOB_Y),
+        id.with("treble"),
+        t("Höhen", "Treble"),
+        &signed(s.treble_db),
+        norm(s.treble_db),
+        0.5,
+        enabled,
+        true,
+        t("Höhen: hebt die Höhen an oder senkt sie, ±10 dB, Mitte = gerade. Doppelklick: 0 dB", "Treble: raises or lowers the highs, ±10 dB, centre = flat. Double-click: 0 dB"),
+    ) {
+        let db = n * 2.0 * RANGE_DB - RANGE_DB;
+        out.treble = Some(if db.abs() < 0.25 { 0.0 } else { db });
+    }
+
+    // Anzeige: Eckfrequenzen, in der Höhe der Shuffle-Taste des Transports
+    let lcd_rect = Rect::from_min_size(at(8.0, height - 62.0), vec2(NARROW - 16.0, 24.0));
+    lcd(&painter, lcd_rect);
+    painter.text(lcd_rect.center(), Align2::CENTER_CENTER, format!("{:.0}·{:.0}k", s.bass_hz, s.treble_hz / 1000.0), FontId::monospace(10.0), pal().teal_dark);
+    ui.interact(lcd_rect, id.with("lcd"), Sense::hover()).on_hover_text(tf!(
+        "Eckfrequenzen: Bass {:.0} Hz, Höhen {:.1} kHz. Einstellbar im Reiter EQ des Klang-Panels.",
+        "Corner frequencies: bass {:.0} Hz, treble {:.1} kHz. Adjustable in the EQ tab of the sound panel.",
+        s.bass_hz,
+        s.treble_hz / 1000.0
+    ));
+
+    // EDIT: öffnet im Klang-Panel den Reiter EQ
+    let edit = Rect::from_min_size(at(6.0, height - 32.0), vec2(NARROW - 12.0, 24.0));
+    let resp = ui.interact(edit, id.with("edit"), Sense::click()).on_hover_text(t("Zeigt im Klang-Panel die Einstellungen des EQ", "Shows the EQ settings in the sound panel"));
+    painter.rect(edit, 4.0, if v.editing { pal().purple_deep } else if resp.hovered() { pal().purple_dark } else { pal().purple }, Stroke::new(1.0, pal().purple_deep), StrokeKind::Inside);
+    painter.text(edit.center(), Align2::CENTER_CENTER, "EDIT ▸ EQ", FontId::proportional(10.0), if crate::theme::is_dark() && !v.editing && resp.hovered() { Color32::BLACK } else { Color32::WHITE });
     if resp.clicked() {
         out.edit = true;
     }
