@@ -33,6 +33,9 @@ pub const DEFAULT_SMOOTH_S: f32 = 4.0;
 pub const SMOOTH_RANGE: (f32, f32) = (1.0, 15.0);
 pub const STRENGTH_MAX: f32 = 1.5;
 pub const CAP_RANGE: (f32, f32) = (6.0, 18.0);
+/// Handeinstellung: Verschiebung des Referenzpegels in dB. Positiv = der Pegel liegt weiter unter der Referenz, also mehr
+/// Anhebung auch bei schon leisen Stücken; negativ = erst bei noch leiserem Pegel.
+pub const OFFSET_RANGE: (f32, f32) = (-12.0, 12.0);
 /// Unter diesem Pegel (dBFS, Effektivwert) gilt das Signal als Stille: Die Messung hält an.
 const GATE_DB: f32 = -70.0;
 /// Verhältnis der Höhengrenze zur Bassgrenze (die Höhen brauchen weniger).

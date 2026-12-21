@@ -61,7 +61,7 @@ Die Verzerrungen sitzen zwischen Vorverzerrung und Entzerrung. Die Entzerrung he
 ## 1.1  Mastering: Limiter
 
 **Hintergrund.** Wer eine Platte schneidet, muss laute Spitzen begrenzen, sonst springt die Nadel aus der Rille (Sound on Sound; Frayne und Davis).
-**Modell.** Spitzenbegrenzer vor dem Schneiden, beide Kanäle gekoppelt, ohne Vorausschau: Schwelle −12 bis 0 dB (Standard −3 dB), Einschwingzeit 0,2 ms, Rückkehr 0,15 s. Spitzen können kurz um wenige Prozent darüber liegen.
+**Modell.** Spitzenbegrenzer vor dem Schneiden, beide Kanäle gekoppelt, ohne Vorausschau: Schwelle −12 bis 0 dB (Standard −3 dB), Einschwingzeit 0,2 ms, Rückkehr 0,15 s. Spitzen können kurz um wenige Prozent darüber liegen. Handeinstellung: Ein Offset (±12 dB) wird auf den Referenzpegel aufgeschlagen; „Referenz setzen“ stellt ihn auf null zurück.
 
 ## 1.2  Schneiden: RIAA, Bass mono, Vertikalbegrenzung
 

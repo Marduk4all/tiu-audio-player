@@ -812,6 +812,7 @@ impl App {
         if let Some(x) = v.num("loudness_strength") { engine.set_loudness_strength(x as f32); }
         if let Some(x) = v.num("loudness_cap") { engine.set_loudness_cap(x as f32); }
         if let Some(x) = v.num("loudness_ref") { engine.set_loudness_ref(x as f32); }
+        if let Some(x) = v.num("loudness_offset") { engine.set_loudness_offset(x as f32); }
         if let Some(x) = v.num("loudness_smooth") { engine.set_loudness_smooth(x as f32); }
         if let Some(x) = v.num("out_trim_db") { engine.set_out_trim_db(x as f32); }
         if let Some(x) = v.num("mains_hz") { self.mains_hz = (x as f32).clamp(40.0, 70.0); }
@@ -1137,6 +1138,7 @@ impl App {
             ("loudness_strength", engine.loudness().strength.to_string()),
             ("loudness_cap", engine.loudness().cap_db.to_string()),
             ("loudness_ref", engine.loudness().ref_db.to_string()),
+            ("loudness_offset", engine.loudness().offset_db.to_string()),
             ("loudness_smooth", engine.loudness().smooth_s.to_string()),
             ("out_trim_db", engine.out_trim_db().to_string()),
             ("mains_hz", self.mains_hz.to_string()),
@@ -1993,7 +1995,8 @@ impl App {
                         on: l.on,
                         enabled: !blind,
                         level_db: l.level_db,
-                        ref_db: l.ref_db,
+                        ref_db: l.ref_db + l.offset_db,
+                        offset_db: l.offset_db,
                         strength: l.strength,
                         cap_db: l.cap_db,
                         gains: l.gains,
@@ -2010,6 +2013,9 @@ impl App {
                     }
                     if let Some(x) = out.cap {
                         engine.set_loudness_cap(x);
+                    }
+                    if let Some(x) = out.offset {
+                        engine.set_loudness_offset(x);
                     }
                     if out.reference {
                         engine.request_loudness_reference();
@@ -2334,12 +2340,13 @@ impl App {
                 engine.request_loudness_reference();
                 self.loud_flash_at = Some(std::time::Instant::now());
             }
-            if ui.button(t("Zurücksetzen", "Reset")).on_hover_text(t("Referenz auf −24 dBFS (Standard)", "Reference to −24 dBFS (default)")).clicked() {
+            if ui.button(t("Zurücksetzen", "Reset")).on_hover_text(t("Referenz auf −24 dBFS (Standard), Offset auf 0", "Reference to −24 dBFS (default), offset to 0")).clicked() {
                 engine.set_loudness_ref(player::loudness::DEFAULT_REF_DB);
+                engine.set_loudness_offset(0.0);
             }
         });
         let measured = l.level_db.map_or("–".to_string(), |x| format!("{x:.1}").replace('-', "−"));
-        let phon = l.level_db.map_or("–".to_string(), |x| format!("{:.0}", (player::loudness::REF_PHON + (x - l.ref_db).min(0.0)).max(player::loudness::MIN_PHON)));
+        let phon = l.level_db.map_or("–".to_string(), |x| format!("{:.0}", (player::loudness::REF_PHON + (x - l.ref_db - l.offset_db).min(0.0)).max(player::loudness::MIN_PHON)));
         ui.label(tf!(
             "Referenz {} dBFS · gemessen {} dBFS · am Ohr {} phon",
             "Reference {} dBFS · measured {} dBFS · at the ear {} phon",
@@ -2364,6 +2371,15 @@ impl App {
             .changed()
         {
             engine.set_loudness_cap(cap);
+        }
+        ui.label(t("Offset (von Hand)", "Offset (manual)"));
+        let mut offset = l.offset_db;
+        let (omin, omax) = player::loudness::OFFSET_RANGE;
+        if wide_slider(ui, egui::Slider::new(&mut offset, omin..=omax).suffix(" dB").fixed_decimals(1))
+            .on_hover_text(t("Verschiebt die Referenz von Hand, statt sie mit „Referenz setzen“ zu messen. Positiv: schon leise Stücke werden mehr angehoben; negativ: weniger. „Referenz setzen“ stellt den Offset auf 0 zurück.", "Shifts the reference by hand instead of measuring it with “Set reference”. Positive: pieces that are already quiet are raised more; negative: less. “Set reference” resets the offset to 0."))
+            .changed()
+        {
+            engine.set_loudness_offset(offset);
         }
         ui.label(t("Glättung der Pegelmessung", "Smoothing of the level measurement"));
         let mut smooth = l.smooth_s;
@@ -4116,10 +4132,10 @@ mod tests {
         let mut app = App::new(None);
         let Ok(engine) = &app.engine else { return };
         assert!(!engine.loudness_on(), "startet aus");
-        app.apply_settings(&Values::parse("loudness_on = true\nloudness_strength = 0.8\nloudness_cap = 15\nloudness_ref = -30\nloudness_smooth = 6\nroute = loudness\n"));
+        app.apply_settings(&Values::parse("loudness_on = true\nloudness_strength = 0.8\nloudness_cap = 15\nloudness_ref = -30\nloudness_offset = 4\nloudness_smooth = 6\nroute = loudness\n"));
         let Ok(engine) = &app.engine else { return };
         let l = engine.loudness();
-        assert!(l.on && (l.strength - 0.8).abs() < 1e-6 && l.cap_db == 15.0 && l.ref_db == -30.0 && l.smooth_s == 6.0);
+        assert!(l.on && (l.strength - 0.8).abs() < 1e-6 && l.cap_db == 15.0 && l.ref_db == -30.0 && l.offset_db == 4.0 && l.smooth_s == 6.0);
         assert!(app.route == Route::Loudness);
         app.apply_settings(&Values::parse("loudness_strength = 9\nloudness_cap = 99\nloudness_ref = 5\nloudness_smooth = 0\n"));
         let Ok(engine) = &app.engine else { return };

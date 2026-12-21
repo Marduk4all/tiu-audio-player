@@ -126,6 +126,8 @@ struct Shared {
     loud_strength: AtomicU32,
     loud_cap: AtomicU32,
     loud_ref: AtomicU32,
+    /// Handeinstellung: Verschiebung des Referenzpegels in dB (wird von „Referenz setzen“ auf null gestellt).
+    loud_offset: AtomicU32,
     loud_smooth: AtomicU32,
     loud_hold: AtomicBool,
     loud_delta: AtomicBool,
@@ -462,6 +464,7 @@ impl Dsp {
             loud_strength: AtomicU32::new(crate::loudness::DEFAULT_STRENGTH.to_bits()),
             loud_cap: AtomicU32::new(crate::loudness::DEFAULT_CAP_DB.to_bits()),
             loud_ref: AtomicU32::new(crate::loudness::DEFAULT_REF_DB.to_bits()),
+            loud_offset: AtomicU32::new(0f32.to_bits()),
             loud_smooth: AtomicU32::new(crate::loudness::DEFAULT_SMOOTH_S.to_bits()),
             loud_hold: AtomicBool::new(false),
             loud_delta: AtomicBool::new(false),
@@ -755,15 +758,17 @@ impl Dsp {
             on: self.shared.loud_on.load(Ordering::Relaxed),
             strength: f32::from_bits(self.shared.loud_strength.load(Ordering::Relaxed)),
             cap_db: f32::from_bits(self.shared.loud_cap.load(Ordering::Relaxed)),
-            ref_db: f32::from_bits(self.shared.loud_ref.load(Ordering::Relaxed)),
+            ref_db: f32::from_bits(self.shared.loud_ref.load(Ordering::Relaxed)) + f32::from_bits(self.shared.loud_offset.load(Ordering::Relaxed)),
             smooth_s: f32::from_bits(self.shared.loud_smooth.load(Ordering::Relaxed)),
             hold: self.shared.loud_hold.load(Ordering::Relaxed),
             delta: self.shared.loud_delta.load(Ordering::Relaxed),
         };
         if self.shared.loud_cal.swap(false, Ordering::Relaxed) {
             if let Some(level) = self.loud.level_db() {
+                // Neue Referenz: die Handeinstellung beginnt wieder bei null
                 loud_cfg.ref_db = level;
                 self.shared.loud_ref.store(level.to_bits(), Ordering::Relaxed);
+                self.shared.loud_offset.store(0f32.to_bits(), Ordering::Relaxed);
             }
         }
         let report = self.loud.process(&mut self.scratch, &loud_cfg);
@@ -818,6 +823,8 @@ pub struct LoudnessView {
     pub strength: f32,
     pub cap_db: f32,
     pub ref_db: f32,
+    /// Handeinstellung: Verschiebung der Referenz in dB.
+    pub offset_db: f32,
     pub smooth_s: f32,
     pub hold: bool,
     pub delta: bool,
@@ -933,6 +940,7 @@ impl Engine {
             loud_strength: AtomicU32::new(crate::loudness::DEFAULT_STRENGTH.to_bits()),
             loud_cap: AtomicU32::new(crate::loudness::DEFAULT_CAP_DB.to_bits()),
             loud_ref: AtomicU32::new(crate::loudness::DEFAULT_REF_DB.to_bits()),
+            loud_offset: AtomicU32::new(0f32.to_bits()),
             loud_smooth: AtomicU32::new(crate::loudness::DEFAULT_SMOOTH_S.to_bits()),
             loud_hold: AtomicBool::new(false),
             loud_delta: AtomicBool::new(false),
@@ -1187,6 +1195,11 @@ impl Engine {
         self.shared.loud_ref.store(db.clamp(-80.0, 0.0).to_bits(), Ordering::Relaxed);
     }
 
+    /// Handeinstellung: Referenz um `db` verschieben (−12 bis +12), mehr Anhebung bei leisen Stücken, wenn positiv.
+    pub fn set_loudness_offset(&self, db: f32) {
+        self.shared.loud_offset.store(db.clamp(loudness::OFFSET_RANGE.0, loudness::OFFSET_RANGE.1).to_bits(), Ordering::Relaxed);
+    }
+
     /// „Referenz setzen“: der Audio-Thread übernimmt den aktuell gemessenen Pegel als Referenz.
     pub fn request_loudness_reference(&self) {
         self.shared.loud_cal.store(true, Ordering::Relaxed);
@@ -1209,6 +1222,7 @@ impl Engine {
             strength: f(&self.shared.loud_strength),
             cap_db: f(&self.shared.loud_cap),
             ref_db: f(&self.shared.loud_ref),
+            offset_db: f(&self.shared.loud_offset),
             smooth_s: f(&self.shared.loud_smooth),
             hold: self.shared.loud_hold.load(Ordering::Relaxed),
             delta: self.shared.loud_delta.load(Ordering::Relaxed),
@@ -2473,6 +2487,17 @@ mod tests {
         }
         let g = f32::from_bits(dsp.shared.loud_gains[0].load(Ordering::Relaxed));
         assert!(g < 0.5, "bei der Referenz kaum Anhebung, ist {g}");
+        // Offset von Hand: die Referenz wandert nach oben, derselbe Pegel liegt nun darunter und wird angehoben
+        dsp.shared.loud_offset.store(8f32.to_bits(), Ordering::Relaxed);
+        for block in t.chunks(960).take(60) {
+            dsp.process_chunk(block);
+        }
+        let g2 = f32::from_bits(dsp.shared.loud_gains[0].load(Ordering::Relaxed));
+        assert!(g2 > g + 1.0, "mit Offset mehr Anhebung: {g} -> {g2}");
+        // „Referenz setzen“ stellt den Offset wieder auf null
+        dsp.shared.loud_cal.store(true, Ordering::Relaxed);
+        dsp.process_chunk(&t[..1920]);
+        assert_eq!(f32::from_bits(dsp.shared.loud_offset.load(Ordering::Relaxed)), 0.0);
     }
 
     /// Mit der Phonostrecke an und einem Tonabnehmer mit Resonanz klingt es anders; im Bypass nicht.

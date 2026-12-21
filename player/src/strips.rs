@@ -824,6 +824,17 @@ pub fn limiter(ui: &mut Ui, height: f32, v: &LimiterView) -> LimiterOut {
     let display = Rect::from_min_size(at(8.0, height - 32.0), vec2(NARROW - 16.0, 24.0));
     lcd(&painter, display);
     let tp = v.levels[0].max(v.levels[1]);
+    // TP über kurze Zeit mitteln (Zeitkonstante 0,5 s, im dB-Bereich), sonst springt die Zahl zu schnell zum Lesen
+    let tp = if tp <= crate::engine::VOLUME_MIN_DB + 1.0 {
+        ui.data_mut(|d| d.remove::<f32>(id.with("tp_avg")));
+        tp
+    } else {
+        let dt = ui.input(|i| i.stable_dt).clamp(0.0, 0.25);
+        let prev = ui.data(|d| d.get_temp::<f32>(id.with("tp_avg"))).unwrap_or(tp);
+        let avg = prev + (tp - prev) * (1.0 - (-dt / 0.5).exp());
+        ui.data_mut(|d| d.insert_temp(id.with("tp_avg"), avg));
+        avg
+    };
     let gr_text = if v.reduction > 0.05 { format!("−{:.1}", v.reduction) } else { "0.0".into() };
     let tp_text = if tp <= crate::engine::VOLUME_MIN_DB + 1.0 { "–".to_string() } else { format!("{tp:.1}").replace('-', "−") };
     painter.text(display.left_center() + vec2(5.0, -5.0), Align2::LEFT_CENTER, "GR", FontId::proportional(8.0), pal().text_soft);
@@ -842,6 +853,8 @@ pub struct LoudView {
     /// Gemessener Pegel hinter dem Fader (dBFS, Effektivwert); `None`, solange nichts gespielt wurde.
     pub level_db: Option<f32>,
     pub ref_db: f32,
+    /// Handeinstellung: Verschiebung der Referenz in dB.
+    pub offset_db: f32,
     pub strength: f32,
     pub cap_db: f32,
     /// Aktuell wirkende Verstärkungen der drei Filter.
@@ -859,6 +872,7 @@ pub struct LoudOut {
     pub reference: bool,
     pub strength: Option<f32>,
     pub cap: Option<f32>,
+    pub offset: Option<f32>,
 }
 
 /// Schreibt `−` statt `-` und ein Vorzeichen bei positiven Zahlen.
@@ -990,6 +1004,33 @@ pub fn loudness(ui: &mut Ui, height: f32, v: &LoudView) -> LoudOut {
     ) {
         out.cap = Some(cmin + n * (cmax - cmin));
     }
+    // Mini-Regler in der Mitte darunter: Handeinstellung, Referenz verschieben. „Ref. setzen“ stellt ihn auf null zurück.
+    let (omin, omax) = crate::loudness::OFFSET_RANGE;
+    if let Some(n) = knob_sized(
+        ui,
+        &painter,
+        at(LOUD_WIDTH / 2.0, KNOB_Y + KNOB_STEP),
+        9.0,
+        id.with("offset"),
+        "",
+        "",
+        ((v.offset_db - omin) / (omax - omin)).clamp(0.0, 1.0),
+        0.5,
+        v.enabled && v.on,
+        true,
+        t(
+            "Offset: Handeinstellung für die Anhebung bei schon leisen Stücken. Nach rechts liegt der Pegel weiter unter der Referenz, es wird mehr angehoben; nach links weniger. „Ref. setzen“ stellt ihn auf 0 zurück. Doppelklick: 0 dB",
+            "Offset: manual setting for the boost on pieces that are already quiet. Turned right, the level counts as further below the reference, so more is raised; left, less. “Set reference” resets it to 0. Double-click: 0 dB",
+        ),
+    ) {
+        let db = omin + n * (omax - omin);
+        out.offset = Some(if db.abs() < 0.3 { 0.0 } else { db });
+    }
+    // Beschriftung und Wert rechts neben dem Mini-Regler (in der Mitte des Streifens), linksbündig mit „Grenze“ darüber
+    let limit_w = painter.layout_no_wrap(t("Grenze", "Limit").to_string(), FontId::proportional(10.0), pal().text_soft).size().x;
+    let text_x = LOUD_WIDTH * 0.74 - limit_w / 2.0;
+    painter.text(at(text_x, KNOB_Y + KNOB_STEP - 6.0), Align2::LEFT_CENTER, "Offset", FontId::proportional(10.0), pal().text_soft);
+    painter.text(at(text_x, KNOB_Y + KNOB_STEP + 7.0), Align2::LEFT_CENTER, signed(v.offset_db), FontId::monospace(10.0), if v.enabled && v.on { pal().teal_dark } else { pal().tick });
 
     // Unten: Referenz setzen; grün aufblinken, solange `flash` gilt. Die Taste sitzt in der Höhe der Shuffle-Taste des Transports.
     let info = Rect::from_min_size(at(10.0, height - 94.0), vec2(LOUD_WIDTH - 20.0, 58.0));
