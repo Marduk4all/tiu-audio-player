@@ -20,7 +20,7 @@ Keyboard: **Space** = play/pause, **← →** = skip 5 seconds.
 
 From top to bottom:
 
-- **Header.** Name and version on the left, the **overall preset** (vinyl and tube together) in the middle with *Save …*, *Options* and **?** (help texts on/off). On the right the links **Technology**, **Manual** and **Website** and the DE/EN switch. When space gets tight, strips drop out in this order: first the album, then the limiter, then vinyl and tube (their switches and the bypass then move up to the title bar), last loudness and EQ. Transport and volume stay if at all possible, and the queue always keeps its width. If there is not even room for those (narrow window or wide sound panel), the transport and volume controls move up to the top as before.
+- **Header.** Name and version on the left, the **overall preset** (vinyl, tube and all strips together) in the middle with *Save …*, *Options* and **?** (help texts on/off). On the right the links **Technology**, **Manual** and **Website** and the DE/EN switch. When space gets tight, strips drop out in this order: first the album, then the limiter, then vinyl and tube (their switches and the bypass then move up to the title bar), last loudness and EQ. Transport and volume stay if at all possible, and the queue always keeps its width. If there is not even room for those (narrow window or wide sound panel), the transport and volume controls move up to the top as before.
 - **Source.** Columns to choose from (see [Sources](#sources)).
 - **Queue and strips.** One row made of queue, album, transport, vinyl, tube, volume and limiter.
 - **Graphs** (can be shown). They follow the chosen chain: for the tube transfer curve, frequency response and harmonics; for the vinyl frequency response, tracing distortion and channel separation. Drag the handle above to change the height.
@@ -118,11 +118,11 @@ A preset stores all sound settings of a chain under one name. There are three ki
 | **Vinyl** | cartridge, stylus, record position, limiter, mono bass, load, phono preamp, switches and levels of the disturbances | 11, from *Record neutral* via *Typical MM cartridge* and *Fine MC cartridge* to *Warped record, heavy arm* |
 | **Overall** | both together | 6, including *Digital pure*, *1960s hi-fi system with record* and *Warm record evening* |
 
-Not part of presets: vinyl/tube on or off, bypass, oversampling, output headroom, limiter and display settings. Choosing a single preset sets the overall preset to *(custom setting)*, and the other way round.
+The **overall preset** also stores all strips: switches (vinyl, tube, EQ, loudness, limiter) and the position of every knob and fader (EQ with air, loudness with offset, limiter with ceiling and release, output headroom, volume, balance and mute). The built-in overall presets leave the strips unchanged. Not part of presets: bypass, oversampling and display settings. Choosing a single preset sets the overall preset to *(custom setting)*, and the other way round.
 
 The included presets are **approximations of designs**, not replicas of particular devices; their values are estimates.
 
-**Own presets.** *Save as …* writes a text file (`key = value`, one line per value) into the settings folder: `presets` for tube, `presets_phono` for vinyl, `presets_total` for overall presets. Example:
+**Own presets.** If the name already exists as an own preset, the program warns first; only a second press on *Overwrite* replaces it. Built-in presets cannot be overwritten. *Save as …* writes a text file (`key = value`, one line per value) into the settings folder: `presets` for tube, `presets_phono` for vinyl, `presets_total` for overall presets. Example:
 
 ```text
 name = Push-pull class AB (1960s hi-fi)

@@ -20,7 +20,7 @@ Tastatur: **Leertaste** = Play/Pause, **← →** = 5 Sekunden springen.
 
 Von oben nach unten:
 
-- **Kopfzeile.** Links Name und Version, in der Mitte das **Gesamt-Preset** (Platte und Röhre zusammen) mit *Speichern …*, *Optionen* und **?** (Hilfetexte an/aus). Rechts die Links **Technik**, **Handbuch** und **Website** und der Sprachschalter DE/EN. Wird der Platz knapp, fallen Streifen weg, in dieser Reihenfolge: zuerst das Album, dann der Limiter, dann Vinyl und Röhre (ihre Schalter und der Bypass stehen dann oben in der Titelzeile), zuletzt Loudness und EQ. Transport und Lautstärke bleiben nach Möglichkeit stehen, die Warteschlange behält immer ihre Breite. Reicht der Platz nicht einmal dafür (schmales Fenster oder breites Klang-Panel), stehen die Tasten von Transport und Lautstärke wie früher oben.
+- **Kopfzeile.** Links Name und Version, in der Mitte das **Gesamt-Preset** (Platte, Röhre und alle Streifen zusammen) mit *Speichern …*, *Optionen* und **?** (Hilfetexte an/aus). Rechts die Links **Technik**, **Handbuch** und **Website** und der Sprachschalter DE/EN. Wird der Platz knapp, fallen Streifen weg, in dieser Reihenfolge: zuerst das Album, dann der Limiter, dann Vinyl und Röhre (ihre Schalter und der Bypass stehen dann oben in der Titelzeile), zuletzt Loudness und EQ. Transport und Lautstärke bleiben nach Möglichkeit stehen, die Warteschlange behält immer ihre Breite. Reicht der Platz nicht einmal dafür (schmales Fenster oder breites Klang-Panel), stehen die Tasten von Transport und Lautstärke wie früher oben.
 - **Quelle.** Spalten zum Auswählen (siehe [Quellen](#quellen)).
 - **Warteschlange und Streifen.** Eine Reihe aus Warteschlange, Album, Transport, Vinyl, Röhre, Lautstärke und Limiter.
 - **Grafiken** (einblendbar). Sie folgen der gewählten Strecke: bei der Röhre Kennlinie, Frequenzgang und Oberwellen, bei der Platte Frequenzgang, Abtastverzerrung und Kanaltrennung. Die Höhe lässt sich am Griff darüber ziehen.
@@ -118,11 +118,11 @@ Ein Preset fasst alle Klangeinstellungen einer Strecke unter einem Namen zusamme
 | **Platte** | Tonabnehmer, Nadel, Plattenposition, Limiter, Bass mono, Last, Phonovorstufe, Schalter und Pegel der Störungen | 11, von *Platte neutral* über *Typisches MM-System* und *Feines MC-System* bis *Verzogene Platte, schwerer Arm* |
 | **Gesamt** | beide zusammen | 6, darunter *Digital pur*, *Hi-Fi-Anlage der 1960er mit Platte* und *Warmer Plattenabend* |
 
-Nicht in Presets stehen: Platte/Röhre an oder aus, Bypass, Oversampling, Ausgangsreserve, Limiter und Anzeigeeinstellungen. Wählst du ein Einzelpreset, steht das Gesamt-Preset auf *(eigene Einstellung)*, und umgekehrt.
+Das **Gesamt-Preset** nimmt zusätzlich alle Streifen auf: Schalter (Platte, Röhre, EQ, Loudness, Limiter) und die Stellung aller Regler und Fader (EQ mit Air, Loudness mit Offset, Limiter mit Ceiling und Release, Ausgangsreserve, Lautstärke, Balance und Stumm). Die mitgelieferten Gesamt-Presets lassen die Streifen unverändert. Nicht in Presets stehen: Bypass, Oversampling und Anzeigeeinstellungen. Wählst du ein Einzelpreset, steht das Gesamt-Preset auf *(eigene Einstellung)*, und umgekehrt.
 
 Die mitgelieferten Presets sind **Annäherungen an Bauarten**, keine Nachbildungen bestimmter Geräte; ihre Werte sind Schätzungen.
 
-**Eigene Presets.** *Speichern unter …* legt eine Textdatei (`schlüssel = wert`, eine Zeile pro Wert) im Einstellungsordner ab: `presets` für die Röhre, `presets_phono` für die Platte, `presets_total` für Gesamt-Presets. Beispiel:
+**Eigene Presets.** Gibt es den Namen schon als eigenes Preset, warnt das Programm zuerst; erst ein zweiter Druck auf *Überschreiben* ersetzt es. Mitgelieferte Presets lassen sich nicht überschreiben. *Speichern unter …* legt eine Textdatei (`schlüssel = wert`, eine Zeile pro Wert) im Einstellungsordner ab: `presets` für die Röhre, `presets_phono` für die Platte, `presets_total` für Gesamt-Presets. Beispiel:
 
 ```text
 name = Gegentakt Klasse AB (Hi-Fi der 1960er)

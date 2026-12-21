@@ -49,6 +49,8 @@ struct PresetBank {
     name: String,
     desc: String,
     note: String,
+    /// Name eines eigenen Presets, das beim nächsten Speichern überschrieben würde (nach der Warnung).
+    overwrite: Option<String>,
 }
 
 struct App {
@@ -800,21 +802,6 @@ impl App {
         let Ok(engine) = &self.engine else { return };
         if let Some(x) = v.num("eco") { engine.set_eco(x as u32); }
         if let Some(x) = v.num("oversampling") { engine.set_oversampling(x as usize); }
-        if let Some(x) = v.flag("out_limiter") { engine.set_out_limiter(x); }
-        if let Some(x) = v.flag("eq_on") { engine.set_eq_on(x); }
-        if let Some(x) = v.num("eq_bass") { engine.set_eq_bass(x as f32); }
-        if let Some(x) = v.num("eq_treble") { engine.set_eq_treble(x as f32); }
-        if let Some(x) = v.num("eq_bass_hz") { engine.set_eq_bass_hz(x as f32); }
-        if let Some(x) = v.num("eq_treble_hz") { engine.set_eq_treble_hz(x as f32); }
-        if let Some(x) = v.num("eq_air") { engine.set_eq_air(x as f32); }
-        if let Some(x) = v.num("eq_air_hz") { engine.set_eq_air_hz(x as f32); }
-        if let Some(x) = v.flag("loudness_on") { engine.set_loudness_on(x); }
-        if let Some(x) = v.num("loudness_strength") { engine.set_loudness_strength(x as f32); }
-        if let Some(x) = v.num("loudness_cap") { engine.set_loudness_cap(x as f32); }
-        if let Some(x) = v.num("loudness_ref") { engine.set_loudness_ref(x as f32); }
-        if let Some(x) = v.num("loudness_offset") { engine.set_loudness_offset(x as f32); }
-        if let Some(x) = v.num("loudness_smooth") { engine.set_loudness_smooth(x as f32); }
-        if let Some(x) = v.num("out_trim_db") { engine.set_out_trim_db(x as f32); }
         if let Some(x) = v.num("mains_hz") { self.mains_hz = (x as f32).clamp(40.0, 70.0); }
         if let Some(x) = v.num("integration_s") { self.integration_s = x.clamp(0.05, 10.0); }
         if let Some(x) = v.num("abx_trials") { self.abx_trials = (x as usize).clamp(4, 100); }
@@ -827,9 +814,6 @@ impl App {
         if let Some(x) = v.flag("show_side") { self.show_side = x; }
         if let Some(x) = v.flag("show_graphs") { self.show_graphs = x; }
         if let Some(x) = v.flag("genre_column") { self.genre_column = x; }
-        if let Some(x) = v.num("volume_db") { engine.set_volume_db(x as f32); }
-        if let Some(x) = v.num("balance") { engine.set_balance(x as f32); }
-        if let Some(x) = v.flag("muted") { engine.set_muted(x); }
         let weights = |key: &str, out: &mut [f32]| {
             let got: Vec<f32> = v.text(key).unwrap_or("").split(',').filter_map(|s| s.trim().parse().ok()).collect();
             if got.len() == out.len() && got.iter().all(|w| w.is_finite() && *w > 0.0) {
@@ -861,16 +845,7 @@ impl App {
             }
         }
         self.apply_sound(v);
-        if let Some(x) = v.flag("tube_on") {
-            if let Ok(engine) = &self.engine {
-                engine.set_tube_bypass(!x);
-            }
-        }
-        if let Some(x) = v.flag("phono_on") {
-            if let Ok(engine) = &self.engine {
-                engine.set_phono_bypass(!x);
-            }
-        }
+        self.apply_strips(v);
     }
 
     /// Setzt alles, was den Klang bestimmt (Bausteine, Pegel, Schalter, Streuung, Störungen): beim Start aus den
@@ -952,6 +927,66 @@ impl App {
         engine.set_phono_tolerance(self.tolerance, self.seed);
     }
 
+    /// Die Stellungen der Streifen: Schalter (Platte, Röhre, EQ, Loudness, Limiter), Regler (EQ, Loudness, Limiter,
+    /// Ausgangsreserve) und der Lautstärke-Streifen (Fader, Balance, Stumm). Für das Gesamt-Preset und die Einstellungsdatei.
+    fn strip_pairs(&self, engine: &Engine) -> Vec<(&'static str, String)> {
+        // Während eines ABX-Tests stehen die Schalter anders: gespeichert wird der Stand davor
+        let (phono_bypass, bypass) = self.abx.as_ref().map_or_else(|| (engine.phono_bypass(), engine.tube_bypass()), |a| a.restore);
+        let eq = engine.eq().settings;
+        let loud = engine.loudness();
+        vec![
+            ("tube_on", (!bypass).to_string()),
+            ("phono_on", (!phono_bypass).to_string()),
+            ("eq_on", eq.on.to_string()),
+            ("eq_bass", eq.bass_db.to_string()),
+            ("eq_treble", eq.treble_db.to_string()),
+            ("eq_bass_hz", eq.bass_hz.to_string()),
+            ("eq_treble_hz", eq.treble_hz.to_string()),
+            ("eq_air", eq.air_db.to_string()),
+            ("eq_air_hz", eq.air_hz.to_string()),
+            ("loudness_on", engine.loudness_on().to_string()),
+            ("loudness_strength", loud.strength.to_string()),
+            ("loudness_cap", loud.cap_db.to_string()),
+            ("loudness_ref", loud.ref_db.to_string()),
+            ("loudness_offset", loud.offset_db.to_string()),
+            ("loudness_smooth", loud.smooth_s.to_string()),
+            ("out_limiter", engine.out_limiter().to_string()),
+            ("limiter_ceiling", engine.limiter_ceiling().to_string()),
+            ("limiter_release", engine.limiter_release().to_string()),
+            ("out_trim_db", engine.out_trim_db().to_string()),
+            ("volume_db", engine.volume_db().to_string()),
+            ("balance", engine.balance().to_string()),
+            ("muted", engine.muted().to_string()),
+        ]
+    }
+
+    /// Setzt die Stellungen der Streifen (siehe [`Self::strip_pairs`]); fehlende Werte bleiben unverändert.
+    fn apply_strips(&self, v: &Values) {
+        let Ok(engine) = &self.engine else { return };
+        if let Some(x) = v.flag("tube_on") { engine.set_tube_bypass(!x); }
+        if let Some(x) = v.flag("phono_on") { engine.set_phono_bypass(!x); }
+        if let Some(x) = v.flag("eq_on") { engine.set_eq_on(x); }
+        if let Some(x) = v.num("eq_bass") { engine.set_eq_bass(x as f32); }
+        if let Some(x) = v.num("eq_treble") { engine.set_eq_treble(x as f32); }
+        if let Some(x) = v.num("eq_bass_hz") { engine.set_eq_bass_hz(x as f32); }
+        if let Some(x) = v.num("eq_treble_hz") { engine.set_eq_treble_hz(x as f32); }
+        if let Some(x) = v.num("eq_air") { engine.set_eq_air(x as f32); }
+        if let Some(x) = v.num("eq_air_hz") { engine.set_eq_air_hz(x as f32); }
+        if let Some(x) = v.flag("loudness_on") { engine.set_loudness_on(x); }
+        if let Some(x) = v.num("loudness_strength") { engine.set_loudness_strength(x as f32); }
+        if let Some(x) = v.num("loudness_cap") { engine.set_loudness_cap(x as f32); }
+        if let Some(x) = v.num("loudness_ref") { engine.set_loudness_ref(x as f32); }
+        if let Some(x) = v.num("loudness_offset") { engine.set_loudness_offset(x as f32); }
+        if let Some(x) = v.num("loudness_smooth") { engine.set_loudness_smooth(x as f32); }
+        if let Some(x) = v.flag("out_limiter") { engine.set_out_limiter(x); }
+        if let Some(x) = v.num("limiter_ceiling") { engine.set_limiter_ceiling(x as f32); }
+        if let Some(x) = v.num("limiter_release") { engine.set_limiter_release(x as f32); }
+        if let Some(x) = v.num("out_trim_db") { engine.set_out_trim_db(x as f32); }
+        if let Some(x) = v.num("volume_db") { engine.set_volume_db(x as f32); }
+        if let Some(x) = v.num("balance") { engine.set_balance(x as f32); }
+        if let Some(x) = v.flag("muted") { engine.set_muted(x); }
+    }
+
     /// Alle Werte, die den Klang bestimmen (für Klang-Presets und die Einstellungsdatei).
     fn sound_pairs(&self, engine: &Engine) -> Vec<(&'static str, String)> {
         let default = engine.catalog().section(Slot::Preamp, &self.preamp).map_or(0.0, |p| p.default_drive_db) as f32;
@@ -1025,7 +1060,11 @@ impl App {
 
     /// Die Werte einer Preset-Art (Röhre, Platte oder beide).
     fn kind_pairs(&self, kind: PresetKind, engine: &Engine) -> Vec<(&'static str, String)> {
-        self.sound_pairs(engine).into_iter().filter(|(k, _)| kind.owns(k)).collect()
+        let mut pairs = self.sound_pairs(engine);
+        if matches!(kind, PresetKind::Total) {
+            pairs.extend(self.strip_pairs(engine));
+        }
+        pairs.into_iter().filter(|(k, _)| kind.owns(k)).collect()
     }
 
     /// Ob die aktuellen Klangwerte vom Preset `name` abweichen (Zahlen auf drei Stellen genau, sonst als Text).
@@ -1052,7 +1091,10 @@ impl App {
         match kind {
             PresetKind::Tube => self.apply_tube_sound(&v),
             PresetKind::Phono => self.apply_phono_sound(&v),
-            PresetKind::Total => self.apply_sound(&v),
+            PresetKind::Total => {
+                self.apply_sound(&v);
+                self.apply_strips(&v);
+            }
         }
         let bank = &mut self.banks[kind.index()];
         bank.current = Some(p.name.clone());
@@ -1068,15 +1110,27 @@ impl App {
         }
     }
 
-    /// Speichert die aktuellen Werte als eigenes Preset der Art `kind`.
-    fn save_preset(&mut self, kind: PresetKind) {
-        let Ok(engine) = &self.engine else { return };
+    /// Speichert die aktuellen Werte als eigenes Preset der Art `kind`. Gibt es schon ein eigenes Preset mit dem
+    /// Namen, wird erst gewarnt; erst das zweite Speichern mit demselben Namen überschreibt. Gibt `true` zurück,
+    /// wenn gespeichert wurde.
+    fn save_preset(&mut self, kind: PresetKind) -> bool {
+        let Ok(engine) = &self.engine else { return false };
         let i = kind.index();
         let name = self.banks[i].name.trim().to_string();
+        if name.is_empty() {
+            self.banks[i].note = t("Bitte einen Namen eingeben", "Please enter a name").into();
+            return false;
+        }
         if self.banks[i].factory.iter().any(|p| p.name == name) {
             self.banks[i].note = t("Der Name gehört zu einem mitgelieferten Preset; bitte einen anderen wählen", "This name belongs to a built-in preset; please choose another").into();
-            return;
+            return false;
         }
+        if self.banks[i].user.iter().any(|p| p.name == name) && self.banks[i].overwrite.as_deref() != Some(name.as_str()) {
+            self.banks[i].overwrite = Some(name.clone());
+            self.banks[i].note = tf!("Achtung: „{name}“ gibt es schon. Noch einmal auf „Überschreiben“ drücken, um es zu ersetzen", "Warning: “{name}” already exists. Press “Overwrite” once more to replace it");
+            return false;
+        }
+        self.banks[i].overwrite = None;
         let pairs = self.kind_pairs(kind, engine);
         let description = self.banks[i].desc.clone();
         let result = match presets::user_dir(kind) {
@@ -1090,9 +1144,19 @@ impl App {
                 bank.current = Some(name.clone());
                 bank.note = tf!("Preset „{name}“ gespeichert", "Preset “{name}” saved");
                 bank.saving = false;
+                true
             }
-            Err(e) => bank.note = e,
+            Err(e) => {
+                bank.note = e;
+                false
+            }
         }
+    }
+
+    /// Beschriftung der Speichern-Taste: „Überschreiben“, sobald der Name auf ein eigenes Preset zeigt und die Warnung kam.
+    fn save_label(&self, kind: PresetKind) -> &'static str {
+        let bank = &self.banks[kind.index()];
+        if bank.overwrite.as_deref().is_some_and(|o| o == bank.name.trim()) { t("Überschreiben", "Overwrite") } else { t("Speichern", "Save") }
     }
 
     fn delete_preset(&mut self, kind: PresetKind, name: &str) {
@@ -1117,44 +1181,24 @@ impl App {
     fn save_settings(&self) {
         let Ok(engine) = &self.engine else { return };
         // Läuft gerade ein Blindtest, gilt die Einstellung von vorher.
-        let (phono_bypass, bypass) = self.abx.as_ref().map_or_else(|| (engine.phono_bypass(), engine.tube_bypass()), |a| a.restore);
         let route = match self.route { Route::Phono => "phono", Route::Tube => "tube", Route::Eq => "eq", Route::Loudness => "loudness" };
         let tab = match self.tab { Tab::Sound => "sound", Tab::Details => "details", Tab::Test => "test" };
         let mut pairs = self.sound_pairs(engine);
+        pairs.extend(self.strip_pairs(engine));
         pairs.push(("source", self.source.key().to_string()));
         pairs.push(("lang", i18n::key(i18n::get()).to_string()));
         pairs.extend([
             ("eco", engine.eco().to_string()),
             ("oversampling", engine.oversampling().to_string()),
-            ("out_limiter", engine.out_limiter().to_string()),
-            ("eq_on", engine.eq().settings.on.to_string()),
-            ("eq_bass", engine.eq().settings.bass_db.to_string()),
-            ("eq_treble", engine.eq().settings.treble_db.to_string()),
-            ("eq_bass_hz", engine.eq().settings.bass_hz.to_string()),
-            ("eq_treble_hz", engine.eq().settings.treble_hz.to_string()),
-            ("eq_air", engine.eq().settings.air_db.to_string()),
-            ("eq_air_hz", engine.eq().settings.air_hz.to_string()),
-            ("loudness_on", engine.loudness_on().to_string()),
-            ("loudness_strength", engine.loudness().strength.to_string()),
-            ("loudness_cap", engine.loudness().cap_db.to_string()),
-            ("loudness_ref", engine.loudness().ref_db.to_string()),
-            ("loudness_offset", engine.loudness().offset_db.to_string()),
-            ("loudness_smooth", engine.loudness().smooth_s.to_string()),
-            ("out_trim_db", engine.out_trim_db().to_string()),
             ("mains_hz", self.mains_hz.to_string()),
             ("integration_s", self.integration_s.to_string()),
             ("abx_trials", self.abx_trials.to_string()),
             ("abx_scope", self.abx_scope.key().to_string()),
-            ("tube_on", (!bypass).to_string()),
-            ("phono_on", (!phono_bypass).to_string()),
             ("route", route.to_string()),
             ("show_side", self.show_side.to_string()),
             ("show_graphs", self.show_graphs.to_string()),
             ("genre_column", self.genre_column.to_string()),
             ("theme", self.appearance.key().to_string()),
-            ("volume_db", engine.volume_db().to_string()),
-            ("balance", engine.balance().to_string()),
-            ("muted", engine.muted().to_string()),
             ("col_w3", self.col_weights3.iter().map(|w| format!("{w:.4}")).collect::<Vec<_>>().join(",")),
             ("col_w4", self.col_weights4.iter().map(|w| format!("{w:.4}")).collect::<Vec<_>>().join(",")),
             ("show_help", self.show_help.to_string()),
@@ -1361,16 +1405,28 @@ impl App {
         }
     }
 
-    /// Menü „Speichern …“ des Gesamt-Presets.
-    fn total_save_menu(&mut self, ui: &mut egui::Ui, current: &Option<String>, save: &mut bool, delete: &mut Option<String>) {
-        ui.menu_button(t("Speichern …", "Save …"), |ui| {
-            ui.set_min_width(240.0);
-            ui.label(t("Aktuelle Platte und Röhre als Gesamt-Preset speichern", "Save the current record and tube as an overall preset"));
-            ui.add(egui::TextEdit::singleline(&mut self.banks[2].name).desired_width(230.0).hint_text(t("Name, z. B. Abendklang", "Name, e.g. Evening sound")));
-            ui.add(egui::TextEdit::singleline(&mut self.banks[2].desc).desired_width(230.0).hint_text(t("Beschreibung (freiwillig)", "Description (optional)")));
-            if ui.button(t("Speichern", "Save")).clicked() {
-                *save = true;
-                ui.close();
+    /// Menü „Speichern …“ des Gesamt-Presets. Es bleibt offen, solange man darin klickt oder tippt (sonst schlösse schon
+    /// der Klick ins Namensfeld es); geschlossen wird beim Speichern, beim Löschen und mit einem Klick daneben.
+    fn total_save_menu(&mut self, ui: &mut egui::Ui, current: &Option<String>, delete: &mut Option<String>) {
+        let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        egui::containers::menu::MenuButton::new(t("Speichern …", "Save …")).config(config).ui(ui, |ui| {
+            ui.set_width(260.0);
+            ui.label(t("Alles als Gesamt-Preset speichern: Platte, Röhre, EQ, Loudness, Limiter, Lautstärke, Balance und alle Schalter der Streifen", "Save everything as an overall preset: record, tube, EQ, loudness, limiter, volume, balance and all strip switches"));
+            let name = ui.add(egui::TextEdit::singleline(&mut self.banks[2].name).desired_width(250.0).hint_text(t("Name, z. B. Abendklang", "Name, e.g. Evening sound")));
+            if name.changed() {
+                // Anderer Name: die Warnung gilt nicht mehr
+                self.banks[2].overwrite = None;
+                self.banks[2].note.clear();
+            }
+            ui.add(egui::TextEdit::singleline(&mut self.banks[2].desc).desired_width(250.0).hint_text(t("Beschreibung (freiwillig)", "Description (optional)")));
+            let enter = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if ui.button(self.save_label(PresetKind::Total)).clicked() || enter {
+                if self.save_preset(PresetKind::Total) {
+                    ui.close();
+                }
+            }
+            if !self.banks[2].note.is_empty() {
+                ui.label(egui::RichText::new(self.banks[2].note.clone()).small().color(if self.banks[2].overwrite.is_some() { player::theme::pal().amber } else { ui.visuals().weak_text_color() }));
             }
             let own = current.as_ref().is_some_and(|c| self.banks[2].user.iter().any(|p| &p.name == c));
             ui.add_enabled_ui(own, |ui| {
@@ -1416,7 +1472,6 @@ impl App {
         let kind = PresetKind::Total;
         let mut load: Option<String> = None;
         let mut delete: Option<String> = None;
-        let mut save = false;
         let current = self.banks[2].current.clone();
         let changed = current.as_ref().is_some_and(|c| self.preset_changed(kind, c));
         let selected = match &current {
@@ -1426,15 +1481,12 @@ impl App {
         };
         total_label(ui);
         self.total_combo(ui, 300.0, selected, &current, &mut load);
-        self.total_save_menu(ui, &current, &mut save, &mut delete);
+        self.total_save_menu(ui, &current, &mut delete);
         if let Some(n) = load {
             self.load_preset(kind, &n);
         }
         if let Some(n) = delete {
             self.delete_preset(kind, &n);
-        }
-        if save {
-            self.save_preset(kind);
         }
     }
 
@@ -1446,7 +1498,6 @@ impl App {
         let kind = PresetKind::Total;
         let mut load: Option<String> = None;
         let mut delete: Option<String> = None;
-        let mut save = false;
         let current = self.banks[2].current.clone();
         let changed = current.as_ref().is_some_and(|c| self.preset_changed(kind, c));
         let selected = match &current {
@@ -1466,7 +1517,7 @@ impl App {
             }
             // Rechts davon, von rechts nach links: Speichern, Auswahl, Name
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                self.total_save_menu(ui, &current, &mut save, &mut delete);
+                self.total_save_menu(ui, &current, &mut delete);
                 let width = (ui.available_width() - 150.0).clamp(160.0, 380.0);
                 self.total_combo(ui, width, selected, &current, &mut load);
                 total_label(ui);
@@ -1485,9 +1536,6 @@ impl App {
         }
         if let Some(n) = delete {
             self.delete_preset(kind, &n);
-        }
-        if save {
-            self.save_preset(kind);
         }
     }
 
@@ -2912,11 +2960,15 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label("Name");
                 let r = ui.add(egui::TextEdit::singleline(&mut self.banks[k].name).desired_width(ui.available_width() - 8.0).hint_text(t("z. B. Abendklang", "e.g. Evening sound")));
+                if r.changed() {
+                    self.banks[k].overwrite = None;
+                    self.banks[k].note.clear();
+                }
                 save = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             });
             ui.add(egui::TextEdit::singleline(&mut self.banks[k].desc).desired_width(ui.available_width() - 8.0).hint_text(t("Beschreibung (freiwillig)", "Description (optional)")));
             ui.horizontal(|ui| {
-                if ui.button(t("Speichern", "Save")).clicked() {
+                if ui.button(self.save_label(kind)).clicked() {
                     save = true;
                 }
                 if ui.button(t("Abbrechen", "Cancel")).clicked() {
@@ -3879,6 +3931,77 @@ mod tests {
         app.load_preset(PresetKind::Tube, &name);
         app.tolerance = (app.tolerance + 0.2).min(1.0);
         assert!(app.preset_changed(PresetKind::Tube, &name), "Streuung geändert");
+    }
+
+    /// Ein vorhandener Name wird erst nach einer Warnung überschrieben; leere und mitgelieferte Namen gehen nie.
+    #[test]
+    fn saving_over_an_existing_preset_needs_a_warning_first() {
+        let mut app = App::new(None);
+        if app.engine.is_err() {
+            return;
+        }
+        let k = PresetKind::Total.index();
+        app.banks[k].user.push(Preset { name: "Mein Test".into(), description: String::new(), text: String::new(), user: true });
+        app.banks[k].name = "Mein Test".into();
+        assert_eq!(app.save_label(PresetKind::Total), t("Speichern", "Save"));
+        assert!(!app.save_preset(PresetKind::Total), "erst die Warnung");
+        assert_eq!(app.banks[k].overwrite.as_deref(), Some("Mein Test"));
+        assert_eq!(app.save_label(PresetKind::Total), t("Überschreiben", "Overwrite"));
+        assert!(app.banks[k].note.contains("Mein Test"));
+        // Anderer Name: keine Überschreib-Beschriftung mehr
+        app.banks[k].name = "Anderer".into();
+        assert_eq!(app.save_label(PresetKind::Total), t("Speichern", "Save"));
+        // Leer und mitgeliefert: nie speichern
+        app.banks[k].name = "  ".into();
+        assert!(!app.save_preset(PresetKind::Total));
+        app.banks[k].name = app.banks[k].factory[0].name.clone();
+        assert!(!app.save_preset(PresetKind::Total));
+    }
+
+    /// Das Gesamt-Preset nimmt auch die Streifen auf (Schalter, Regler, Fader); Röhren- und Platten-Presets nicht.
+    #[test]
+    fn the_total_preset_keeps_the_strips() {
+        let mut app = App::new(None);
+        let Ok(engine) = &app.engine else { return };
+        engine.set_eq_on(true);
+        engine.set_eq_bass(4.0);
+        engine.set_eq_air(6.0);
+        engine.set_loudness_on(true);
+        engine.set_loudness_offset(5.0);
+        engine.set_out_limiter(false);
+        engine.set_limiter_ceiling(-2.0);
+        engine.set_limiter_release(300.0);
+        engine.set_volume_db(-17.0);
+        engine.set_balance(0.4);
+        engine.set_muted(true);
+        engine.set_tube_bypass(true);
+        engine.set_phono_bypass(false);
+        let saved = settings::render(&app.kind_pairs(PresetKind::Total, engine));
+        for kind in [PresetKind::Tube, PresetKind::Phono] {
+            assert!(app.kind_pairs(kind, engine).iter().all(|(k, _)| !k.starts_with("eq_") && *k != "volume_db" && *k != "tube_on"), "{kind:?} bleibt ohne Streifen");
+        }
+        // Alles verstellen, dann laden
+        engine.set_eq_on(false);
+        engine.set_eq_bass(-3.0);
+        engine.set_eq_air(0.0);
+        engine.set_loudness_on(false);
+        engine.set_loudness_offset(0.0);
+        engine.set_out_limiter(true);
+        engine.set_limiter_ceiling(-0.5);
+        engine.set_limiter_release(100.0);
+        engine.set_volume_db(-3.0);
+        engine.set_balance(0.0);
+        engine.set_muted(false);
+        engine.set_tube_bypass(false);
+        engine.set_phono_bypass(true);
+        app.apply_strips(&Values::parse(&saved));
+        let Ok(engine) = &app.engine else { return };
+        let eq = engine.eq().settings;
+        assert!(eq.on && eq.bass_db == 4.0 && eq.air_db == 6.0);
+        assert!(engine.loudness_on() && engine.loudness().offset_db == 5.0);
+        assert!(!engine.out_limiter() && engine.limiter_ceiling() == -2.0 && engine.limiter_release() == 300.0);
+        assert!(engine.volume_db() == -17.0 && engine.balance() == 0.4 && engine.muted());
+        assert!(engine.tube_bypass() && !engine.phono_bypass());
     }
 
     /// Platten-, Röhren- und Gesamt-Presets: jedes berührt nur seine Strecke, das Gesamt-Preset beide.
