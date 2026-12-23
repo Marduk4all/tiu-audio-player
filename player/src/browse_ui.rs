@@ -1313,7 +1313,7 @@ mod tests {
             let size = if frame % 2 == 0 { egui::vec2(560.0, 300.0) } else { egui::vec2(1400.0, 800.0) };
             let mut input = egui::RawInput::default();
             input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size));
-            ctx.run_ui(input, |ui| app.central(ui));
+            ctx.run_ui(input, |ui| app.central(ui)).textures_delta.clear();
             if frame > 5 && !app.browser.as_ref().unwrap().loading() {
                 break;
             }
@@ -1341,7 +1341,7 @@ mod tests {
                 bottoms.push(heading(&mut c[1], "Unterordner", |ui| { ui.spinner(); }));
                 bottoms.push(heading(&mut c[2], "Titel", |ui| { let _ = ui.small_button("Alle anhängen"); }));
             });
-        });
+        }).textures_delta.clear();
         assert!(bottoms.len() >= 3 && bottoms.iter().all(|b| (b - bottoms[0]).abs() < 0.1), "{bottoms:?}");
     }
 
@@ -1356,7 +1356,7 @@ mod tests {
         app.library.add_folder(root.join("a"));
         let ctx = egui::Context::default();
         for _ in 0..400 {
-            ctx.run_ui(egui::RawInput::default(), |ui| app.central(ui));
+            ctx.run_ui(egui::RawInput::default(), |ui| app.central(ui)).textures_delta.clear();
             if !app.library.poll() {
                 break;
             }
@@ -1383,7 +1383,7 @@ mod tests {
         app.reveal_in_columns(&root.join("Jazz/Miles/a.mp3"));
         let ctx = egui::Context::default();
         for _ in 0..200 {
-            ctx.run_ui(egui::RawInput::default(), |ui| app.central(ui));
+            ctx.run_ui(egui::RawInput::default(), |ui| app.central(ui)).textures_delta.clear();
             let b = app.browser.as_mut().unwrap();
             if !b.poll() && b.scroll == 0 {
                 break;
@@ -1444,7 +1444,7 @@ mod tests {
         let mut app = App::new(None);
         app.source = SourceKind::Server;
         let ctx = egui::Context::default();
-        let mut frame = |app: &mut App| ctx.run_ui(egui::RawInput::default(), |ui| app.central(ui));
+        let mut frame = |app: &mut App| ctx.run_ui(egui::RawInput::default(), |ui| app.central(ui)).textures_delta.clear();
         frame(&mut app);
         app.server.use_login(Login::new("http://127.0.0.1:1", "u", "p").unwrap(), None);
         for _ in 0..1500 {

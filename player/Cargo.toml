@@ -28,6 +28,11 @@ sys-locale = "0.3.2"
 tube-dsp = { version = "0.1.0", path = "../tube-dsp" }
 ureq = "3"
 
+# Verbindungsart des Ausgabegeräts (USB, Bluetooth, AirPlay …), siehe output.rs
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-audio = "0.3.2"
+objc2-core-foundation = "0.3"
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

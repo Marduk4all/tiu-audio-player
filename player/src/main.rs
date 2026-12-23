@@ -138,6 +138,15 @@ struct App {
     plan: player::strips::Plan,
     /// `plan` ist schon aus dem unteren Bereich berechnet (davor gilt die Fensterbreite als Schätzung).
     plan_set: bool,
+    /// Standard-Ausgabegerät für die Anzeige unten, und wann es zuletzt abgefragt wurde.
+    output_info: Option<player::output::Output>,
+    output_checked: Option<std::time::Instant>,
+    /// Alle Ausgabegeräte (Kennung, Name) für die Auswahl unten.
+    outputs: Vec<(String, String)>,
+    /// Gewünschtes Gerät (gespeichert); `None` folgt dem System. Fehlt es gerade, spielt das Standardgerät.
+    output_choice: Option<String>,
+    /// Das gewünschte Gerät ließ sich nicht öffnen: erst nach erneutem Anstecken wieder versuchen.
+    output_failed: bool,
     rng: u64,
     /// Oberkante der Warteschlangen-Zeile (letztes Bild) und gewünschte Höhe nach Doppelklick auf den Trenner.
     queue_top: f32,
@@ -389,6 +398,11 @@ impl App {
             loud_flash_at: None,
             plan: player::strips::Plan::FULL,
             plan_set: false,
+            output_info: None,
+            output_checked: None,
+            outputs: Vec::new(),
+            output_choice: None,
+            output_failed: false,
             rng: abx_seed() | 1,
             queue_top: f32::NAN,
             queue_reset: None,
@@ -1216,6 +1230,7 @@ impl App {
             ("server_sub", self.server.played.as_ref().and_then(|p| p.1.clone()).unwrap_or_default()),
             ("folder", self.folder.as_ref().map_or(String::new(), |f| f.to_string_lossy().to_string())),
             // In dieser Sitzung nichts gespielt: die Marke in den Spalten behält den Titel von vorher
+            ("audio_device", self.output_choice.clone().unwrap_or_default()),
             ("last_track", self.last_track.and_then(|i| self.tracks.get(i)).map(|t| t.path.as_path()).or_else(|| self.column_mark()).map_or(String::new(), |p| p.to_string_lossy().to_string())),
         ]);
         if let Some((size, pos)) = self.window {
@@ -1580,9 +1595,54 @@ impl App {
         }
     }
 
+    /// Fragt Geräte und Ausgabeweg alle zwei Sekunden neu ab und folgt dem Abziehen und Anstecken.
+    /// Unter Linux nur nach einem Wechsel, weil die Abfrage dort die Geräte öffnet.
+    fn refresh_output(&mut self, ctx: &egui::Context) {
+        const EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+        let live = cfg!(any(target_os = "macos", windows));
+        let lost = self.engine.as_ref().is_ok_and(|e| e.take_output_lost());
+        if lost || self.output_checked.is_none_or(|at| live && at.elapsed() >= EVERY) {
+            self.outputs = player::output::list();
+            if let Ok(engine) = &mut self.engine {
+                let present = self.output_choice.as_ref().is_some_and(|c| self.outputs.iter().any(|(id, _)| id == c));
+                self.output_failed &= present;
+                if lost || (engine.output_device().is_some() && !present) {
+                    if let Err(e) = engine.set_output(None) {
+                        self.status = e;
+                    }
+                } else if present && !self.output_failed && engine.output_device() != self.output_choice.as_deref() {
+                    if let Err(e) = engine.set_output(self.output_choice.as_deref()) {
+                        self.status = e;
+                        self.output_failed = true;
+                    }
+                }
+            }
+            let active = self.engine.as_ref().ok().and_then(|e| e.output_device());
+            self.output_info = player::output::current(active);
+            self.output_checked = Some(std::time::Instant::now());
+        }
+        if live {
+            ctx.request_repaint_after(EVERY);
+        }
+    }
+
+    /// Auswahl in der Liste: sofort umschalten und merken.
+    fn choose_output(&mut self, choice: Option<String>) {
+        self.output_choice = choice;
+        self.output_failed = false;
+        if let Ok(engine) = &mut self.engine {
+            if let Err(e) = engine.set_output(self.output_choice.as_deref()) {
+                self.status = e;
+                self.output_failed = true;
+            }
+        }
+        self.output_checked = None;
+    }
+
     /// Unten: Wellenform mit Position und Status.
     fn transport_bar(&mut self, ui: &mut egui::Ui) {
         let limit = ui.ctx().content_rect().height() * 0.4;
+        self.refresh_output(ui.ctx());
         egui::Panel::bottom("transport").show(ui, |ui| {
             grip(ui, &mut self.wave_h, 28.0, limit.max(60.0));
             let duration = self.duration();
@@ -1598,6 +1658,7 @@ impl App {
             ui.add_space(4.0);
             // Links die Grafiken, rechts das Klang-Panel, dazwischen Meldungen (Fehler, Ende der Liste)
             ui.horizontal(|ui| {
+                let row = ui.max_rect();
                 let label = if self.show_graphs { t("Grafiken ausblenden", "Hide graphs") } else { t("Grafiken einblenden", "Show graphs") };
                 if ui.selectable_label(self.show_graphs, label).on_hover_text(t("Kennlinie, Frequenzgang und Oberwellen", "Transfer curve, frequency response and harmonics")).clicked() {
                     self.show_graphs = !self.show_graphs;
@@ -1608,12 +1669,66 @@ impl App {
                         self.show_side = !self.show_side;
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.add(egui::Label::new(egui::RichText::new(&self.status).weak().small()).truncate());
+                        self.status_and_output(ui, row.center().x);
                     });
                 });
             });
             ui.add_space(2.0);
         });
+    }
+
+    /// Zwischen den beiden Panel-Schaltern: links die Meldung, in der Fenstermitte der Ausgabeweg.
+    fn status_and_output(&mut self, ui: &mut egui::Ui, middle: f32) {
+        let free = ui.available_rect_before_wrap();
+        let gap = ui.spacing().item_spacing.x * 2.0;
+        let mut status_right = free.right();
+        if let Some(out) = self.output_info.clone() {
+            let prefix = format!("{}:", t("Audioausgang", "Audio output"));
+            let text = out.summary();
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let measure = |s: &str| ui.painter().layout_no_wrap(s.to_string(), font.clone(), ui.visuals().text_color()).size().x;
+            let prefix_w = measure(&prefix) + ui.spacing().item_spacing.x;
+            // Platz für den Pfeil und die Ränder der Auswahl
+            let extra = ui.spacing().icon_width + ui.spacing().icon_spacing + 2.0 * ui.spacing().button_padding.x + 4.0;
+            // Mittig im Fenster; wird es eng, rückt die Anzeige in den freien Platz und wird gekürzt.
+            let width = (prefix_w + measure(&text) + extra).min(free.width());
+            let left = (middle - width / 2.0).min(free.right() - width).max(free.left());
+            let rect = egui::Rect::from_min_size(egui::pos2(left, free.top()), egui::vec2(width, free.height()));
+            let mut tip = t("Ausgabegerät wählen. Dahinter stehen Verbindungsart und Abtastrate.", "Choose the output device. Connection type and sample rate follow its name.").to_string();
+            if let (Ok(engine), Some(rate)) = (&self.engine, out.rate)
+                && engine.out_rate() != rate
+            {
+                let (app, device) = (player::output::khz(engine.out_rate()), player::output::khz(rate));
+                tip += &tf!("\nDie App rechnet mit {app}, der Ton wird auf {device} umgewandelt.", "\nThe app runs at {app}, the sound is converted to {device}.");
+            }
+            if out.link == Some(player::output::Link::Bluetooth) {
+                tip += t("\nBluetooth überträgt in der Regel verlustbehaftet.", "\nBluetooth usually transmits lossy.");
+            }
+            let mut choice = self.output_choice.clone();
+            let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            row.label(prefix);
+            egui::ComboBox::from_id_salt("audio_output")
+                .selected_text(text)
+                .width((width - prefix_w).max(40.0))
+                .truncate()
+                .show_ui(&mut row, |ui| {
+                    ui.selectable_value(&mut choice, None, t("Systemstandard", "System default"));
+                    for (id, name) in &self.outputs {
+                        ui.selectable_value(&mut choice, Some(id.clone()), name);
+                    }
+                })
+                .response
+                .on_hover_text(tip);
+            if choice != self.output_choice {
+                self.choose_output(choice);
+            }
+            status_right = rect.left() - gap;
+        }
+        if status_right - free.left() > 20.0 && !self.status.is_empty() {
+            let rect = egui::Rect::from_min_max(free.min, egui::pos2(status_right, free.bottom()));
+            let mut left = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            left.add(egui::Label::new(egui::RichText::new(&self.status).weak().small()).truncate());
+        }
     }
 
     /// Über der Wellenform: Kennlinie, Frequenzgang und Oberwellen, immer sichtbar; die Höhe ist per Ziehen am Rand einstellbar.
@@ -3739,6 +3854,8 @@ fn main() -> eframe::Result {
                 }
                 app.restore_last_track(saved.text("last_track"));
             }
+            // Gewähltes Ausgabegerät: die erste Abfrage schaltet dorthin um
+            app.output_choice = saved.text("audio_device").filter(|v| !v.is_empty()).map(str::to_string);
             // Zuletzt gewählte Quelle (nach dem Ordner, der auf „Dateien“ stellt)
             if let Some(source) = saved.text("source").and_then(browse_ui::SourceKind::from_key) {
                 app.source = source;
@@ -3778,7 +3895,7 @@ mod tests {
                 app.transport_bar(ui);
                 app.graph_panel(ui);
                 bottom = ui.available_rect_before_wrap().bottom();
-            });
+            }).textures_delta.clear();
             tops.push(top);
             bottoms.push(bottom);
         }
@@ -3825,7 +3942,7 @@ mod tests {
                     let mut images = Default::default();
                     player::header::header(ui, &mut images, STAGE_BUTTONS_WIDTH, |ui| app.stage_buttons(ui));
                     tops.push(ui.available_rect_before_wrap().top());
-                });
+                }).textures_delta.clear();
             }
             assert!((tops[5] - tops[3]).abs() < 0.5, "{width}: {tops:?}");
             tops[5]
@@ -3867,7 +3984,7 @@ mod tests {
                         ctx.run_ui(input, |ui| {
                             app.side_panel(ui);
                             width = 1400.0 - ui.available_rect_before_wrap().right();
-                        });
+                        }).textures_delta.clear();
                         widths.push(width.round());
                     }
                     seen.push((tab == Tab::Sound, tab == Tab::Details, route == Route::Phono, widths));
@@ -4300,7 +4417,7 @@ mod tests {
                 let mut input = egui::RawInput::default();
                 input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1700.0, 700.0)));
                 input.time = Some(frame as f64 * 0.033);
-                ctx.run_ui(input, |ui| app.strip_row(ui));
+                ctx.run_ui(input, |ui| app.strip_row(ui)).textures_delta.clear();
             }
         }
         assert!((player::strips::ROW_WIDTH - player::strips::Plan::FULL.row_width()).abs() < 0.01);

@@ -13,6 +13,7 @@ use crate::loudness::{self, Loudness};
 use crate::truepeak::{TruePeakLimiter, WARN_REDUCTION_DB};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
@@ -20,7 +21,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use audioadapter_buffers::direct::InterleavedSlice;
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 use rtrb::{Consumer, Producer, RingBuffer};
 use rubato::{Fft, FixedSync, Resampler};
@@ -152,6 +153,8 @@ struct Shared {
     peak_neg: AtomicU32,
     /// Vom Callback gespielte Frames (zählt nur, wenn wirklich Daten gespielt wurden).
     consumed: AtomicU64,
+    /// Das Ausgabegerät ist verschwunden oder der Stream unbrauchbar.
+    output_lost: AtomicBool,
     /// Stand von `consumed`, bei dem der aktuelle Titel (ab `start_s`) beginnt.
     track_base: AtomicU64,
     /// Stelle im Titel (Sekunden, f64-Bits), an der die Wiedergabe begann (nach einem Sprung).
@@ -485,6 +488,7 @@ impl Dsp {
             consumed: AtomicU64::new(0),
             track_base: AtomicU64::new(0),
             start_s: AtomicU64::new(0),
+            output_lost: AtomicBool::new(false),
         });
         let (tx, rx) = mpsc::channel();
         (Self::new(sample_rate, shared, TubeModel::new(sample_rate as f32), rx), tx)
@@ -852,7 +856,11 @@ pub const DEFAULT_OUT_TRIM_DB: f32 = -5.0;
 
 pub struct Engine {
     // Muss am Leben bleiben; das Stream-Objekt ist nicht `Send`, also bleibt die Engine im GUI-Thread.
-    _stream: Stream,
+    stream: Option<Stream>,
+    /// Ende des Puffers zum Audio-Callback; überdauert den Wechsel des Ausgabegeräts.
+    consumer: Arc<Mutex<Consumer<f32>>>,
+    /// Gewähltes Ausgabegerät; `None` folgt dem Standardgerät des Systems.
+    device: Option<String>,
     cmd_tx: Sender<Cmd>,
     event_rx: Receiver<Event>,
     shared: Arc<Shared>,
@@ -876,16 +884,12 @@ pub struct Engine {
 impl Engine {
     /// Startet die Wiedergabe mit der ersten Vorstufe und der ersten Endstufe des Katalogs.
     pub fn new(catalog: Catalog) -> Result<Self, String> {
-        let host = cpal::default_host();
-        let device = host
-            .default_output_device()
-            .ok_or(crate::i18n::t("Kein Audio-Ausgabegerät gefunden", "No audio output device found"))?;
-        let supported = device
+        let supported = crate::output::device(None)
+            .ok_or(crate::i18n::t("Kein Audio-Ausgabegerät gefunden", "No audio output device found"))?
             .default_output_config()
             .map_err(|e| crate::tf!("Ausgabeformat nicht lesbar: {e}", "Output format unreadable: {e}"))?;
-        let format = supported.sample_format();
-        let config: StreamConfig = supported.into();
-        let out_rate = config.sample_rate;
+        // Mit dieser Rate rechnet die App; andere Geräte bekommen umgewandelten Ton.
+        let out_rate = supported.sample_rate();
 
         // ca. 200 ms Stereo.
         let frames = (out_rate as usize / 5).max(2048);
@@ -961,19 +965,11 @@ impl Engine {
             consumed: AtomicU64::new(0),
             track_base: AtomicU64::new(0),
             start_s: AtomicU64::new(0),
+            output_lost: AtomicBool::new(false),
         });
 
-        let stream = match format {
-            SampleFormat::F32 => build_stream::<f32>(&device, config, consumer, shared.clone()),
-            SampleFormat::I16 => build_stream::<i16>(&device, config, consumer, shared.clone()),
-            SampleFormat::I32 => build_stream::<i32>(&device, config, consumer, shared.clone()),
-            SampleFormat::U16 => build_stream::<u16>(&device, config, consumer, shared.clone()),
-            SampleFormat::F64 => build_stream::<f64>(&device, config, consumer, shared.clone()),
-            other => return Err(crate::tf!("Nicht unterstütztes Ausgabeformat: {other}", "Unsupported output format: {other}")),
-        }?;
-        stream
-            .play()
-            .map_err(|e| crate::tf!("Audioausgabe startet nicht: {e}", "Audio output does not start: {e}"))?;
+        let consumer = Arc::new(Mutex::new(consumer));
+        let stream = open_output(None, out_rate, consumer.clone(), shared.clone())?;
 
         let mut cache = TableCache::default();
         let first = |slot| catalog.sections(slot).first().map(|s| s.name.clone());
@@ -1006,7 +1002,9 @@ impl Engine {
         };
 
         Ok(Self {
-            _stream: stream,
+            stream: Some(stream),
+            consumer,
+            device: None,
             cmd_tx,
             event_rx,
             shared,
@@ -1021,6 +1019,43 @@ impl Engine {
             response_dirty: Cell::new(true),
             phono_curve: RefCell::new(phono_curve),
         })
+    }
+
+    /// Abtastrate, mit der die App rechnet und ans System ausgibt (beim Start festgelegt).
+    pub fn out_rate(&self) -> u32 {
+        self.out_rate
+    }
+
+    /// Gewähltes Ausgabegerät; `None` folgt dem Standardgerät des Systems.
+    pub fn output_device(&self) -> Option<&str> {
+        self.device.as_deref()
+    }
+
+    /// Wechselt das Ausgabegerät. Gelingt das nicht, spielt wieder das bisherige (sonst das Standardgerät).
+    pub fn set_output(&mut self, id: Option<&str>) -> Result<(), String> {
+        // Erst schließen: der alte Callback darf nicht mehr aus dem Puffer lesen.
+        self.stream = None;
+        self.shared.output_lost.store(false, Ordering::Relaxed);
+        match open_output(id, self.out_rate, self.consumer.clone(), self.shared.clone()) {
+            Ok(stream) => {
+                self.stream = Some(stream);
+                self.device = id.map(str::to_string);
+                Ok(())
+            }
+            Err(message) => {
+                self.stream = open_output(self.device.as_deref(), self.out_rate, self.consumer.clone(), self.shared.clone()).ok();
+                if self.stream.is_none() {
+                    self.device = None;
+                    self.stream = open_output(None, self.out_rate, self.consumer.clone(), self.shared.clone()).ok();
+                }
+                Err(message)
+            }
+        }
+    }
+
+    /// Meldet einmal, dass die Ausgabe verloren ging.
+    pub fn take_output_lost(&self) -> bool {
+        self.shared.output_lost.swap(false, Ordering::Relaxed)
     }
 
     pub fn catalog(&self) -> &Catalog {
@@ -1695,43 +1730,131 @@ fn measure_response(model: &mut TubeModel) -> Vec<[f64; 2]> {
 
 // ---------------------------------------------------------------- Audio-Callback
 
+/// Öffnet den Stream zum Gerät `id` (`None`: Standardgerät) in dessen eigenem Format.
+fn open_output(id: Option<&str>, engine_rate: u32, consumer: Arc<Mutex<Consumer<f32>>>, shared: Arc<Shared>) -> Result<Stream, String> {
+    let device = crate::output::device(id)
+        .ok_or(crate::i18n::t("Kein Audio-Ausgabegerät gefunden", "No audio output device found"))?;
+    let supported = device
+        .default_output_config()
+        .map_err(|e| crate::tf!("Ausgabeformat nicht lesbar: {e}", "Output format unreadable: {e}"))?;
+    let format = supported.sample_format();
+    let config: StreamConfig = supported.into();
+    let feed = Feed::new(engine_rate, config.sample_rate)?;
+    let stream = match format {
+        SampleFormat::F32 => build_stream::<f32>(&device, config, consumer, shared, feed),
+        SampleFormat::I16 => build_stream::<i16>(&device, config, consumer, shared, feed),
+        SampleFormat::I32 => build_stream::<i32>(&device, config, consumer, shared, feed),
+        SampleFormat::U16 => build_stream::<u16>(&device, config, consumer, shared, feed),
+        SampleFormat::F64 => build_stream::<f64>(&device, config, consumer, shared, feed),
+        other => return Err(crate::tf!("Nicht unterstütztes Ausgabeformat: {other}", "Unsupported output format: {other}")),
+    }?;
+    stream
+        .play()
+        .map_err(|e| crate::tf!("Audioausgabe startet nicht: {e}", "Audio output does not start: {e}"))?;
+    Ok(stream)
+}
+
+/// Holt Stereo-Frames aus dem Puffer und wandelt sie, falls das Gerät eine andere Rate hat.
+/// Alle Puffer werden vorher angelegt, im Callback wird nichts reserviert.
+struct Feed {
+    convert: Option<Box<Convert>>,
+}
+
+struct Convert {
+    fft: Fft<f32>,
+    input: Vec<f32>,
+    output: Vec<f32>,
+    /// Nächstes und Anzahl der fertigen Frames in `output`.
+    pos: usize,
+    len: usize,
+}
+
+impl Feed {
+    fn new(in_rate: u32, out_rate: u32) -> Result<Self, String> {
+        if in_rate == out_rate {
+            return Ok(Self { convert: None });
+        }
+        let fft = Fft::<f32>::new(in_rate as usize, out_rate as usize, 1024, 2, FixedSync::Input)
+            .map_err(|e| format!("Resampler: {e}"))?;
+        let input = vec![0.0; fft.input_frames_next() * 2];
+        let output = vec![0.0; fft.output_frames_max() * 2];
+        Ok(Self { convert: Some(Box::new(Convert { fft, input, output, pos: 0, len: 0 })) })
+    }
+
+    /// Verwirft schon Gewandeltes (Titelwechsel).
+    fn reset(&mut self) {
+        if let Some(c) = &mut self.convert {
+            c.fft.reset();
+            c.pos = 0;
+            c.len = 0;
+        }
+    }
+
+    /// Nächstes Frame in Geräterate; `consumed` zählt die aus dem Puffer genommenen Frames.
+    fn next(&mut self, consumer: &mut Consumer<f32>, consumed: &AtomicU64) -> (f32, f32) {
+        // Der Decoder schreibt immer ganze Stereo-Frames. Unterlauf: Stille.
+        let mut pop = || match (consumer.pop(), consumer.pop()) {
+            (Ok(l), Ok(r)) => {
+                consumed.fetch_add(1, Ordering::Relaxed);
+                (l, r)
+            }
+            _ => (0.0, 0.0),
+        };
+        let Some(c) = &mut self.convert else { return pop() };
+        if c.pos >= c.len {
+            for frame in c.input.chunks_exact_mut(2) {
+                (frame[0], frame[1]) = pop();
+            }
+            let need = c.input.len() / 2;
+            let cap = c.output.len() / 2;
+            let input = InterleavedSlice::new(&c.input[..], 2, need).expect("Eingabepuffer");
+            let mut output = InterleavedSlice::new_mut(&mut c.output[..], 2, cap).expect("Ausgabepuffer");
+            c.len = c.fft.process_into_buffer(&input, &mut output, None).map_or(0, |(_, written)| written);
+            c.pos = 0;
+            if c.len == 0 {
+                return (0.0, 0.0);
+            }
+        }
+        let frame = (c.output[c.pos * 2], c.output[c.pos * 2 + 1]);
+        c.pos += 1;
+        frame
+    }
+}
+
 fn build_stream<T>(
     device: &cpal::Device,
     config: StreamConfig,
-    mut consumer: Consumer<f32>,
+    consumer: Arc<Mutex<Consumer<f32>>>,
     shared: Arc<Shared>,
+    mut feed: Feed,
 ) -> Result<Stream, String>
 where
     T: SizedSample + FromSample<f32>,
 {
     let channels = config.channels as usize;
-    let mut seen_flush = 0u64;
+    let mut seen_flush = shared.flush_ack.load(Ordering::Acquire);
+    let errors = shared.clone();
 
     device
         .build_output_stream(
             config,
             move |data: &mut [T], _| {
+                // Nur während eines Gerätewechsels kann die Sperre belegt sein.
+                let Ok(mut consumer) = consumer.try_lock() else {
+                    data.fill(T::from_sample(0.0f32));
+                    return;
+                };
                 // Puffer auf Wunsch des Decoders leeren (Titelwechsel).
                 let request = shared.flush_request.load(Ordering::Acquire);
                 if request != seen_flush {
                     while consumer.pop().is_ok() {}
+                    feed.reset();
                     seen_flush = request;
                     shared.flush_ack.store(request, Ordering::Release);
                 }
                 let paused = shared.paused.load(Ordering::Relaxed);
                 for frame in data.chunks_mut(channels) {
-                    let (l, r) = if paused {
-                        (0.0, 0.0)
-                    } else {
-                        // Der Decoder schreibt immer ganze Stereo-Frames.
-                        match (consumer.pop(), consumer.pop()) {
-                            (Ok(l), Ok(r)) => {
-                                shared.consumed.fetch_add(1, Ordering::Relaxed);
-                                (l, r)
-                            }
-                            _ => (0.0, 0.0), // Unterlauf: Stille
-                        }
-                    };
+                    let (l, r) = if paused { (0.0, 0.0) } else { feed.next(&mut consumer, &shared.consumed) };
                     match frame {
                         [mono] => *mono = T::from_sample((l + r) * 0.5),
                         [left, right, rest @ ..] => {
@@ -1743,7 +1866,12 @@ where
                     }
                 }
             },
-            |err| eprintln!("Audio-Fehler: {err}"),
+            move |err| {
+                eprintln!("Audio-Fehler: {err}");
+                if matches!(err.kind(), cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated) {
+                    errors.output_lost.store(true, Ordering::Relaxed);
+                }
+            },
             None,
         )
         .map_err(|e| crate::tf!("Audioausgabe nicht verfügbar: {e}", "Audio output not available: {e}"))
@@ -2050,6 +2178,24 @@ mod tests {
 
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn feed_converts_to_the_device_rate_and_counts_engine_frames() {
+        for (from, to) in [(48_000u32, 44_100u32), (44_100, 96_000), (48_000, 48_000)] {
+            let (mut prod, mut cons) = RingBuffer::<f32>::new(from as usize * 4);
+            for _ in 0..from * 2 {
+                prod.push(0.25).unwrap();
+            }
+            let consumed = AtomicU64::new(0);
+            let mut feed = Feed::new(from, to).unwrap();
+            let out: Vec<(f32, f32)> = (0..to / 2).map(|_| feed.next(&mut cons, &consumed)).collect();
+            // eine halbe Sekunde Ausgabe verbraucht eine halbe Sekunde Eingabe (bis auf einen Block)
+            let used = consumed.load(Ordering::Relaxed) as i64;
+            assert!((used - i64::from(from / 2)).abs() < 3000, "{from}->{to}: {used}");
+            let (l, r) = out[out.len() - 100];
+            assert!((l - 0.25).abs() < 0.01 && (r - 0.25).abs() < 0.01, "{from}->{to}: {l} {r}");
+        }
+    }
 
     /// Erzeugt mit ffmpeg eine 1-s-Sinus-MP3 (1 kHz, Amplitude 0,5).
     fn make_mp3(dir: &Path, name: &str, rate: u32, channels: u32) -> Option<PathBuf> {
