@@ -14,6 +14,8 @@ Der TIU Audio Player spielt Musik durch eine Simulation: erst eine **Schallplatt
 
 Beim ersten Start sind Platte und Röhre an, die Hilfetexte, das Klang-Panel und die Grafiken ausgeblendet, und das Erscheinungsbild folgt dem System. Unterstützte Formate: MP3, M4A (AAC und ALAC), FLAC, Ogg Vorbis, WAV, AIFF.
 
+Beim ersten Start bietet der Bildschirm die vier Quellen direkt an (Ordner öffnen, Bibliothek anlegen, Musikserver einrichten, Audio-CD abspielen).
+
 Tastatur: **Leertaste** = Play/Pause, **← →** = 5 Sekunden springen.
 
 ## Das Fenster
@@ -25,6 +27,7 @@ Von oben nach unten:
 - **Warteschlange und Streifen.** Eine Reihe aus Warteschlange, Album, Transport, Vinyl, Röhre, Lautstärke und Limiter.
 - **Grafiken** (einblendbar). Sie folgen der gewählten Strecke: bei der Röhre Kennlinie, Frequenzgang und Oberwellen, bei der Platte Frequenzgang, Abtastverzerrung und Kanaltrennung. Die Höhe lässt sich am Griff darüber ziehen.
 - **Wellenform.** Die Lautstärke-Form des Titels mit dem Namen als Wasserzeichen. Klick oder Ziehen springt.
+- **Audioausgang** (ganz unten in der Mitte). Wählt das Ausgabegerät und zeigt Verbindungsart und Abtastrate. *Systemstandard* folgt dem Betriebssystem; ein eigenes Gerät wird gespeichert. Linux nennt meist keine Verbindungsart. AirPlay wählst du unter macOS im Kontrollzentrum.
 - **Klang-Panel** (einblendbar, rechts). Oben **Platte | Röhre**, darunter die Reiter *Klang*, *Feinheiten* und *Hörtest*.
 
 ![Grafikzeile der Röhre: Kennlinie, Frequenzgang, Oberwellen](images/graphs-de.png)

@@ -14,6 +14,8 @@ TIU Audio Player plays your music through a simulation: first a **vinyl record**
 
 On first start vinyl and tube are on; the help texts, the sound panel and the graphs are hidden, and the appearance follows the system. Supported formats: MP3, M4A (AAC and ALAC), FLAC, Ogg Vorbis, WAV, AIFF.
 
+On first start the screen offers the four sources directly (open a folder, create a library, set up a music server, play an audio CD).
+
 Keyboard: **Space** = play/pause, **← →** = skip 5 seconds.
 
 ## The window
@@ -25,6 +27,7 @@ From top to bottom:
 - **Queue and strips.** One row made of queue, album, transport, vinyl, tube, volume and limiter.
 - **Graphs** (can be shown). They follow the chosen chain: for the tube transfer curve, frequency response and harmonics; for the vinyl frequency response, tracing distortion and channel separation. Drag the handle above to change the height.
 - **Waveform.** The loudness shape of the track with its name as a watermark. Click or drag to seek.
+- **Audio output** (at the very bottom, in the middle). Chooses the output device and shows connection type and sample rate. *System default* follows the operating system; a device of your own is remembered. Linux usually does not report the connection type. On macOS, choose AirPlay in Control Centre.
 - **Sound panel** (can be shown, on the right). **Vinyl | Tube** at the top, then the tabs *Sound*, *Details* and *Listening test*.
 
 ![Graphs of the tube chain: transfer curve, frequency response, harmonics](../images/graphs-en.png)
