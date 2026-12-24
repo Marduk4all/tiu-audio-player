@@ -302,7 +302,9 @@ impl AbxScope {
 }
 
 /// Namen der Start-Presets („Willkommen!“) je Art.
-const START_TUBE: &str = "Start-Preset (Willkommen!)";
+const START_TUBE: &str = "Start-Preset Röhre (Willkommen!)";
+/// So hieß das Start-Preset der Röhre bis 0.9.2; steht noch in Einstellungsdateien.
+const START_TUBE_OLD: &str = "Start-Preset (Willkommen!)";
 const START_PHONO: &str = "Start-Preset Vinyl (Willkommen!)";
 const START_TOTAL: &str = "Start-Preset Gesamt (Willkommen!)";
 
@@ -855,6 +857,7 @@ impl App {
         for (kind, key) in [(PresetKind::Tube, "preset"), (PresetKind::Phono, "preset_phono"), (PresetKind::Total, "preset_total")] {
             // Fehlt der Schlüssel (erster Start, alte Datei), bleibt das Start-Preset stehen
             if let Some(name) = v.text(key) {
+                let name = if name == START_TUBE_OLD { START_TUBE } else { name };
                 self.banks[kind.index()].current = Some(name.to_string()).filter(|n| !n.is_empty());
             }
         }
@@ -1830,6 +1833,57 @@ impl App {
         });
     }
 
+    /// Noch nichts geöffnet, keine Bibliothek und keine andere Quelle gewählt.
+    fn first_start(&self) -> bool {
+        self.tracks.is_empty() && self.browser.is_none() && self.source == browse_ui::SourceKind::Files && self.library.index.roots.is_empty()
+    }
+
+    /// Begrüßung an der Stelle der Spalten: die Quellenzeile und je ein Knopf für jede Quelle.
+    /// Warteschlange und Streifen darunter bleiben bedienbar.
+    fn welcome(&mut self, ui: &mut egui::Ui) {
+        use browse_ui::SourceKind;
+        self.source_bar(ui);
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add_space((ui.available_height() * 0.08).min(40.0));
+                ui.heading("TIU Audio Player");
+                ui.label(t("Woher soll die Musik kommen?", "Where should the music come from?"));
+                ui.add_space(10.0);
+                let button = |ui: &mut egui::Ui, label: &str, tip: &str| ui.add_sized([280.0, 30.0], egui::Button::new(egui::RichText::new(label).strong())).on_hover_text(tip).clicked();
+                if button(ui, t("Ordner mit Musik öffnen …", "Open a music folder …"), t("Die Ordner so durchblättern, wie sie auf der Platte liegen", "Browse the folders as they are on disk"))
+                    && let Some(folder) = rfd::FileDialog::new().pick_folder()
+                {
+                    self.load_folder(folder);
+                }
+                if button(ui, t("Bibliothek anlegen …", "Create a library …"), t("Alle Titel eines Ordners nach Künstler und Album sortieren", "Sort all tracks of a folder by artist and album"))
+                    && let Some(folder) = rfd::FileDialog::new().pick_folder()
+                {
+                    self.source = SourceKind::Library;
+                    self.library.add_folder(folder);
+                }
+                if button(ui, t("Musikserver einrichten …", "Set up a music server …"), t("Navidrome, Airsonic, Gonic und andere Subsonic-Server", "Navidrome, Airsonic, Gonic and other Subsonic servers")) {
+                    self.source = SourceKind::Server;
+                }
+                if button(ui, t("Audio-CD abspielen", "Play an audio CD"), t("Die eingelegte CD suchen", "Look for the inserted CD")) {
+                    self.source = SourceKind::Cd;
+                }
+                ui.add_space(4.0);
+                hint(ui, t("oder einen Ordner bzw. eine Datei ins Fenster ziehen", "or drop a folder or a file onto the window"));
+                ui.add_space(12.0);
+                ui.group(|ui| {
+                    ui.set_max_width(460.0);
+                    player::theme::heading(ui, t("So geht's", "How it works"));
+                    ui.label(t("1.  Quelle wählen und einen Titel anklicken (oder Play).", "1.  Choose a source and click a track (or Play)."));
+                    ui.label(t("2.  Vinyl und Röhre an- und ausschalten und vergleichen.", "2.  Switch vinyl and tube on and off and compare."));
+                    ui.label(t("3.  Im Klang-Panel Röhren wählen und Pegel verändern.", "3.  In the sound panel, choose tubes and change levels."));
+                    ui.label(t("4.  Ganz unten den Audioausgang wählen.", "4.  Choose the audio output at the very bottom."));
+                });
+                ui.add_space(6.0);
+                hint(ui, t("Formate: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF", "Formats: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF"));
+            });
+        });
+    }
+
     /// Mitte: Titelliste, oder beim ersten Start eine kurze Anleitung.
     fn central(&mut self, ui: &mut egui::Ui) {
         let reading = self.browser.as_mut().is_some_and(|b| b.poll());
@@ -1837,43 +1891,6 @@ impl App {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
         }
         egui::CentralPanel::default().show(ui, |ui| {
-            if self.tracks.is_empty() && self.browser.is_none() && self.source == browse_ui::SourceKind::Files && self.library.index.roots.is_empty() {
-                ui.vertical_centered(|ui| {
-                    ui.add_space((ui.available_height() * 0.18).min(80.0));
-                    ui.heading("TIU Audio Player");
-                    ui.add_space(6.0);
-                    ui.label(t("Musik hören und dabei den Klang einer Röhrenschaltung formen.", "Listen to music and shape the sound of a tube circuit."));
-                    ui.add_space(16.0);
-                    if ui.add_sized([240.0, 36.0], egui::Button::new(egui::RichText::new(t("Ordner mit Musik öffnen …", "Open a music folder …")).strong())).clicked() {
-                        if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-                            self.load_folder(folder);
-                        }
-                    }
-                    ui.add_space(4.0);
-                    self.open_menu(ui);
-                    ui.add_space(4.0);
-                    if ui.add_sized([240.0, 28.0], egui::Button::new(t("Bibliothek anlegen …", "Create a library …"))).clicked() {
-                        if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-                            self.source = browse_ui::SourceKind::Library;
-                            self.library.add_folder(folder);
-                        }
-                    }
-                    ui.add_space(4.0);
-                    hint(ui, t("oder einen Ordner bzw. eine Datei ins Fenster ziehen", "or drop a folder or a file onto the window"));
-                    ui.add_space(16.0);
-                    ui.group(|ui| {
-                        ui.set_max_width(420.0);
-                        player::theme::heading(ui, t("So geht's", "How it works"));
-                        ui.label(t("1.  Ordner öffnen und einen Titel anklicken (oder Play).", "1.  Open a folder and click a track (or Play)."));
-                        ui.label(t("2.  Oben „Vinyl Stage“ und „Tube Stage“ an- und ausschalten und vergleichen.", "2.  Switch “Vinyl Stage” and “Tube Stage” on and off at the top and compare."));
-                        ui.label(t("3.  Rechts im Klang-Panel Röhren wählen und Pegel verändern.", "3.  In the sound panel on the right, choose tubes and change levels."));
-                        ui.label(t("4.  Im Reiter „Hörtest“ prüfen, ob du den Unterschied wirklich hörst.", "4.  In the “Listening test” tab, check whether you really hear the difference."));
-                    });
-                    ui.add_space(8.0);
-                    hint(ui, t("Formate: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF", "Formats: MP3, M4A (AAC/ALAC), FLAC, Ogg Vorbis, WAV, AIFF"));
-                });
-                return;
-            }
             let mut action = None;
             let height = ui.available_height();
             let strips_on = self.use_strips(ui.ctx());
@@ -1937,7 +1954,9 @@ impl App {
                 }
             }
             egui::CentralPanel::default().show(ui, |ui| {
-                if let Some(a) = self.browser_columns(ui) {
+                if self.first_start() {
+                    self.welcome(ui);
+                } else if let Some(a) = self.browser_columns(ui) {
                     action = Some(a);
                 }
             });
@@ -3903,6 +3922,22 @@ mod tests {
         assert!(tops[0] > 10.0 && tops[0] < 90.0, "obere Zeile {:?}", tops);
         assert!(tops[1..].iter().all(|t| (t - tops[3]).abs() < 0.5), "obere Zeile wächst: {tops:?}");
         assert!(bottoms[1..].iter().all(|b| (b - bottoms[3]).abs() < 0.5), "untere Leisten wachsen: {bottoms:?}");
+    }
+
+    /// Beim ersten Start bleiben Warteschlange und Streifen unter der Begrüßung bedienbar.
+    #[test]
+    fn first_start_keeps_the_strips() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(None);
+        assert!(app.first_start());
+        for _ in 0..3 {
+            let mut input = egui::RawInput::default();
+            input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0)));
+            ctx.run_ui(input, |ui| app.central(ui)).textures_delta.clear();
+        }
+        if app.engine.is_ok() {
+            assert!(app.transport_rect.is_some(), "der Transport-Streifen fehlt");
+        }
     }
 
     /// Die Schalter stehen bei breitem Fenster in der Titelzeile, sonst darunter; die Kopfzeile wächst nicht.

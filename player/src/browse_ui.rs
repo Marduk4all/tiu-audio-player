@@ -790,7 +790,7 @@ impl App {
     }
 
     /// Umschalter zwischen den Quellen, bei der Bibliothek mit ihrer Verwaltung.
-    fn source_bar(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn source_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             // Die ganze Zeile in etwas größerer Schrift, davor „Quelle“ fett
             let size = 15.5;
