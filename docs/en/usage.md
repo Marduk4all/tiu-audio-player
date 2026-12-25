@@ -9,7 +9,7 @@ TIU Audio Player plays your music through a simulation: first a **vinyl record**
 1. **Launch.** Pre-built apps are on the [Releases](https://github.com/Marduk4all/tiu-audio-player/releases/latest) page (macOS, Windows, Linux). From source: `cargo run --release -p player`.
 2. **Get music in.** Drag a folder, a file or an M3U playlist into the window. Or pick a **Source** at the top: *Files*, *CD*, *Library* or *Server*.
 3. **Play.** Double-click a track. It and everything below it go into the **queue**.
-4. **Hear what the simulation does.** The **Bypass Simulation** button in the transport strip switches vinyl and tube off together. Flip between the two states, ideally with the [listening test](#listening-test-abx).
+4. **Hear what the simulation does.** The **Pure Direct** button in the transport strip switches vinyl, tube, EQ and loudness off together; press it again to restore the previous state. Flip between the two states, ideally with the [listening test](#listening-test-abx).
 5. **Change the sound.** Click **Show sound panel** at the bottom right, choose **Vinyl** or **Tube** at the top, and pick a preset.
 
 On first start vinyl and tube are on; the help texts, the sound panel and the graphs are hidden, and the appearance follows the system. Supported formats: MP3, M4A (AAC and ALAC), FLAC, Ogg Vorbis, WAV, AIFF.

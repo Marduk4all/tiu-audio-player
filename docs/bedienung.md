@@ -9,7 +9,7 @@ Der TIU Audio Player spielt Musik durch eine Simulation: erst eine **Schallplatt
 1. **Starten.** Die fertige App gibt es unter [Releases](https://github.com/Marduk4all/tiu-audio-player/releases/latest) (macOS, Windows, Linux). Aus dem Quellcode: `cargo run --release -p player`.
 2. **Musik holen.** Einen Ordner, eine Datei oder eine M3U-Playlist einfach ins Fenster ziehen. Oder oben bei **Quelle** wählen: *Dateien*, *CD*, *Bibliothek* oder *Server*.
 3. **Abspielen.** Doppelklick auf einen Titel. Er und alles darunter landen in der **Warteschlange**.
-4. **Hören, was die Simulation tut.** Der Schalter **Bypass Simulation** im Transport-Streifen schaltet Platte und Röhre zusammen ab. Wechsle zwischen beiden Zuständen, am besten mit dem [Hörtest](#hörtest-abx).
+4. **Hören, was die Simulation tut.** Der Schalter **Pure Direct** im Transport-Streifen schaltet Platte, Röhre, EQ und Loudness zusammen ab; ein zweiter Druck stellt den Stand von vorher wieder her. Wechsle zwischen beiden Zuständen, am besten mit dem [Hörtest](#hörtest-abx).
 5. **Klang verändern.** Unten rechts **Klang-Panel einblenden**, dann oben **Platte** oder **Röhre** wählen und ein Preset aussuchen.
 
 Beim ersten Start sind Platte und Röhre an, die Hilfetexte, das Klang-Panel und die Grafiken ausgeblendet, und das Erscheinungsbild folgt dem System. Unterstützte Formate: MP3, M4A (AAC und ALAC), FLAC, Ogg Vorbis, WAV, AIFF.

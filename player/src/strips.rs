@@ -292,7 +292,7 @@ pub struct TransportView {
     pub has_tracks: bool,
     pub repeat: Repeat,
     pub shuffle: bool,
-    pub all_bypassed: bool,
+    pub pure_direct: bool,
     /// Bypass und Blindtest: gesperrt.
     pub locked: bool,
     pub cpu: Option<f32>,
@@ -314,7 +314,7 @@ pub enum TransportAct {
     Next,
     Repeat,
     Shuffle,
-    Bypass,
+    PureDirect,
 }
 
 fn mmss(secs: f64) -> String {
@@ -438,7 +438,7 @@ pub fn transport(ui: &mut Ui, height: f32, v: &TransportView) -> Option<Transpor
     }
 
     // Tasten: Zurück, Play/Pause, Weiter (eckig)
-    // Von unten gerechnet: die Bypass-Taste schließt wie die Tasten der anderen Streifen 8 Punkt über dem Rand ab
+    // Von unten gerechnet: die Pure-Direct-Taste schließt wie die Tasten der anderen Streifen 8 Punkt über dem Rand ab
     let y = height - 120.0;
     let ink = |painter: &egui::Painter, rect: Rect, color: Color32, kind: u8| {
         let c = rect.center();
@@ -488,20 +488,20 @@ pub fn transport(ui: &mut Ui, height: f32, v: &TransportView) -> Option<Transpor
     if key(ui, &painter, Rect::from_min_size(at(96.0, ky), vec2(70.0, 24.0)), id.with("shuffle"), "SHUFFLE", v.shuffle, true, purple, t("Zufällige Reihenfolge: der nächste Titel wird aus der Warteschlange gewürfelt", "Random order: the next track is picked at random from the queue")) {
         act = Some(TransportAct::Shuffle);
     }
-    // Bypass Simulation
+    // Pure Direct
     let warn = (crate::theme::warn(), crate::theme::warn());
     if key(
         ui,
         &painter,
         Rect::from_min_size(at(10.0, ky + 30.0), vec2(WIDE - 20.0, 24.0)),
-        id.with("bypass"),
-        "BYPASS SIMULATION",
-        v.all_bypassed,
+        id.with("pure_direct"),
+        "PURE DIRECT",
+        v.pure_direct,
         !v.locked,
         warn,
-        t("Schaltet Vinyl und Röhre zusammen aus: das Signal bleibt unverändert, zum Vergleichen mit dem Original. Noch einmal drücken stellt den Zustand von vorher wieder her. Während eines Blindtests gesperrt.", "Switches vinyl and tube off together: the signal stays unchanged, for comparing with the original. Press again to restore the previous state. Locked during a blind test."),
+        t("Schaltet Vinyl, Röhre, EQ und Loudness zusammen aus: das Signal bleibt unverändert, zum Vergleichen mit dem Original. Noch einmal drücken stellt den Zustand von vorher wieder her. Während eines Blindtests gesperrt.", "Switches vinyl, tube, EQ and loudness off together: the signal stays unchanged, for comparing with the original. Press again to restore the previous state. Locked during a blind test."),
     ) {
-        act = Some(TransportAct::Bypass);
+        act = Some(TransportAct::PureDirect);
     }
     act
 }

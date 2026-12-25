@@ -23,8 +23,8 @@ use player::presets::{self, Kind as PresetKind, Preset};
 use player::settings::{self, Values};
 use player::waveform::{self, Waveform};
 
-/// Breite der Schalterreihe in der Titelzeile (Platte, Röhre, Bypass, Hilfe, CPU, Limiter).
-const STAGE_BUTTONS_WIDTH: f32 = 740.0;
+/// Breite der Schalterreihe in der Titelzeile (Platte, Röhre, Pure Direct, Hilfe, CPU, Limiter).
+const STAGE_BUTTONS_WIDTH: f32 = 770.0;
 /// Breite der Mitte der Kopfzeile, wenn die Streifen die Schalter ersetzen (Gesamt-Preset, Optionen, Hilfe).
 const HEADER_SLIM_WIDTH: f32 = 700.0;
 
@@ -58,8 +58,8 @@ struct App {
     /// Klang-Presets: mitgelieferte, eigene, zuletzt geladenes, Eingaben zum Speichern und letzte Meldung.
     /// Presets der Röhre, der Platte und beider zusammen (Index `PresetKind::index`).
     banks: [PresetBank; 3],
-    /// Zustand von „Platte“ und „Röhre“ vor dem Gesamt-Bypass (zum Zurückschalten).
-    bypass_saved: Option<(bool, bool)>,
+    /// Zustand von Platte, Röhre, EQ und Loudness vor „Pure Direct“ (zum Zurückschalten).
+    direct_saved: Option<[bool; 4]>,
     /// Letzte bekannte Fenstergröße (innen) und Lage (außen) in Punkten, für die Einstellungsdatei.
     window: Option<([f32; 2], [f32; 2])>,
     /// Zuletzt gespielter Titel: in der Liste markiert, bei Play wird er gestartet; `scroll_to_last` rückt ihn einmal ins Bild.
@@ -353,7 +353,7 @@ impl App {
             tracks: Vec::new(),
             current: None,
             banks: PresetKind::ALL.map(|k| PresetBank { factory: presets::factory(k), user: presets::load_user(k), ..Default::default() }),
-            bypass_saved: None,
+            direct_saved: None,
             window: None,
             last_track: None,
             scroll_to_last: false,
@@ -1314,9 +1314,9 @@ impl App {
         });
     }
 
-    /// In der Titelzeile: Platte, Röhre, Bypass, Hilfe, Rechenlast und Limiter-Lampe.
+    /// In der Titelzeile: Platte, Röhre, Pure Direct, Hilfe, Rechenlast und Limiter-Lampe.
     fn stage_buttons(&mut self, ui: &mut egui::Ui) {
-        let mut toggle_bypass = false;
+        let mut toggle_direct = false;
         let strips = self.use_strips(ui.ctx());
         if let Some(engine) = self.engine.as_ref().ok().filter(|_| !strips || !self.plan(ui.ctx()).vinyl_tube) {
             let blind = self.abx.is_some();
@@ -1350,12 +1350,12 @@ impl App {
                 }
             });
             ui.add_enabled_ui(!blind, |ui| {
-                let all_off = !phono_on && !on;
-                let text = egui::RichText::new(t("Bypass", "Bypass")).strong().size(15.0);
+                let all_off = !phono_on && !on && !engine.eq().settings.on && !engine.loudness_on();
+                let text = egui::RichText::new("Pure Direct").strong().size(15.0);
                 let button = if all_off { egui::Button::new(text.color(player::theme::on_fill())).fill(player::theme::warn()) } else { egui::Button::new(text) };
-                let tip = t("Schaltet Platte und Röhre zusammen aus: das Signal bleibt unverändert, zum Vergleichen mit dem Original. Noch einmal drücken stellt den Zustand von vorher wieder her. Während eines Blindtests gesperrt.", "Switches record and tube off together: the signal stays unchanged, for comparing with the original. Press again to restore the previous state. Locked during a blind test.");
-                if ui.add_sized([80.0, 26.0], button).on_hover_text(tip).clicked() {
-                    toggle_bypass = true;
+                let tip = t("Schaltet Vinyl, Röhre, EQ und Loudness zusammen aus: das Signal bleibt unverändert, zum Vergleichen mit dem Original. Noch einmal drücken stellt den Zustand von vorher wieder her. Während eines Blindtests gesperrt.", "Switches vinyl, tube, EQ and loudness off together: the signal stays unchanged, for comparing with the original. Press again to restore the previous state. Locked during a blind test.");
+                if ui.add_sized([110.0, 26.0], button).on_hover_text(tip).clicked() {
+                    toggle_direct = true;
                 }
             });
         }
@@ -1403,24 +1403,27 @@ impl App {
                 None => { ui.add_space(110.0 + ui.spacing().item_spacing.x); }
             }
         }
-        if toggle_bypass {
-            self.toggle_all_bypass();
+        if toggle_direct {
+            self.toggle_pure_direct();
         }
     }
 
-    /// Gesamt-Bypass: Platte und Röhre zusammen aus; noch einmal stellt den Zustand von vorher wieder her.
-    fn toggle_all_bypass(&mut self) {
+    /// Pure Direct: Platte, Röhre, EQ und Loudness zusammen aus; noch einmal stellt den Zustand von vorher wieder her.
+    fn toggle_pure_direct(&mut self) {
         let Ok(engine) = &self.engine else { return };
-        let (phono_on, tube_on) = (!engine.phono_bypass(), !engine.tube_bypass());
-        if !phono_on && !tube_on {
-            let (p, t) = self.bypass_saved.take().unwrap_or((true, true));
-            engine.set_phono_bypass(!p);
-            engine.set_tube_bypass(!t);
+        let now = [!engine.phono_bypass(), !engine.tube_bypass(), engine.eq().settings.on, engine.loudness_on()];
+        let next = if now.contains(&true) {
+            self.direct_saved = Some(now);
+            [false; 4]
         } else {
-            self.bypass_saved = Some((phono_on, tube_on));
-            engine.set_phono_bypass(true);
-            engine.set_tube_bypass(true);
-        }
+            // Ohne gemerkten Zustand (etwa nach dem Start): Platte und Röhre an, EQ und Loudness bleiben aus
+            self.direct_saved.take().unwrap_or([true, true, false, false])
+        };
+        let [phono, tube, eq, loud] = next;
+        engine.set_phono_bypass(!phono);
+        engine.set_tube_bypass(!tube);
+        engine.set_eq_on(eq);
+        engine.set_loudness_on(loud);
     }
 
     /// Menü „Speichern …“ des Gesamt-Presets. Es bleibt offen, solange man darin klickt oder tippt (sonst schlösse schon
@@ -2029,7 +2032,7 @@ impl App {
                         has_tracks: !self.tracks.is_empty() || !self.shown_tracks().is_empty(),
                         repeat: self.repeat,
                         shuffle: self.shuffle,
-                        all_bypassed: engine.phono_bypass() && engine.tube_bypass(),
+                        pure_direct: engine.phono_bypass() && engine.tube_bypass() && !engine.eq().settings.on && !engine.loudness_on(),
                         locked: blind,
                         cpu: self.proc_cpu.2.or_else(|| engine.cpu_load_percent()),
                         ghz: self.proc_clock.2,
@@ -2254,7 +2257,7 @@ impl App {
             Some(TransportAct::Next) => self.next(),
             Some(TransportAct::Repeat) => self.repeat = self.repeat.next(),
             Some(TransportAct::Shuffle) => self.shuffle = !self.shuffle,
-            Some(TransportAct::Bypass) => self.toggle_all_bypass(),
+            Some(TransportAct::PureDirect) => self.toggle_pure_direct(),
             None => {}
         }
     }
@@ -4258,7 +4261,7 @@ mod tests {
 
     /// Der Gesamt-Bypass schaltet beide Strecken aus und stellt den Zustand von vorher wieder her.
     #[test]
-    fn the_overall_bypass_restores_the_previous_state() {
+    fn pure_direct_restores_the_previous_state() {
         let mut app = App::new(None);
         let Ok(_) = &app.engine else { return };
         let state = |app: &App| app.engine.as_ref().map(|e| (!e.phono_bypass(), !e.tube_bypass())).unwrap();
@@ -4267,26 +4270,38 @@ mod tests {
             e.set_phono_bypass(true);
             e.set_tube_bypass(false);
         }
-        app.toggle_all_bypass();
+        app.toggle_pure_direct();
         assert_eq!(state(&app), (false, false));
-        app.toggle_all_bypass();
+        app.toggle_pure_direct();
         assert_eq!(state(&app), (false, true), "Zustand von vorher");
         // beide an, aus, an
         if let Ok(e) = &app.engine {
             e.set_phono_bypass(false);
         }
-        app.toggle_all_bypass();
+        app.toggle_pure_direct();
         assert_eq!(state(&app), (false, false));
-        app.toggle_all_bypass();
+        app.toggle_pure_direct();
         assert_eq!(state(&app), (true, true));
         // Beide aus ohne gemerkten Zustand (etwa nach dem Start): zurück heißt beide an
         if let Ok(e) = &app.engine {
             e.set_phono_bypass(true);
             e.set_tube_bypass(true);
         }
-        app.bypass_saved = None;
-        app.toggle_all_bypass();
+        app.direct_saved = None;
+        app.toggle_pure_direct();
         assert_eq!(state(&app), (true, true));
+        // EQ und Loudness gehen mit aus und kommen genau so wieder
+        let filters = |a: &App| a.engine.as_ref().map(|e| (e.eq().settings.on, e.loudness_on())).unwrap_or_default();
+        for (eq, loud) in [(true, false), (false, true), (true, true)] {
+            if let Ok(e) = &app.engine {
+                e.set_eq_on(eq);
+                e.set_loudness_on(loud);
+            }
+            app.toggle_pure_direct();
+            assert_eq!((state(&app), filters(&app)), ((false, false), (false, false)));
+            app.toggle_pure_direct();
+            assert_eq!((state(&app), filters(&app)), ((true, true), (eq, loud)));
+        }
     }
 
     /// Jedes mitgelieferte Preset lässt sich laden, und die Werte kommen genau an (inklusive Kabel, Gegenkopplung, Schalter).
