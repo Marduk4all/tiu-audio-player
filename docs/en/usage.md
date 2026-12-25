@@ -105,6 +105,14 @@ All the quirks of real equipment, **in signal order and each one switchable**. A
 
 The tube chain sounds clean by default. On the vinyl chain the disturbances start on (rumble −60 dB, wow 0.1 %, crackle 4 per second, groove noise −62 dB).
 
+### Room correction
+
+The **Room correction** button below the chain selector opens five bell filters against booming notes in the room. Each band can be switched on its own and has **frequency** (20 Hz to 20 kHz), **gain** (−15 to +20 dB) and **bandwidth** (0.05 to 3 octaves). A curve shows the result. The filters sit after volume and loudness, right before the limiter.
+
+To find resonances: sit in your listening seat, switch on **pink noise** quietly (it replaces the music), boost a band with a narrow bandwidth and turn its frequency slowly. Where it booms clearly more than next to it, cut that band. This helps most below about 300 Hz. The noise ends when you start a track or leave the panel.
+
+**Pure Direct** leaves the room correction on. It is saved with the settings but belongs to no preset.
+
 ### Listening test (ABX)
 
 ![The Listening test tab](../images/test-en.png)

@@ -17,6 +17,7 @@ pub mod library;
 pub mod loudness;
 pub mod output;
 pub mod presets;
+pub mod roomeq;
 pub mod queue_monitor;
 pub mod settings;
 pub mod source;

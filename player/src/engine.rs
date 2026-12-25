@@ -9,6 +9,7 @@
 //! Röhrenmodells schnell hörbar wirken.
 
 use crate::eq::{self, Eq};
+use crate::roomeq::{self, PinkNoise, RoomEq};
 use crate::loudness::{self, Loudness};
 use crate::truepeak::{TruePeakLimiter, WARN_REDUCTION_DB};
 use std::cell::{Cell, RefCell};
@@ -42,6 +43,8 @@ pub enum Event {
 enum Cmd {
     Play { path: PathBuf, generation: u64, flush: bool, start_s: f64 },
     Stop,
+    /// Rosa Rauschen zum Einmessen, bis ein anderer Befehl kommt.
+    Noise,
     Quit,
 }
 
@@ -144,6 +147,8 @@ struct Shared {
     eq_treble_hz: AtomicU32,
     eq_air: AtomicU32,
     eq_air_hz: AtomicU32,
+    /// Raumkorrektur (nur Oberfläche und Decoder-Thread greifen zu, nie der Audio-Callback).
+    room: Mutex<roomeq::Settings>,
     /// Zeitstempel (ms) des letzten hörbaren Eingriffs des Limiters, 0 = noch nie.
     limit_stamp: AtomicU32,
     /// Größte Absenkung des Limiters in dB seit dem letzten Abholen (f32-Bits, nicht negativ).
@@ -184,6 +189,9 @@ struct Dsp {
     loud: Loudness,
     /// EQ vor dem Fader.
     eq: Eq,
+    /// Raumkorrektur vor dem Limiter, und das rosa Rauschen zum Einmessen.
+    room: RoomEq,
+    noise: PinkNoise,
     /// Zuletzt angewendeter Ausgangsgain (linear), wird weich auf den Sollwert geführt.
     trim_gain: f32,
     /// Aktuelle Verstärkung links und rechts durch Fader, Mute und Balance (wird je Block sanft nachgeführt).
@@ -382,6 +390,8 @@ impl Dsp {
             limiter: TruePeakLimiter::new(sample_rate),
             loud: Loudness::new(sample_rate),
             eq: Eq::new(sample_rate),
+            room: RoomEq::new(sample_rate),
+            noise: PinkNoise::default(),
             trim_gain: 10f32.powf(f32::from_bits(shared_trim_bits) / 20.0),
             fader_gain,
             fade_pos: 0,
@@ -475,6 +485,7 @@ impl Dsp {
             loud_level: AtomicU32::new(NO_LEVEL.to_bits()),
             loud_gains: [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)],
             eq_on: AtomicBool::new(false),
+            room: Mutex::new(roomeq::Settings::default()),
             eq_bass: AtomicU32::new(0f32.to_bits()),
             eq_treble: AtomicU32::new(0f32.to_bits()),
             eq_bass_hz: AtomicU32::new(crate::eq::DEFAULT_BASS_HZ.to_bits()),
@@ -510,6 +521,7 @@ impl Dsp {
         self.limiter.reset();
         self.loud.reset();
         self.eq.reset();
+        self.room.reset();
         self.model.reset();
         if let Some(m) = self.incoming.as_mut() {
             m.reset();
@@ -780,6 +792,24 @@ impl Dsp {
         for (slot, g) in self.shared.loud_gains.iter().zip([report.gains.low, report.gains.mid, report.gains.high]) {
             slot.store(g.to_bits(), Ordering::Relaxed);
         }
+        self.finish_output();
+        // Rechenlast: Rechenzeit dieses Blocks durch seine Audiodauer, geglättet über etwa eine Sekunde Audio
+        let audio_s = (input.len() / 2) as f64 / self.rate as f64;
+        if audio_s > 0.0 {
+            let load = (started.elapsed().as_secs_f64() / audio_s) as f32;
+            let k = (audio_s / 1.0).min(1.0) as f32;
+            let old = f32::from_bits(self.shared.cpu_load.load(Ordering::Relaxed));
+            self.shared.cpu_load.store((old + (load - old) * k).to_bits(), Ordering::Relaxed);
+            self.shared.cpu_stamp.store(Self::now_ms(), Ordering::Relaxed);
+        }
+        self.staged = staged;
+        &self.scratch
+    }
+
+    /// Ende der Kette, auch für das Rauschen: Raumkorrektur, Limiter und Ausgangspegel.
+    fn finish_output(&mut self) {
+        let room = *self.shared.room.lock().unwrap_or_else(|e| e.into_inner());
+        self.room.process(&mut self.scratch, &room);
         // Letzte Stufe: True-Peak-Limiter. Er läuft auch bei ausgeschalteten Strecken (Schutz vor Übersteuern).
         let limit_on = self.shared.out_limiter.load(Ordering::Relaxed);
         self.limiter.set_params(f32::from_bits(self.shared.limiter_ceiling.load(Ordering::Relaxed)) as f64, f32::from_bits(self.shared.limiter_release.load(Ordering::Relaxed)) as f64);
@@ -796,16 +826,24 @@ impl Dsp {
         }
         self.shared.out_peak_l.fetch_max(left.to_bits(), Ordering::Relaxed);
         self.shared.out_peak_r.fetch_max(right.to_bits(), Ordering::Relaxed);
-        // Rechenlast: Rechenzeit dieses Blocks durch seine Audiodauer, geglättet über etwa eine Sekunde Audio
-        let audio_s = (input.len() / 2) as f64 / self.rate as f64;
-        if audio_s > 0.0 {
-            let load = (started.elapsed().as_secs_f64() / audio_s) as f32;
-            let k = (audio_s / 1.0).min(1.0) as f32;
-            let old = f32::from_bits(self.shared.cpu_load.load(Ordering::Relaxed));
-            self.shared.cpu_load.store((old + (load - old) * k).to_bits(), Ordering::Relaxed);
-            self.shared.cpu_stamp.store(Self::now_ms(), Ordering::Relaxed);
+    }
+
+    /// Ein Block rosa Rauschen. Es geht nur durch Lautstärke, Raumkorrektur und Limiter: nichts soll das Messsignal färben.
+    fn noise_block(&mut self, frames: usize) -> &[f32] {
+        self.scratch.clear();
+        self.scratch.resize(frames * 2, 0.0);
+        self.noise.fill(&mut self.scratch);
+        let goal = fader_target(&self.shared);
+        for ch in 0..2 {
+            let step = (goal[ch] - self.fader_gain[ch]) / frames.max(1) as f32;
+            let mut g = self.fader_gain[ch];
+            for frame in self.scratch.chunks_exact_mut(2) {
+                g += step;
+                frame[ch] *= g;
+            }
+            self.fader_gain[ch] = goal[ch];
         }
-        self.staged = staged;
+        self.finish_output();
         &self.scratch
     }
 }
@@ -952,6 +990,7 @@ impl Engine {
             loud_level: AtomicU32::new(NO_LEVEL.to_bits()),
             loud_gains: [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)],
             eq_on: AtomicBool::new(false),
+            room: Mutex::new(roomeq::Settings::default()),
             eq_bass: AtomicU32::new(0f32.to_bits()),
             eq_treble: AtomicU32::new(0f32.to_bits()),
             eq_bass_hz: AtomicU32::new(crate::eq::DEFAULT_BASS_HZ.to_bits()),
@@ -1351,6 +1390,23 @@ impl Engine {
 
     pub fn stop(&self) {
         let _ = self.cmd_tx.send(Cmd::Stop);
+    }
+
+    /// Startet das rosa Rauschen; es läuft, bis [`Self::stop`] oder ein Titel folgt.
+    pub fn start_noise(&self) {
+        self.set_paused(false);
+        let _ = self.cmd_tx.send(Cmd::Noise);
+    }
+
+    /// Einstellungen der Raumkorrektur.
+    pub fn room(&self) -> roomeq::Settings {
+        *self.shared.room.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_room(&self, settings: roomeq::Settings) {
+        let mut s = settings;
+        s.bands = s.bands.map(roomeq::Band::clamped);
+        *self.shared.room.lock().unwrap_or_else(|e| e.into_inner()) = s;
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -1904,6 +1960,19 @@ fn decoder_thread(
         match cmd {
             Cmd::Quit => return,
             Cmd::Stop => flush(&shared),
+            Cmd::Noise => {
+                flush(&shared);
+                dsp.reset();
+                // Bis ein anderer Befehl kommt (Stopp oder ein Titel)
+                loop {
+                    let block = dsp.noise_block(1024);
+                    if let Err(c) = push_samples(&mut producer, block, &cmd_rx) {
+                        next = Some(c);
+                        break;
+                    }
+                }
+                flush(&shared);
+            }
             Cmd::Play { path, generation, flush: do_flush, start_s } => {
                 if do_flush {
                     flush(&shared);
@@ -2671,6 +2740,29 @@ mod tests {
     /// Der Frequenzgang wird erst beim Lesen gemessen (`response_dirty`). Das ist dasselbe wie Messen nach jedem
     /// Setter, wenn die Messung das Modell nicht verändert. Vom Pegel hängt sie ein wenig ab (gemessen: 0,15 dB bei
     /// +12 dB Vorstufe und +6 dB Pegelsteller); die späte Messung zeigt dann den aktuellen Pegel.
+    /// Das rosa Rauschen geht durch Lautstärke und Raumkorrektur, sonst durch nichts.
+    #[test]
+    fn noise_passes_only_volume_room_correction_and_limiter() {
+        let level = |room: roomeq::Settings| {
+            let (mut dsp, _tx) = Dsp::with(48000, false, 0.0);
+            dsp.shared.eq_on.store(true, Ordering::Relaxed);
+            *dsp.shared.room.lock().unwrap() = room;
+            let mut sum = 0.0f32;
+            for _ in 0..100 {
+                sum += dsp.noise_block(1024).iter().map(|x| x * x).sum::<f32>();
+            }
+            assert_eq!(dsp.pushed, 0, "das Rauschen zählt nicht zum Titel");
+            sum
+        };
+        let flat = level(Default::default());
+        let mut cut = roomeq::Settings { on: true, ..Default::default() };
+        for b in &mut cut.bands {
+            b.gain_db = -15.0;
+            b.bw_oct = 3.0;
+        }
+        assert!(flat > 1.0 && level(cut) < flat * 0.7);
+    }
+
     #[test]
     fn measuring_the_response_leaves_the_model_unchanged() {
         let catalog = Catalog::builtin();

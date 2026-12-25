@@ -15,6 +15,7 @@ use player::tf;
 use phono_dsp::{PhonoFeature, PhonoLevel, PhonoPreamp, StepUp};
 use tube_dsp::{Catalog, Feature, Slot, Tolerance};
 mod browse_ui;
+mod room_ui;
 
 use player::browse;
 use player::subsonic::Login;
@@ -60,6 +61,8 @@ struct App {
     banks: [PresetBank; 3],
     /// Zustand von Platte, Röhre, EQ und Loudness vor „Pure Direct“ (zum Zurückschalten).
     direct_saved: Option<[bool; 4]>,
+    /// Läuft gerade das rosa Rauschen?
+    noise_on: bool,
     /// Letzte bekannte Fenstergröße (innen) und Lage (außen) in Punkten, für die Einstellungsdatei.
     window: Option<([f32; 2], [f32; 2])>,
     /// Zuletzt gespielter Titel: in der Liste markiert, bei Play wird er gestartet; `scroll_to_last` rückt ihn einmal ins Bild.
@@ -183,6 +186,8 @@ enum Route {
     Tube,
     Eq,
     Loudness,
+    /// Manuelle Raumkorrektur, am Ende der Kette.
+    Room,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -354,6 +359,7 @@ impl App {
             current: None,
             banks: PresetKind::ALL.map(|k| PresetBank { factory: presets::factory(k), user: presets::load_user(k), ..Default::default() }),
             direct_saved: None,
+            noise_on: false,
             window: None,
             last_track: None,
             scroll_to_last: false,
@@ -459,6 +465,7 @@ impl App {
             engine.stop();
         }
         self.current = None;
+        self.noise_on = false;
         self.last_track = None;
         self.failed.clear();
         match scan_folder(&folder) {
@@ -498,6 +505,7 @@ impl App {
     fn start_track(&mut self, index: usize) {
         let Ok(engine) = &self.engine else { return };
         self.generation += 1;
+        self.noise_on = false;
         self.current = Some(index);
         self.last_track = Some(index);
         engine.set_paused(false);
@@ -816,6 +824,7 @@ impl App {
     fn apply_settings(&mut self, v: &Values) {
         if let Some(a) = v.text("theme").and_then(player::theme::Appearance::from_key) { self.appearance = a; }
         let Ok(engine) = &self.engine else { return };
+        engine.set_room(room_ui::read(v, engine.room()));
         if let Some(x) = v.num("eco") { engine.set_eco(x as u32); }
         if let Some(x) = v.num("oversampling") { engine.set_oversampling(x as usize); }
         if let Some(x) = v.num("mains_hz") { self.mains_hz = (x as f32).clamp(40.0, 70.0); }
@@ -846,6 +855,7 @@ impl App {
             Some("tube") => self.route = Route::Tube,
             Some("eq") => self.route = Route::Eq,
             Some("loudness") => self.route = Route::Loudness,
+            Some("room") => self.route = Route::Room,
             _ => {}
         }
         match v.text("tab") {
@@ -1198,10 +1208,12 @@ impl App {
     fn save_settings(&self) {
         let Ok(engine) = &self.engine else { return };
         // Läuft gerade ein Blindtest, gilt die Einstellung von vorher.
-        let route = match self.route { Route::Phono => "phono", Route::Tube => "tube", Route::Eq => "eq", Route::Loudness => "loudness" };
+        let route = match self.route { Route::Phono => "phono", Route::Tube => "tube", Route::Eq => "eq", Route::Loudness => "loudness", Route::Room => "room" };
         let tab = match self.tab { Tab::Sound => "sound", Tab::Details => "details", Tab::Test => "test" };
         let mut pairs = self.sound_pairs(engine);
         pairs.extend(self.strip_pairs(engine));
+        // Die Raumkorrektur gehört zum Raum, nicht zum Klang: nur in den Einstellungen, in keinem Preset
+        pairs.extend(room_ui::pairs(&engine.room()));
         pairs.push(("source", self.source.key().to_string()));
         pairs.push(("lang", i18n::key(i18n::get()).to_string()));
         pairs.extend([
@@ -2351,33 +2363,57 @@ impl App {
             (Route::Eq, "EQ", engine.eq().settings.on, player::theme::coral()),
             (Route::Loudness, "Loudness", engine.loudness_on(), player::theme::gold()),
         ];
-        let width = (ui.available_width() - 3.0 * ui.spacing().item_spacing.x) / 4.0;
-        ui.horizontal(|ui| {
-            for (route, label, on, color) in entries {
-                let selected = self.route == route;
-                let mut job = egui::text::LayoutJob::default();
-                let dot = if on { color } else { ui.visuals().weak_text_color() };
-                let font = egui::FontId::proportional(15.0);
-                job.append("● ", 0.0, egui::TextFormat { font_id: font.clone(), color: dot, ..Default::default() });
-                let text_color = if selected { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
-                job.append(label, 0.0, egui::TextFormat { font_id: font, color: text_color, ..Default::default() });
-                let tip = match route {
-                    Route::Phono => t("Einstellungen der Phonostrecke (Schallplatte). Sie sitzt im Signalweg vor der Röhre. Der Punkt: an oder aus.", "Settings of the phono chain (vinyl record). It sits ahead of the tube in the signal path. The dot: on or off."),
-                    Route::Tube => t("Einstellungen der Röhrenstrecke: Vorstufe, Endstufe, Lautsprecher. Der Punkt: an oder aus.", "Settings of the tube chain: preamp, output stage, speaker. The dot: on or off."),
-                    Route::Eq => t("Klangregler mit Bass und Höhen, hinter der Röhre und vor der Lautstärke. Der Punkt: an oder aus.", "Tone control with bass and treble, after the tube and before the volume. The dot: on or off."),
-                    Route::Loudness => t("Adaptive Loudness hinter der Lautstärke: hebt Bass und Höhen an, wenn es leiser ist als bei der Referenz. Der Punkt: an oder aus.", "Adaptive loudness after the volume: raises bass and treble when it is quieter than at the reference. The dot: on or off."),
-                };
-                let mut button = egui::Button::new(job).selected(selected);
-                if selected {
-                    button = button.stroke(egui::Stroke::new(2.0, color));
+        // Vier nebeneinander brauchen Platz; im schmalen Panel zwei Reihen zu zweit, sonst ragt alles rechts hinaus
+        let per_row = if ui.available_width() < 320.0 { 2 } else { 4 };
+        let width = (ui.available_width() - (per_row - 1) as f32 * ui.spacing().item_spacing.x) / per_row as f32;
+        for row in entries.chunks(per_row) {
+            ui.horizontal(|ui| {
+                for &(route, label, on, color) in row {
+                    let selected = self.route == route;
+                    let mut job = egui::text::LayoutJob::default();
+                    let dot = if on { color } else { ui.visuals().weak_text_color() };
+                    let font = egui::FontId::proportional(15.0);
+                    job.append("● ", 0.0, egui::TextFormat { font_id: font.clone(), color: dot, ..Default::default() });
+                    let text_color = if selected { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
+                    job.append(label, 0.0, egui::TextFormat { font_id: font, color: text_color, ..Default::default() });
+                    let tip = match route {
+                        Route::Phono => t("Einstellungen der Phonostrecke (Schallplatte). Sie sitzt im Signalweg vor der Röhre. Der Punkt: an oder aus.", "Settings of the phono chain (vinyl record). It sits ahead of the tube in the signal path. The dot: on or off."),
+                        Route::Tube => t("Einstellungen der Röhrenstrecke: Vorstufe, Endstufe, Lautsprecher. Der Punkt: an oder aus.", "Settings of the tube chain: preamp, output stage, speaker. The dot: on or off."),
+                        Route::Eq => t("Klangregler mit Bass und Höhen, hinter der Röhre und vor der Lautstärke. Der Punkt: an oder aus.", "Tone control with bass and treble, after the tube and before the volume. The dot: on or off."),
+                        Route::Loudness => t("Adaptive Loudness hinter der Lautstärke: hebt Bass und Höhen an, wenn es leiser ist als bei der Referenz. Der Punkt: an oder aus.", "Adaptive loudness after the volume: raises bass and treble when it is quieter than at the reference. The dot: on or off."),
+                        // Steht in der Zeile darunter
+                        Route::Room => "",
+                    };
+                    let mut button = egui::Button::new(job).selected(selected);
+                    if selected {
+                        button = button.stroke(egui::Stroke::new(2.0, color));
+                    }
+                    if ui.add_sized([width, 28.0], button).on_hover_text(tip).clicked() {
+                        self.route = route;
+                    }
                 }
-                if ui.add_sized([width, 28.0], button).on_hover_text(tip).clicked() {
-                    self.route = route;
-                }
-            }
-        });
+            });
+        }
+        // Die Raumkorrektur in eigener Zeile: fünf Tasten nebeneinander wären zu eng
+        let room_on = engine.room().on;
+        let selected = self.route == Route::Room;
+        let color = player::theme::teal();
+        let dot = if room_on { color } else { ui.visuals().weak_text_color() };
+        let text_color = if selected { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
+        let mut job = egui::text::LayoutJob::default();
+        let font = egui::FontId::proportional(15.0);
+        job.append("● ", 0.0, egui::TextFormat { font_id: font.clone(), color: dot, ..Default::default() });
+        job.append(t("Raumkorrektur", "Room correction"), 0.0, egui::TextFormat { font_id: font, color: text_color, ..Default::default() });
+        let mut button = egui::Button::new(job).selected(selected);
+        if selected {
+            button = button.stroke(egui::Stroke::new(2.0, color));
+        }
+        let tip = t("Fünf Filter gegen Raumresonanzen, am Ende der Kette, dazu rosa Rauschen zum Suchen. Der Punkt: an oder aus.", "Five filters against room resonances, at the end of the chain, plus pink noise for finding them. The dot: on or off.");
+        if ui.add_sized([ui.available_width(), 28.0], button).on_hover_text(tip).clicked() {
+            self.route = Route::Room;
+        }
         ui.add_space(2.0);
-        let color = match self.route { Route::Phono => player::theme::teal(), Route::Tube => player::theme::accent(), Route::Eq => player::theme::coral(), Route::Loudness => player::theme::gold() };
+        let color = match self.route { Route::Phono => player::theme::teal(), Route::Tube => player::theme::accent(), Route::Eq => player::theme::coral(), Route::Loudness => player::theme::gold(), Route::Room => player::theme::teal() };
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 2.0), egui::Sense::hover());
         ui.painter().rect_filled(rect, 1.0, color);
     }
@@ -2387,13 +2423,14 @@ impl App {
         match self.route {
             Route::Phono => self.preset_block(ui, PresetKind::Phono),
             Route::Tube => self.preset_block(ui, PresetKind::Tube),
-            Route::Eq | Route::Loudness => {}
+            Route::Eq | Route::Loudness | Route::Room => {}
         }
         match self.route {
             Route::Tube => self.tab_sound_tube(ui),
             Route::Phono => self.tab_sound_phono(ui),
             Route::Eq => self.tab_sound_eq(ui),
             Route::Loudness => self.tab_sound_loudness(ui),
+            Route::Room => self.tab_sound_room(ui),
         }
     }
 
@@ -2404,6 +2441,7 @@ impl App {
             Route::Phono => self.tab_details_phono(ui),
             Route::Eq => self.tab_details_eq(ui),
             Route::Loudness => self.tab_details_loudness(ui),
+            Route::Room => self.tab_details_room(ui),
         }
     }
 
@@ -3586,6 +3624,10 @@ impl App {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Das Rauschen läuft nur, solange seine Taste zu sehen ist
+        if self.noise_on && (!self.show_side || self.route != Route::Room || self.abx.is_some()) {
+            self.set_noise(false);
+        }
         self.handle_events();
         self.poll_server();
         self.handle_drops(ctx);
@@ -3990,6 +4032,38 @@ mod tests {
     }
 
     /// Der Klangbereich rechts darf beim Wechsel der Strecke und über viele Bilder nicht breiter werden.
+    /// Im schmalsten Panel darf nichts breiter werden als der Platz, sonst wandern die Regler rechts aus dem Bild.
+    #[test]
+    fn nothing_sticks_out_of_the_narrowest_side_panel() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(None);
+        if app.engine.is_err() {
+            return;
+        }
+        const WIDTH: f32 = 224.0;
+        for lang in [i18n::Lang::De, i18n::Lang::En] {
+            i18n::set(lang);
+            for part in 0..3 {
+                for _ in 0..3 {
+                    let mut input = egui::RawInput::default();
+                    input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 3000.0)));
+                    let mut used = 0.0;
+                    ctx.run_ui(input, |ui| {
+                        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(WIDTH, 3000.0));
+                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                        match part {
+                            0 => app.route_switch(&mut child),
+                            1 => app.tab_sound_room(&mut child),
+                            _ => app.tab_details_room(&mut child),
+                        }
+                        used = child.min_rect().width();
+                    }).textures_delta.clear();
+                    assert!(used <= WIDTH + 1.0, "Teil {part}: {used}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn side_panel_keeps_its_width_on_every_route_and_tab() {
         let ctx = egui::Context::default();
@@ -4002,7 +4076,7 @@ mod tests {
         for lang in [i18n::Lang::De, i18n::Lang::En] {
             i18n::set(lang);
             for tab in [Tab::Sound, Tab::Details, Tab::Test] {
-                for (route, preamp) in [(Route::Eq, PhonoPreamp::Ideal), (Route::Loudness, PhonoPreamp::Ideal), (Route::Tube, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::TubeFeedback), (Route::Phono, PhonoPreamp::Transistor), (Route::Tube, PhonoPreamp::Ideal)] {
+                for (route, preamp) in [(Route::Eq, PhonoPreamp::Ideal), (Route::Room, PhonoPreamp::Ideal), (Route::Loudness, PhonoPreamp::Ideal), (Route::Tube, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::Ideal), (Route::Phono, PhonoPreamp::TubeFeedback), (Route::Phono, PhonoPreamp::Transistor), (Route::Tube, PhonoPreamp::Ideal)] {
                     if let Ok(engine) = &app.engine {
                         engine.set_phono_preamp(preamp);
                         if preamp == PhonoPreamp::TubeFeedback {
@@ -4260,6 +4334,28 @@ mod tests {
     }
 
     /// Der Gesamt-Bypass schaltet beide Strecken aus und stellt den Zustand von vorher wieder her.
+    /// Das Rauschen ersetzt die Wiedergabe; die Raumkorrektur bleibt bei Pure Direct an, steht in keinem Preset und
+    /// übersteht den Weg durch die Einstellungsdatei.
+    #[test]
+    fn room_correction_stays_out_of_presets_and_pure_direct() {
+        let mut app = App::new(None);
+        let Ok(engine) = &app.engine else { return };
+        let mut room = engine.room();
+        room.on = true;
+        room.bands[1].gain_db = -6.5;
+        room.bands[3].on = false;
+        engine.set_room(room);
+        let saved = settings::render(&room_ui::pairs(&engine.room()));
+        assert_eq!(room_ui::read(&Values::parse(&saved), Default::default()), room);
+        assert!(app.kind_pairs(PresetKind::Total, engine).iter().all(|(k, _)| !k.starts_with("room")));
+        app.toggle_pure_direct();
+        assert_eq!(app.engine.as_ref().map(|e| e.room()).ok(), Some(room));
+        app.set_noise(true);
+        assert!(app.noise_on && app.current.is_none());
+        app.set_noise(false);
+        assert!(!app.noise_on);
+    }
+
     #[test]
     fn pure_direct_restores_the_previous_state() {
         let mut app = App::new(None);

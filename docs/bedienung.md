@@ -105,6 +105,14 @@ Alle Eigenheiten echter Geräte, **in der Reihenfolge des Signals und jede einze
 
 Bei der Röhre klingt die Grundeinstellung sauber. Bei der Platte sind die Störungen anfangs an (Rumpeln −60 dB, Gleichlauf 0,1 %, Knistern 4 je Sekunde, Rillenrauschen −62 dB).
 
+### Raumkorrektur
+
+Die Taste **Raumkorrektur** unter der Streckenwahl öffnet fünf Glockenfilter gegen dröhnende Töne im Raum. Jedes Band lässt sich einzeln schalten und hat **Frequenz** (20 Hz bis 20 kHz), **Gain** (−15 bis +20 dB) und **Bandbreite** (0,05 bis 3 Oktaven). Eine Kurve zeigt das Ergebnis. Die Filter sitzen hinter Lautstärke und Loudness, direkt vor dem Limiter.
+
+So findest du Resonanzen: Am Hörplatz sitzen, **Rosa Rauschen** leise einschalten (es ersetzt die Musik), ein Band mit schmaler Bandbreite anheben und die Frequenz langsam durchdrehen. Wo es deutlich stärker dröhnt als daneben, das Band absenken. Am meisten bringt das unterhalb von etwa 300 Hz. Das Rauschen endet, wenn du einen Titel startest oder das Feld verlässt.
+
+**Pure Direct** lässt die Raumkorrektur an. Sie wird mit den Einstellungen gespeichert, gehört aber zu keinem Preset.
+
 ### Hörtest (ABX)
 
 ![Der Reiter Hörtest](images/test-de.png)
